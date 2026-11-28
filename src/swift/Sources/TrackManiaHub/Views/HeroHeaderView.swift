@@ -1,40 +1,47 @@
 import SwiftUI
 
-struct HeroHeaderView: View {
+/// The title's identity and its actions: icon, name, one status line, then the buttons.
+struct HeroHeaderView<Actions: View>: View {
     let title: HubTitle
+    @ViewBuilder let actions: Actions
+
+    init(title: HubTitle, @ViewBuilder actions: () -> Actions) {
+        self.title = title
+        self.actions = actions()
+    }
 
     var body: some View {
-        let tint = FallbackIcon.color(for: title)
-        HStack(spacing: 20) {
-            GameIconView(title: title, size: 96)
-                .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
+        HStack(alignment: .top, spacing: HubSpacing.medium) {
+            GameIconView(title: title, size: 80)
+                .shadow(color: .black.opacity(0.15), radius: 4, y: 2)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: HubSpacing.xSmall) {
                 Text(title.name)
-                    .font(.system(size: 32, weight: .bold, design: .rounded))
+                    .font(.largeTitle.bold())
                     .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 8) {
-                    chip(title.supportLabel, color: title.supportColor)
-                        .help(supportHelp)
-                    chip(title.availability, color: .secondary)
-                    if title.requiresSerial == true {
-                        chip("Serial key required", systemImage: "key.fill", color: .secondary)
-                    }
-                }
+                    .accessibilityAddTraits(.isHeader)
+                statusRow
+                actions
+                    .padding(.top, HubSpacing.xxSmall)
             }
             Spacer(minLength: 0)
         }
-        .padding(24)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.regularMaterial)
-        .overlay {
-            LinearGradient(colors: [tint.opacity(0.28), tint.opacity(0.05)],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
-                .allowsHitTesting(false)
+    }
+
+    /// The dot repeats the support level in colour; the text carries the meaning.
+    private var statusRow: some View {
+        HStack(spacing: HubSpacing.xSmall) {
+            Circle()
+                .fill(title.supportColor)
+                .frame(width: 8, height: 8)
+                .accessibilityHidden(true)
+            Text(title.statusLine)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(tint.opacity(0.25)) }
-        .accessibilityElement(children: .contain)
+        .font(.callout)
+        .foregroundStyle(.secondary)
+        .help(supportHelp)
+        .accessibilityElement(children: .combine)
     }
 
     private var supportHelp: String {
@@ -44,16 +51,9 @@ struct HeroHeaderView: View {
         case .unsupported, .unknown: String(localized: "Listed for completeness; not expected to run yet")
         }
     }
+}
 
-    private func chip(_ text: String, systemImage: String? = nil, color: Color) -> some View {
-        HStack(spacing: 4) {
-            if let systemImage { Image(systemName: systemImage) }
-            Text(text)
-        }
-        .font(.caption.weight(.medium))
-        .foregroundStyle(color == .secondary ? Color.secondary : color)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 4)
-        .background(color.opacity(0.15), in: Capsule())
-    }
+extension HubTitle {
+    /// The header's status line: support level, then availability.
+    var statusLine: String { "\(supportLabel) · \(availability)" }
 }

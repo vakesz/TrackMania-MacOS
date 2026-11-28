@@ -9,8 +9,8 @@ struct ActivityCard: View {
     private var isRunning: Bool { run.outcome == nil }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: HubSpacing.small) {
+            HStack(spacing: HubSpacing.small) {
                 statusIcon
                 VStack(alignment: .leading, spacing: 2) {
                     Text(heading).font(.headline)
@@ -106,7 +106,7 @@ private struct LogConsole: View {
                         .textSelection(.enabled)
                     Color.clear.frame(height: 1).id("end")
                 }
-                .padding(8)
+                .padding(HubSpacing.xSmall)
             }
             .frame(minHeight: 120, maxHeight: 260)
             .background(.background, in: RoundedRectangle(cornerRadius: 8))

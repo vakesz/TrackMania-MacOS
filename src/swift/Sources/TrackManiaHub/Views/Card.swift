@@ -1,12 +1,48 @@
 import SwiftUI
 
+/// The one spacing scale the detail page and the welcome sheet use.
+enum HubSpacing {
+    static let xxSmall: CGFloat = 4
+    static let xSmall: CGFloat = 8
+    static let small: CGFloat = 12
+    static let medium: CGFloat = 16
+    static let large: CGFloat = 24
+    static let xLarge: CGFloat = 32
+}
+
+/// The grouped box behind the detail sections, the error callout and the update banner.
+enum HubSurface {
+    static let cornerRadius: CGFloat = 10
+    static var shape: RoundedRectangle { RoundedRectangle(cornerRadius: cornerRadius) }
+}
+
 extension View {
     /// Rounded grouped surface used by the detail sections.
     func card() -> some View {
-        padding(16)
+        padding(HubSpacing.medium)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
-            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.separator.opacity(0.5)) }
+            .background(.background.secondary, in: HubSurface.shape)
+            .overlay { HubSurface.shape.strokeBorder(.separator.opacity(0.5)) }
+    }
+}
+
+/// A detail section: its label above one grouped box, as in the system settings.
+struct HubSection<Content: View>: View {
+    let title: LocalizedStringKey
+    @ViewBuilder let content: Content
+
+    init(_ title: LocalizedStringKey, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: HubSpacing.xSmall) {
+            Text(title)
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            content.card()
+        }
     }
 }
 
@@ -35,8 +71,9 @@ struct Callout: View {
             Image(systemName: systemImage).foregroundStyle(tint)
         }
         .font(.callout)
-        .padding(14)
+        .padding(HubSpacing.medium)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(tint.opacity(tint == .secondary ? 0.08 : 0.12), in: RoundedRectangle(cornerRadius: 12))
+        .background(tint.opacity(tint == .secondary ? 0.08 : 0.12), in: HubSurface.shape)
+        .overlay { HubSurface.shape.strokeBorder(tint.opacity(tint == .secondary ? 0 : 0.35)) }
     }
 }

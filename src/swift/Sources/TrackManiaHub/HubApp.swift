@@ -20,6 +20,7 @@ struct TrackManiaHubApp: App {
         Window("TrackMania Mac", id: "hub") {
             HubRootView(model: model, updates: updates, showWelcome: $showWelcome)
                 .frame(minWidth: 900, minHeight: 600)
+                .modifier(QuietWindowTitle())
                 .onAppear { appDelegate.model = model }
         }
         .commands {
@@ -30,6 +31,19 @@ struct TrackManiaHubApp: App {
         }
         Settings {
             SettingsView(model: model)
+        }
+    }
+}
+
+/// The sidebar and the detail header already name the app and the title, so on macOS 15
+/// and later the toolbar drops its title. The window keeps it for Mission Control and the
+/// Window menu. macOS 14 has no way to remove it and keeps the standard toolbar.
+private struct QuietWindowTitle: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 15, *) {
+            content.toolbar(removing: .title)
+        } else {
+            content
         }
     }
 }

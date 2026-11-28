@@ -13,36 +13,46 @@ struct SetupChecklistCard: View {
         let ready = items.filter(\.ready).count
         let collapsible = title.isInstalled
         let expanded = !collapsible || (userExpanded ?? !title.setupStartsCollapsed)
-        VStack(alignment: .leading, spacing: 12) {
-            if collapsible {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.2)) { userExpanded = !expanded }
-                } label: {
-                    header(ready: ready, total: items.count, chevron: expanded ? "chevron.up" : "chevron.down")
-                        .contentShape(Rectangle())
+        let summary = Self.summary(ready: ready, total: items.count)
+        let complete = !items.isEmpty && ready == items.count
+        HubSection("Setup") {
+            VStack(alignment: .leading, spacing: HubSpacing.small) {
+                if collapsible {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) { userExpanded = !expanded }
+                    } label: {
+                        summaryRow(summary, complete: complete,
+                                   chevron: expanded ? "chevron.up" : "chevron.down")
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Setup")
+                    .accessibilityValue(expanded ? "\(summary), expanded" : "\(summary), collapsed")
+                    .help(expanded ? "Hide the setup steps" : "Show the setup steps")
+                } else {
+                    summaryRow(summary, complete: complete, chevron: nil)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Setup")
-                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-                .help(expanded ? "Hide the setup steps" : "Show the setup steps")
-            } else {
-                header(ready: ready, total: items.count, chevron: nil)
-            }
-            if expanded {
-                checklist(items, ready: ready)
+                if expanded {
+                    checklist(items, ready: ready)
+                }
             }
         }
-        .card()
     }
 
-    private func header(ready: Int, total: Int, chevron: String?) -> some View {
-        HStack(spacing: 8) {
-            Text("Setup").font(.headline)
-            Spacer()
-            if ready == total {
+    /// "All 7 steps ready" once every step is ready, otherwise "3 of 7 ready".
+    static func summary(ready: Int, total: Int) -> String {
+        total > 0 && ready == total
+            ? String(localized: "All \(total) steps ready")
+            : String(localized: "\(ready) of \(total) ready")
+    }
+
+    private func summaryRow(_ summary: String, complete: Bool, chevron: String?) -> some View {
+        HStack(spacing: HubSpacing.xSmall) {
+            if complete {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityHidden(true)
             }
-            Text("\(ready) of \(total) ready").font(.callout).foregroundStyle(.secondary)
+            Text(summary).foregroundStyle(complete ? .primary : .secondary)
+            Spacer()
             if let chevron {
                 Image(systemName: chevron)
                     .font(.caption.weight(.semibold))
@@ -50,6 +60,7 @@ struct SetupChecklistCard: View {
                     .accessibilityHidden(true)
             }
         }
+        .font(.callout)
     }
 
     @ViewBuilder
@@ -57,9 +68,9 @@ struct SetupChecklistCard: View {
         if isInstalling {
             SetupProgressBar(ready: ready, total: items.count)
         }
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: HubSpacing.small) {
             ForEach(items) { item in
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                HStack(alignment: .firstTextBaseline, spacing: HubSpacing.small) {
                     Image(systemName: item.symbol)
                         .foregroundStyle(.secondary)
                         .frame(width: 20)

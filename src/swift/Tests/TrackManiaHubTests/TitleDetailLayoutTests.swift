@@ -22,4 +22,19 @@ final class TitleDetailLayoutTests: XCTestCase {
         state.cdKey = HubProbe(ready: false, note: "CD key required")
         XCTAssertFalse(HubTitle(id: "x", name: "X", state: state).setupStartsCollapsed)
     }
+
+    func testSetupSummaryNamesEveryStepOnlyWhenAllAreReady() {
+        XCTAssertEqual(SetupChecklistCard.summary(ready: 7, total: 7), "All 7 steps ready")
+        XCTAssertEqual(SetupChecklistCard.summary(ready: 3, total: 7), "3 of 7 ready")
+        XCTAssertEqual(SetupChecklistCard.summary(ready: 0, total: 0), "0 of 0 ready")
+    }
+
+    func testHeaderStatusLineJoinsSupportAndAvailability() {
+        XCTAssertEqual(HubTitle(id: "x", name: "X").statusLine, "Supported · Not installed")
+        let state = HubInstallationState(game: true, gameApp: true, settingsApp: true)
+        XCTAssertEqual(HubTitle(id: "x", name: "X", status: .provisional, state: state).statusLine,
+                       "Provisional · Ready to play")
+        XCTAssertEqual(HubTitle(id: "x", name: "X", status: .unsupported, error: "Broken").statusLine,
+                       "Unsupported · Needs attention")
+    }
 }

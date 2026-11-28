@@ -5,7 +5,7 @@ struct UpdateBanner: View {
     let dismiss: () -> Void
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: HubSpacing.small) {
             Image(systemName: "arrow.down.circle.fill")
                 .font(.title2)
                 .foregroundStyle(.tint)
@@ -17,7 +17,7 @@ struct UpdateBanner: View {
                 .buttonStyle(.borderedProminent)
             Button("Not Now", action: dismiss)
         }
-        .padding(14)
-        .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+        .padding(HubSpacing.medium)
+        .background(Color.accentColor.opacity(0.12), in: HubSurface.shape)
     }
 }

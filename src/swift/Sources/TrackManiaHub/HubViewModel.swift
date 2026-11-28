@@ -173,9 +173,8 @@ final class HubViewModel: ObservableObject {
         commandHandle = handle
         message = nil
         resetLog()
-        let flags = (runtime.map { " --runtime \($0.rawValue)" } ?? "") + (includeSaves ? " --include-saves" : "")
-            + (appName.map { " --app-name=\($0)" } ?? "") + (resetAppName ? " --reset-app-name" : "")
-            + (trackPack.map { " --track-pack \($0 ? "on" : "off")" } ?? "")
+        let flags = Self.echoedFlags(runtime: runtime, includeSaves: includeSaves, appName: appName,
+                                     resetAppName: resetAppName, trackPack: trackPack)
         enqueue("$ trackmania-mac hub run \(title.id) \(action.id)\(flags)\n")
         Task { [weak self] in
             guard let self else { return }
@@ -327,6 +326,19 @@ final class HubViewModel: ObservableObject {
 // MARK: Import
 
 extension HubViewModel {
+    /// The flags a run echoes in its log line. Built piece by piece: one long
+    /// expression timed out the type checker on CI.
+    static func echoedFlags(runtime: RuntimeSource?, includeSaves: Bool, appName: String?,
+                            resetAppName: Bool, trackPack: Bool?) -> String {
+        var flags = ""
+        if let runtime { flags += " --runtime \(runtime.rawValue)" }
+        if includeSaves { flags += " --include-saves" }
+        if let appName { flags += " --app-name=\(appName)" }
+        if resetAppName { flags += " --reset-app-name" }
+        if let trackPack { flags += trackPack ? " --track-pack on" : " --track-pack off" }
+        return flags
+    }
+
     func chooseImportSource(for title: HubTitle, action: HubAction) {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = false

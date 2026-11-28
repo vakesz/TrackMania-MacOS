@@ -40,7 +40,7 @@ struct SetupChecklistCard: View {
     }
 
     /// "All 7 steps ready" once every step is ready, otherwise "3 of 7 ready".
-    static func summary(ready: Int, total: Int) -> String {
+    nonisolated static func summary(ready: Int, total: Int) -> String {
         total > 0 && ready == total
             ? String(localized: "All \(total) steps ready")
             : String(localized: "\(ready) of \(total) ready")

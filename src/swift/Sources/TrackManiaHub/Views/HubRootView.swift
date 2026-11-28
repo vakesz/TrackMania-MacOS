@@ -73,6 +73,9 @@ struct HubSidebar: View {
             if !sections.available.isEmpty {
                 Section("Available") { rows(sections.available) }
             }
+            if !sections.unsupported.isEmpty {
+                Section("Not yet supported") { rows(sections.unsupported, showsSupportChip: false) }
+            }
         }
         .listStyle(.sidebar)
         .safeAreaInset(edge: .bottom, spacing: 0) { footer }
@@ -84,12 +87,12 @@ struct HubSidebar: View {
         HubSidebarFooter(version: UpdateChecker.bundleVersion ?? model.snapshot?.hubVersion)
     }
 
-    private func rows(_ titles: [HubTitle]) -> some View {
+    private func rows(_ titles: [HubTitle], showsSupportChip: Bool = true) -> some View {
         ForEach(titles) { title in
             if model.isRunning(title) {
-                RunningTitleRow(title: title, activity: model.activity)
+                RunningTitleRow(title: title, activity: model.activity, showsSupportChip: showsSupportChip)
             } else {
-                TitleListRow(title: title)
+                TitleListRow(title: title, showsSupportChip: showsSupportChip)
             }
         }
     }
@@ -129,8 +132,10 @@ struct HubSidebarFooter: View {
 private struct RunningTitleRow: View {
     let title: HubTitle
     @ObservedObject var activity: InstallerActivity
+    var showsSupportChip = true
 
     var body: some View {
-        TitleListRow(title: title, isRunning: true, fraction: activity.progress.fraction)
+        TitleListRow(title: title, isRunning: true, fraction: activity.progress.fraction,
+                     showsSupportChip: showsSupportChip)
     }
 }

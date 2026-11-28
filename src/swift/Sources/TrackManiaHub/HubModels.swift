@@ -474,6 +474,14 @@ extension HubTitle {
     }
 
     var isSupported: Bool { status == .supported }
+    /// Unsupported, or a status from a newer backend that reads as unsupported.
+    /// Provisional titles are not included.
+    var isUnsupported: Bool {
+        switch status {
+        case .unsupported, .unknown: true
+        case .supported, .provisional: false
+        }
+    }
     /// An unknown status from a newer backend reads as unsupported.
     var supportLabel: String {
         switch status {
@@ -626,23 +634,31 @@ extension HubTitle {
     }
 }
 
+struct SidebarSections {
+    let installed: [HubTitle]
+    let available: [HubTitle]
+    let unsupported: [HubTitle]
+}
+
 extension Array where Element == HubTitle {
-    /// Sidebar sections: installed titles first, then the rest. Each keeps the
-    /// backend order (oldest release first).
-    var sidebarSections: (installed: [HubTitle], available: [HubTitle]) {
-        (filter(\.isInstalled), filter { !$0.isInstalled })
+    /// Sidebar sections: installed titles first, then available ones, then titles that are
+    /// not installed and not yet supported. Each keeps the backend order (oldest release first).
+    var sidebarSections: SidebarSections {
+        SidebarSections(installed: filter(\.isInstalled),
+                        available: filter { !$0.isInstalled && !$0.isUnsupported },
+                        unsupported: filter { !$0.isInstalled && $0.isUnsupported })
     }
 
     /// Titles in the order the sidebar shows them.
     var sidebarOrder: [HubTitle] {
         let sections = sidebarSections
-        return sections.installed + sections.available
+        return sections.installed + sections.available + sections.unsupported
     }
 
-    /// The title selected when nothing else is: the first installed one, else the
-    /// first supported one, else the first in sidebar order.
+    /// The title selected when nothing else is: the first installed one, else the first
+    /// supported available one, else the first in sidebar order.
     var defaultSelection: HubTitle? {
         let sections = sidebarSections
-        return sections.installed.first ?? sections.available.first(where: \.isSupported) ?? sections.available.first
+        return sections.installed.first ?? sections.available.first(where: \.isSupported) ?? sidebarOrder.first
     }
 }

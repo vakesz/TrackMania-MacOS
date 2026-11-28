@@ -102,7 +102,11 @@ background only.
 Not a Stadium game, listed here because the hub pins its updates and community
 build. The hub
 installs Sunrise from your own retail disc (`TmSunriseSetup.exe`, installs to
-`TrackMania Sunrise`) and pins no installer for it.
+`TrackMania Sunrise`) and pins no installer for it. It knows one retail setup,
+"TrackMania Sunrise 1.4.6" (Inno Setup data 5.0.4), 531070585 bytes, SHA-256
+`32915279F744B68B4AB545890CD10B3D22A1C66AFC08C6389F73F9EA35B2169B`, and runs a
+copy of it without its last page's option to start the game (the title's
+`source_patch`); any other setup runs unchanged.
 
 - eXtreme was a free expansion update for Sunrise. The official updates are no
   longer on a Nadeo host. The hub downloads them from a community mirror on

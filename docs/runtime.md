@@ -390,10 +390,10 @@ new build dropped TLS 1.0, SHA-1 signatures or one of the ciphers, which breaks
 account creation. Check the Wine `secur32` and `schannel` GnuTLS priority string
 and the GnuTLS build options first.
 
-## Nations ESWC setup without a launch option
+## Setups without a launch option
 
 Applies to: titles whose registry entry sets `source_patch` (TrackMania Nations
-ESWC today).
+ESWC and Sunrise eXtreme today).
 
 The official Nations ESWC setup ("TrackMania Nations ESWC 0.1.7.5", Inno Setup
 5.1.4) has to be clicked through. Its own licence page turns Next off until you
@@ -432,6 +432,25 @@ innoextract reads the copy and its file checksums pass, and Setup 5.1.4 under Wi
 loads the rebuilt header and starts its wizard. You still accept the setup's
 licence agreement, but the game's licence may not allow changing its setup. The
 registry holds only the offset and the old and new value of the one byte.
+
+Sunrise eXtreme installs from the Sunrise disc, whose setup ("TrackMania Sunrise
+1.4.6", Inno Setup data 5.0.4) has the same option on its last page: "Launch
+TrackMania Sunrise", which starts the disc's `TmSunriseLauncher.exe`, protected
+by StarForce. Its only [Run] entry has the same flags, `0x14`, so the copy
+changes the same way, one byte to `0x34`. Setup data 5.0.4 has the same layout
+as 5.1.2 for everything the module reads. There is no download to pin, so the
+registry's `source_patch` also holds the disc setup's own size and SHA-256
+(`setup_size`, `setup_sha256`). The import checks the size, then the hash, of
+the setup it found (on the mounted disc image, in the disc folder, or the `.exe`
+you chose); hashing the 531 MB setup takes a few seconds. When it matches, the
+copy goes into a `<setup name>.inner` folder in the title's cache folder (a
+disc image is mounted read-only) and runs instead, and the folder is removed
+when the setup ends, as for Nations ESWC. Another setup, from a different
+printing or language, runs unchanged with one line saying that its last page
+may offer to start the game: leave that unticked. Setup stops every Wine process
+in the prefix when it closes anyway. If the copy cannot be written, the import
+warns and also runs the setup unchanged. innoextract reads the Sunrise copy and
+its file checksums pass.
 
 ## Memory protection flag
 
@@ -609,8 +628,13 @@ Unix attributes), encrypted entries and compression other than stored or
 deflate. The six files then get the memory protection flag (see above).
 
 The game asks for a player key in its launcher, like United Forever, and keeps
-the registered key in `Default.SystemConfig.Gbx` in the game folder. Install
-never writes that file for this title, and an uninstall removes it with the
+the registered key in `Default.SystemConfig.Gbx` in the game folder. The import
+seeds that file when the game folder has none, as for Nations ESWC
+(`game_system_config`, `trackmania_mac.install.system_config`): windowed, at
+the size in `config/game-settings.json`, and with no key. Neither the disc's
+setup, the two updates nor the community build ships one. The launcher then
+writes the key into it, and the seed never replaces an existing file, so a
+registered key is never overwritten. An uninstall removes the file with the
 prefix even when saves are kept, so the key has to be registered again after a
 new install.
 

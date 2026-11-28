@@ -599,7 +599,15 @@ class TitleRegistryTests(unittest.TestCase):
             self.assertEqual(components[title_id], (), title_id)
         self.assertEqual(
             components["tm-sunrise-extreme"],
-            ("updates", "overlay", "nx-compat", "game-saves", "track-pack"),
+            (
+                "source-patch",
+                "updates",
+                "overlay",
+                "nx-compat",
+                "game-saves",
+                "game-system-config",
+                "track-pack",
+            ),
         )
 
     def test_layered_downloads_are_exported(self):
@@ -954,10 +962,13 @@ class RegistryValidationTests(unittest.TestCase):
             game_exe_sha256="0" * 64,
             game_system_config={"format": "text-2006", "file": "Default.SystemConfig.Gbx"},
         )
-        with self.assertRaisesRegex(
-            self.registry.RegistryError, "game_system_config are exclusive"
-        ):
-            self.registry._validate(seeded, Path("/x/tmu.json"))
+        # The seed is written only when the game folder has no settings file,
+        # so it never replaces a registered key; the launcher adds the key later.
+        self.assertIsNotNone(
+            self.registry._validate(
+                dict(seeded, cd_key_in_system_config=True), Path("/x/tmu.json")
+            ).game_system_config
+        )
         with self.assertRaises(self.registry.RegistryError):
             self.registry._validate(dict(data, cd_key_in_system_config=1), Path("/x/tmu.json"))
 
@@ -1223,17 +1234,20 @@ class RegistryValidationTests(unittest.TestCase):
             )
 
     def test_retail_titles_get_no_other_layered_steps(self):
-        for changes in (
-            {"source_interactive": True},
-            {"game_system_config": {"format": "text-2006", "file": "Default.SystemConfig.Gbx"}},
+        with self.assertRaisesRegex(self.registry.RegistryError, "requires installer kind online"):
+            self.retail(source_interactive=True)
+
+    def test_a_retail_settings_seed_needs_steps_after_the_setup(self):
+        # The import seeds it with the steps after the setup (finish_after_overlay).
+        seed = {"format": "text-2006", "file": "Default.SystemConfig.Gbx"}
+        with self.assertRaisesRegex(
+            self.registry.RegistryError, "requires updates, overlay or nx_compat"
         ):
-            with (
-                self.subTest(changes=changes),
-                self.assertRaisesRegex(
-                    self.registry.RegistryError, "requires installer kind online"
-                ),
-            ):
-                self.retail(**changes)
+            self.retail(game_system_config=seed)
+        title = self.retail(game_system_config=seed, nx_compat=["Game.exe"])
+        self.assertIn("game-system-config", title.components)
+        with self.assertRaisesRegex(self.registry.RegistryError, "online or disk-image"):
+            self.retail(installer="steam-copy", game_system_config=seed, nx_compat=["Game.exe"])
 
     def test_nx_compat_is_a_list_of_plain_file_names(self):
         title = self.layered(nx_compat=["a.exe", "B.dll"])
@@ -1457,6 +1471,32 @@ class RegistryValidationTests(unittest.TestCase):
             self.validate(source_patch=self.source_patch())
         with self.assertRaisesRegex(self.registry.RegistryError, "must differ"):
             self.layered(source_patch=self.source_patch(sha256_after=self.data["source_sha256"]))
+
+    def test_a_retail_source_patch_pins_the_setup_it_is_for(self):
+        retail = self.source_patch(setup_sha256="6" * 64, setup_size=7)
+        title = self.retail(nx_compat=["Game.exe"], source_patch=retail)
+        self.assertEqual(title.source_patch.setup_sha256, "6" * 64)
+        self.assertEqual(title.source_patch.setup_size, 7)
+        self.assertIn("source-patch", title.components)
+        with self.assertRaisesRegex(self.registry.RegistryError, "needs setup_sha256"):
+            self.retail(source_patch=self.source_patch())
+        for value in (
+            self.source_patch(setup_sha256="6" * 64),
+            self.source_patch(setup_size=7),
+            self.source_patch(setup_sha256="6" * 63, setup_size=7),
+            self.source_patch(setup_sha256="6" * 64, setup_size=0),
+            self.source_patch(setup_sha256="6" * 64, setup_size=True),
+            self.source_patch(setup_sha256="6" * 64, setup_size="7"),
+        ):
+            with self.subTest(value=value), self.assertRaises(self.registry.RegistryError):
+                self.retail(source_patch=value)
+        with self.assertRaisesRegex(self.registry.RegistryError, "must differ"):
+            self.retail(source_patch=self.source_patch(setup_sha256="5" * 64, setup_size=7))
+        # An online setup is pinned by source_sha256 alone.
+        with self.assertRaisesRegex(self.registry.RegistryError, "for disk-image titles"):
+            self.layered(source_patch=retail)
+        with self.assertRaisesRegex(self.registry.RegistryError, "online or disk-image"):
+            self.retail(installer="steam-copy", source_patch=retail)
 
     def test_source_patch_is_not_exported_to_the_shell(self):
         pairs = dict(

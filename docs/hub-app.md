@@ -297,7 +297,9 @@ runs the one setup program (`*setup*.exe`, any case) at the top of the disc;
 it stops when it finds none or more than one, so choose the `.exe` then. The
 retail installer runs interactively in that title's managed prefix; choose its
 game install location and the hub checks for the expected executable when
-setup closes. A Steam copy takes its game folder. Steam copies are copied into the managed prefix
+setup closes. For Sunrise eXtreme the known Sunrise disc setup runs as a copy
+whose last page does not offer to start the game (see "Setups without a launch
+option" in `docs/runtime.md`); another setup runs unchanged. A Steam copy takes its game folder. Steam copies are copied into the managed prefix
 without following symlinks. Serial keys are entered in the game and are never
 stored by this project.
 
@@ -305,7 +307,9 @@ A retail title with pinned official updates in its registry entry (Sunrise
 eXtreme) downloads and verifies them before the setup starts, so a failed
 download costs no clicks. When the setup closes, the updates run silently in
 order, and each one that finishes is recorded in
-`drive_c/trackmania-mac-updates.done` in the prefix. If an update stops, the
+`drive_c/trackmania-mac-updates.done` in the prefix. An update whose own setup log, left by a run that was stopped, says it
+succeeded is recorded without running it again, because an update that is
+already in refuses to run. If an update stops, the
 game state says the updates are not finished and the hub offers the retail
 installer again: choose the same disc or setup file, and the import skips the setup
 and runs only the updates that are not recorded yet.

@@ -18,6 +18,12 @@
 # that is left, and otherwise repeats the steps (the updates not yet recorded,
 # the overlay, the flag), which finishes an import that stopped.
 #
+# A retail title with a setup patch (title_has source-patch: Sunrise eXtreme)
+# runs a modified copy of its disc's setup whose last page does not offer to
+# start the game (trackmania_mac.install.setup_patch, written to a *.inner
+# folder in the cache and removed when the setup ends). A setup that is not the
+# one the registry pins, another printing or language, runs unchanged.
+#
 # A title with a track pack (title_has track-pack) also gets it when
 # TRACKMANIA_MAC_TRACK_PACK=on. It is off by default, so a plain CLI import never
 # downloads third-party tracks; the hub passes the choice from its prompt
@@ -125,6 +131,42 @@ run_retail_inno_setup() {
   stop_prefix_processes
 }
 
+# run_import_setup SETUP — runs a retail Inno Setup; for a title with a setup
+# patch, the modified copy when SETUP is the pinned one, else SETUP itself. The
+# subshell keeps its own EXIT trap for the copy, so the trap of a mounted disc
+# image (import_disc_image) still detaches it.
+run_import_setup() {
+  local source="$1" name
+  if ! title_has source-patch; then
+    run_retail_inno_setup "$source"
+    return
+  fi
+  name="${source##*/}"
+  (
+    staging="${TRACKMANIA_MAC_CACHE}/games/${TRACKMANIA_MAC_TITLE}/${name%.*}.inner"
+    printf -v cleanup 'remove_inno_staging %q' "$staging"
+    # shellcheck disable=SC2064
+    trap "$cleanup" EXIT
+    status=0
+    say "Checking the setup program"
+    copy="$(prepare_retail_setup "$source" "$staging")" || status=$?
+    case "$status" in
+      0)
+        say "Running a copy of the setup whose last page does not offer to start the game."
+        run_retail_inno_setup "$copy"
+        ;;
+      3)
+        say "This is not the disc setup the hub knows, so its last page may offer to start the game; leave that unticked."
+        run_retail_inno_setup "$source"
+        ;;
+      *)
+        warn "Running the setup unchanged; its last page may offer to start the game, so leave that unticked."
+        run_retail_inno_setup "$source"
+        ;;
+    esac
+  ) || exit "$?"
+}
+
 # import_setup SETUP — runs a retail setup program, then the title's layers.
 import_setup() {
   local source="$1" pack=false
@@ -152,7 +194,7 @@ import_setup() {
     fi
   else
     if is_inno_setup "$source"; then
-      run_retail_inno_setup "$source"
+      run_import_setup "$source"
     else
       say "Running the retail installer in the managed prefix: $source"
       say "Choose its game install location; the hub will verify the expected executable when it exits."

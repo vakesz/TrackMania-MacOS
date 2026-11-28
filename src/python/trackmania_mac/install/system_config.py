@@ -6,8 +6,8 @@ launcher writes it the first time. The registry's `game_system_config` names
 the file and its format, and install writes a minimal one when none exists, so
 the first start already uses the runtime's defaults.
 
-`text-2006` is the text GBX TrackMania Nations ESWC reads as
-Default.SystemConfig.Gbx: the 9-byte header `GBX`, version 6, `TUUE`, then
+`text-2006` is the text GBX TrackMania Nations ESWC and Sunrise eXtreme read
+as Default.SystemConfig.Gbx: the 9-byte header `GBX`, version 6, `TUUE`, then
 tokens each followed by CRLF. The body is class CSystemConfig (0x0B005000) with
 its three header fields, then chunks: a chunk id, the skip marker 1397442896
 ("PIKS" read as a little-endian integer), the byte length of the chunk's tokens

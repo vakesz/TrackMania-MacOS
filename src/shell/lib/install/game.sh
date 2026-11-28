@@ -173,6 +173,26 @@ write_patched_setup() {
   printf '%s\n' "$copy"
 }
 
+# prepare_retail_setup SETUP STAGING — the source-patch component of a
+# disk-image title: write the modified copy of a retail setup into STAGING, a
+# fresh *.inner folder that remove_inno_staging deletes, and print its path.
+# SETUP (on a read-only disc, say) is only read. Status 3: SETUP is not the
+# setup the patch is for; any other failure warns. Never stops the import.
+prepare_retail_setup() {
+  local setup="$1" staging="$2" copy message status=0
+  copy="${staging}/${setup##*/}"
+  rm -rf -- "$staging"
+  mkdir -p "$staging" || return 1
+  message="$(TRACKMANIA_MAC_TITLE="$TRACKMANIA_MAC_TITLE" TRACKMANIA_MAC_TITLES_DIR="$TRACKMANIA_MAC_TITLES_DIR" \
+    trackmania_mac_python -m trackmania_mac.install.setup_patch apply "$setup" "$copy" 2>&1)" || status=$?
+  case "$status" in
+    0) printf '%s\n' "$copy" ;;
+    3) ;;
+    *) warn "${message#error: }" ;;
+  esac
+  return "$status"
+}
+
 # unpack_inner_inno INSTALLER — prints the path of the extracted Inno Setup
 # launcher next to its data blob. bsdtar reads the store-method 7z payload
 # Nadeo used for TMU Forever and the ManiaPlanet trial.
@@ -282,6 +302,17 @@ apply_official_updates() {
     sha="$(_title_update_field "$index" SHA256)"
     if test -f "$done_log" && grep -Fxq "$sha" "$done_log"; then
       say "The $label is already installed"
+      continue
+    fi
+    # A run stopped after this update finished but before it was recorded left
+    # the update's own log in place, and that log says it succeeded. Running it
+    # again would not help: an update that is already in refuses to run.
+    # The log names its setup by its Windows path, which ends in \<file name>.
+    if test -f "$installer_log" \
+      && grep -Fq "\\${path##*/}" "$installer_log" \
+      && grep -Fq 'Installation process succeeded.' "$installer_log"; then
+      say "The $label finished in an earlier run"
+      printf '%s\n' "$sha" >>"$done_log"
       continue
     fi
     # The download was verified before the setup, which may have taken an hour.

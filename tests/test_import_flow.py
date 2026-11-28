@@ -161,6 +161,49 @@ class ImportFlowTests(unittest.TestCase):
                 self.done_log(home).read_text(), self.UPDATE_SHA + "\n" + self.PATCH_SHA + "\n"
             )
 
+    def interrupted_after_patch(self, home, logged_setup):
+        """An install whose first update is recorded and whose Inno log, left by a
+        stopped run, says LOGGED_SETUP succeeded."""
+        drive_c = home / "Games With Spaces/tm-sunrise-extreme/prefix/drive_c"
+        game = drive_c / "Program Files (x86)/TrackMania Sunrise"
+        game.mkdir(parents=True)
+        (game / "TmSunrise.exe").touch()
+        self.done_log(home).write_text(self.UPDATE_SHA + "\n")
+        (drive_c / "trackmania-mac-install.log").write_text(
+            "Original Setup EXE: Z:\\cache\\{}\r\nInstallation process succeeded.\r\n".format(
+                logged_setup
+            )
+        )
+
+    def test_an_update_whose_log_shows_it_finished_is_recorded_not_rerun(self):
+        # A run stopped between the update's success and its record must not
+        # run it again: an update that is already in refuses to run.
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            self.interrupted_after_patch(home, "TmSunriseExtreme_150_to_151.exe")
+            source = home / "TmSunriseSetup.exe"
+            source.touch()
+            result = self.run_import("tm-sunrise-extreme", source, home, self.UPDATE_STUBS)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("finished in an earlier run", result.stdout)
+            self.assertFalse([step for step in self.steps(home) if step.startswith("silent")])
+            self.assertEqual(
+                self.done_log(home).read_text(), self.UPDATE_SHA + "\n" + self.PATCH_SHA + "\n"
+            )
+
+    def test_another_updates_log_does_not_count(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            self.interrupted_after_patch(home, "TmSunriseExtreme_update.exe")
+            source = home / "TmSunriseSetup.exe"
+            source.touch()
+            result = self.run_import("tm-sunrise-extreme", source, home, self.UPDATE_STUBS)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(
+                "silent TmSunriseExtreme_150_to_151.exe C:\\Program Files (x86)\\TrackMania Sunrise",
+                self.steps(home),
+            )
+
     def test_a_failed_update_download_runs_no_setup(self):
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory)
@@ -439,6 +482,96 @@ class ImportFlowTests(unittest.TestCase):
                     "stop",
                 ],
             )
+
+    INNO_MARKER = b"MZ" + b"\0" * 4096 + b'<assemblyIdentity name="JR.Inno.Setup"/>'
+    # setup_patch is replaced by $HOME/patch-mode: ok writes the copy, other
+    # exits 3 (not the pinned setup), fail exits 1; other modules run for real.
+    PATCH_STUBS = (
+        'eval "real_python() $(declare -f trackmania_mac_python | tail -n +2)"; '
+        "trackmania_mac_python() { "
+        'if test "$2" != trackmania_mac.install.setup_patch; then real_python "$@"; return; fi; '
+        'case "$(cat "$HOME/patch-mode")" in '
+        'ok) step patch "$4"; cp "$4" "$5";; '
+        'other) step patch-other; echo "error: not the pinned setup" >&2; return 3;; '
+        '*) step patch-failed; echo "error: boom" >&2; return 1;; esac; }; '
+        'run_interactive_installer() { step interactive "$1"; '
+        'mkdir -p "$(dirname "$GAME_EXE")"; touch "$GAME_EXE"; TRACKMANIA_MAC_INSTALLER_PID=0; }; '
+    )
+
+    def staging(self, home):
+        return home / "Cache/games/tm-sunrise-extreme/TmSunriseSetup.inner"
+
+    def patched_import(self, home, mode, extra=""):
+        (home / "patch-mode").write_text(mode)
+        source = home / "TmSunriseSetup.exe"
+        source.write_bytes(self.INNO_MARKER)
+        result = self.run_import(
+            "tm-sunrise-extreme", source, home, self.UPDATE_STUBS + self.PATCH_STUBS + extra
+        )
+        return source, result
+
+    def test_the_pinned_disc_setup_runs_as_a_patched_copy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            source, result = self.patched_import(home, "ok")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            copy = self.staging(home) / "TmSunriseSetup.exe"
+            steps = self.steps(home)
+            self.assertIn("patch {}".format(source), steps)
+            self.assertIn("interactive {}".format(copy), steps)
+            self.assertNotIn("interactive {}".format(source), steps)
+            self.assertIn("does not offer to start the game", result.stdout)
+            # The copy is gone once the setup ends; the disc setup is unchanged.
+            self.assertFalse(self.staging(home).exists())
+            self.assertEqual(source.read_bytes(), self.INNO_MARKER)
+
+    def test_another_disc_setup_runs_unchanged(self):
+        for mode, stream, message in (
+            ("other", "stdout", "not the disc setup the hub knows"),
+            ("fail", "stderr", "boom"),
+        ):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
+                home = Path(directory)
+                source, result = self.patched_import(home, mode)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(message, getattr(result, stream))
+                self.assertIn("interactive {}".format(source), self.steps(home))
+                self.assertFalse(self.staging(home).exists())
+                if mode == "other":
+                    self.assertNotIn("error:", result.stderr)
+                else:
+                    self.assertIn("unchanged", result.stderr)
+
+    def test_a_failed_patched_setup_removes_its_copy_and_unmounts_the_disc(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            (home / "patch-mode").write_text("ok")
+            image = home / "TM-Sunrise.iso"
+            image.touch()
+            marker = self.INNO_MARKER.decode("latin-1")
+            hdiutil = (
+                'hdiutil() { case "$1" in '
+                'attach) step attach; mkdir -p "${@: -2:1}"; '
+                "printf %s '" + marker.replace("\0", "") + "' "
+                '>"${@: -2:1}/TmSunriseSetup.exe";; '
+                'detach) step detach; rm -rf -- "$2";; esac; }; '
+            )
+            result = self.run_import(
+                "tm-sunrise-extreme",
+                image,
+                home,
+                self.UPDATE_STUBS
+                + self.PATCH_STUBS
+                + hdiutil
+                + 'wait_inno_setup() { step wait; die "setup failed"; }; ',
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("setup failed", result.stderr)
+            steps = self.steps(home)
+            self.assertTrue(any(step.startswith("patch ") for step in steps), steps)
+            self.assertEqual(steps[-1], "detach")
+            self.assertFalse(self.staging(home).exists())
+            self.assertEqual(list((home / "Cache").glob("import-mount.*")), [])
 
     def test_another_retail_setup_runs_directly(self):
         with tempfile.TemporaryDirectory() as directory:

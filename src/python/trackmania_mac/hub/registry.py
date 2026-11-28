@@ -254,11 +254,16 @@ class SetupEdit(typing.NamedTuple):
 
 class SourcePatch(typing.NamedTuple):
     """Edits to the pinned setup's header, the header's SHA-256 before them and the
-    SHA-256 of the modified setup they give."""
+    SHA-256 of the modified setup they give.
+
+    setup_sha256 and setup_size pin the retail setup a disk-image title's patch
+    is for (an online title's setup is its source_sha256); None otherwise."""
 
     header_sha256: str
     edits: typing.Tuple[SetupEdit, ...]
     sha256_after: str
+    setup_sha256: typing.Optional[str] = None
+    setup_size: typing.Optional[int] = None
 
 
 class Title(typing.NamedTuple):
@@ -451,11 +456,21 @@ def _check_subpaths(value: object, name: str, path: pathlib.Path) -> typing.Tupl
 
 def _check_source_patch(value: object, name: str, path: pathlib.Path) -> SourcePatch:
     """Byte edits at distinct, non-overlapping offsets, each changing its bytes."""
-    if not isinstance(value, dict) or set(value) != {"header_sha256", "edits", "sha256_after"}:
-        raise RegistryError(f"{path}: {name} needs exactly header_sha256, edits and sha256_after")
-    for key in ("header_sha256", "sha256_after"):
-        if not isinstance(value[key], str) or not _SHA256.fullmatch(value[key]):
+    keys = {"header_sha256", "edits", "sha256_after"}
+    setup_keys = {"setup_sha256", "setup_size"}
+    if not isinstance(value, dict) or set(value) not in (keys, keys | setup_keys):
+        raise RegistryError(
+            f"{path}: {name} needs exactly header_sha256, edits and sha256_after, "
+            "and for a retail setup also setup_sha256 and setup_size"
+        )
+    for key in ("header_sha256", "sha256_after", "setup_sha256"):
+        if key in value and (not isinstance(value[key], str) or not _SHA256.fullmatch(value[key])):
             raise RegistryError(f"{path}: {name} {key} must be a lowercase hex SHA-256")
+    setup_size = value.get("setup_size")
+    if "setup_size" in value and (
+        not isinstance(setup_size, int) or isinstance(setup_size, bool) or setup_size <= 0
+    ):
+        raise RegistryError(f"{path}: {name} setup_size must be a positive integer")
     entries = value["edits"]
     if not isinstance(entries, list) or not entries:
         raise RegistryError(f"{path}: {name} edits must be a non-empty list")
@@ -477,7 +492,13 @@ def _check_source_patch(value: object, name: str, path: pathlib.Path) -> SourceP
     for left, right in zip(edits, edits[1:]):
         if left.offset + len(left.before) > right.offset:
             raise RegistryError(f"{path}: {name} edits must not overlap")
-    return SourcePatch(value["header_sha256"], tuple(edits), value["sha256_after"])
+    return SourcePatch(
+        value["header_sha256"],
+        tuple(edits),
+        value["sha256_after"],
+        value.get("setup_sha256"),
+        setup_size,
+    )
 
 
 def _check_track_pack(value: object, name: str, path: pathlib.Path) -> TrackPack:
@@ -675,9 +696,6 @@ def _validate(data: object, path: pathlib.Path) -> Title:
     for key_field in ("cd_key_in_nadeo_ini", "cd_key_in_system_config"):
         if values[key_field] and not values["requires_serial"]:
             raise RegistryError(f"{path}: {key_field} requires requires_serial")
-    # The seeded settings file would carry no key, or replace the registered one.
-    if values["cd_key_in_system_config"] and values["game_system_config"]:
-        raise RegistryError(f"{path}: cd_key_in_system_config and game_system_config are exclusive")
     if values["cd_key_in_nadeo_ini"] and values["cd_key_in_system_config"]:
         raise RegistryError(
             f"{path}: cd_key_in_nadeo_ini and cd_key_in_system_config are exclusive"
@@ -690,23 +708,50 @@ def _validate(data: object, path: pathlib.Path) -> Title:
     # Official updates also follow a retail setup (disk-image import).
     if values["updates"] and values["installer"] not in UPDATE_INSTALLERS:
         raise RegistryError(f"{path}: updates requires installer kind online or disk-image")
-    # An overlay and the NX_COMPAT step also follow a retail setup (disk-image import).
-    for layered in ("overlay", "nx_compat"):
+    # An overlay, the NX_COMPAT step and the settings seed also follow a retail
+    # setup (disk-image import).
+    for layered in ("overlay", "nx_compat", "game_system_config"):
         if values[layered] and values["installer"] not in UPDATE_INSTALLERS:
             raise RegistryError(f"{path}: {layered} requires installer kind online or disk-image")
-    # Only the direct "online" flow runs an interactive setup, a patched setup,
-    # the executable patch or the settings seed.
+    # An import seeds the settings file in the steps after its updates, overlay
+    # or NX_COMPAT flag (install/game.sh finish_after_overlay), so it needs one.
+    if (
+        values["game_system_config"]
+        and values["installer"] == "disk-image"
+        and not (values["updates"] or values["overlay"] or values["nx_compat"])
+    ):
+        raise RegistryError(
+            f"{path}: game_system_config on a disk-image title requires updates, overlay or nx_compat"
+        )
+    # Only the direct "online" flow runs an interactive setup or the executable patch.
     for layered in (
         "source_interactive",
-        "source_patch",
         "game_exe_patch",
-        "game_system_config",
     ):
         if values[layered] and values["installer"] != "online":
             raise RegistryError(f"{path}: {layered} requires installer kind online")
+    # A patched setup: the online flow's pinned download, or a known retail
+    # setup an import finds (disk-image), pinned in the patch itself.
     source_patch = typing.cast(typing.Optional[SourcePatch], values["source_patch"])
-    if source_patch is not None and source_patch.sha256_after == sha:
-        raise RegistryError(f"{path}: source_patch sha256_after must differ from source_sha256")
+    if source_patch is not None:
+        if values["installer"] not in UPDATE_INSTALLERS:
+            raise RegistryError(
+                f"{path}: source_patch requires installer kind online or disk-image"
+            )
+        retail = source_patch.setup_sha256 is not None
+        if values["installer"] == "disk-image" and not retail:
+            raise RegistryError(
+                f"{path}: source_patch on a disk-image title needs setup_sha256 and setup_size"
+            )
+        if values["installer"] == "online" and retail:
+            raise RegistryError(
+                f"{path}: source_patch setup_sha256 and setup_size are for disk-image titles; "
+                "an online setup is pinned by source_sha256"
+            )
+        if source_patch.sha256_after in (sha, source_patch.setup_sha256):
+            raise RegistryError(
+                f"{path}: source_patch sha256_after must differ from the setup it patches"
+            )
     exe_patch = typing.cast(typing.Optional[GameExePatch], values["game_exe_patch"])
     if exe_patch is not None:
         if exe_patch.file.split("/", 1)[0] != values["id"]:

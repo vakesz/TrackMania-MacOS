@@ -6,9 +6,13 @@ the copy this module writes instead of the download, which stays unchanged in th
 cache. Nations ESWC uses one byte: its setup's only [Run] entry, which offers to start
 the game on the last page, gets Inno's skipifnotsilent flag, so a normal (clicked
 through) install never shows or runs it
-("Nations ESWC setup without a launch option" in docs/runtime.md).
+("Setups without a launch option" in docs/runtime.md). A disk-image title's patch
+pins the retail setup it is for (`setup_sha256`, `setup_size`), since it has no
+download: Sunrise eXtreme's import patches the Sunrise disc's setup the same way,
+and runs any other setup unchanged. Such a setup is refused with NotPinned (exit
+status 3), its size checked before it is hashed.
 
-Only the layout of an Inno Setup 5.1 setup is read. From the start of the file: the
+Only the layout of an Inno Setup 5.0 or 5.1 setup is read. From the start of the file: the
 loader program, which holds "Inno", the offset table's position and its complement at
 0x30; the game data (setup.1); the header (setup.0: a 64-byte id, then two blocks,
 each a CRC-checked size and compression byte followed by 4096-byte chunks that each
@@ -25,13 +29,15 @@ at 0x30 updated. The old setup.0 stays in place unused, and nothing else moves.
 Anything not recognised is refused, and then no file is left behind: a setup without the
 pinned source_sha256, a pointer, offset table id or CRC, setup.0 id, block or chunk CRC
 that does not match the layout above, a header without header_sha256, an edit whose
-`before` bytes differ, or a result without sha256_after. OUTPUT must not exist; it is
+`before` bytes differ, or a result without sha256_after. Setup data 5.0.4 (Sunrise)
+and 5.1.2 (Nations ESWC) share this layout. OUTPUT must not exist; it is
 written to a temporary file in its folder and linked into place only once its hash is
 right, so it never replaces a file, the download included.
 
     python -m trackmania_mac.install.setup_patch apply SETUP OUTPUT
 
-The title is TRACKMANIA_MAC_TITLE. Exit status 1 on an error.
+The title is TRACKMANIA_MAC_TITLE. Exit status 3 when SETUP is not the pinned
+setup, 1 on any other error.
 """
 
 from __future__ import annotations
@@ -56,7 +62,11 @@ POINTER_OFFSET = 0x30
 TABLE_ID = b"rDlPtS07\x87eVx"
 TABLE_SIZE = 40
 # setup.0 ids this module reads; each names the Inno Setup data version.
-SETUP_IDS = (b"Inno Setup Setup Data (5.1.2)".ljust(64, b"\0"),)
+SETUP_IDS = (
+    b"Inno Setup Setup Data (5.0.4)".ljust(64, b"\0"),
+    b"Inno Setup Setup Data (5.1.2)".ljust(64, b"\0"),
+)
+NOT_PINNED_STATUS = 3
 CHUNK = 4096
 MAX_HEADER = 64 * 1024 * 1024
 COPY_CHUNK = 1024 * 1024
@@ -67,6 +77,10 @@ _TABLE = struct.Struct("<12s7I")
 
 class SetupPatchError(Exception):
     """The setup or its patch is not what this module recognises; nothing was written."""
+
+
+class NotPinned(SetupPatchError):
+    """The setup is not the one the patch is for (another printing or language)."""
 
 
 class Layout(typing.NamedTuple):
@@ -229,17 +243,26 @@ def apply_edits(header: bytes, edits: typing.Sequence[registry.SetupEdit]) -> by
 
 
 def write_patched(
-    source: pathlib.Path, output: pathlib.Path, source_sha256: str, patch: registry.SourcePatch
+    source: pathlib.Path,
+    output: pathlib.Path,
+    source_sha256: str,
+    patch: registry.SourcePatch,
+    source_size: typing.Optional[int] = None,
 ) -> None:
-    """Write OUTPUT, the modified copy of SOURCE; SetupPatchError and nothing written otherwise."""
+    """Write OUTPUT, the modified copy of SOURCE; SetupPatchError and nothing written otherwise.
+
+    NotPinned when SOURCE is not the pinned setup: its size (when SOURCE_SIZE is
+    given, checked first, without reading it) or its SHA-256 differs."""
     if os.path.lexists(output):
         raise SetupPatchError(f"Refusing to replace {output}")
     folder = output.parent
     if folder.is_symlink() or not folder.is_dir():
         raise SetupPatchError(f"Not a folder: {folder}")
     with _open_source(source) as handle:
+        if source_size is not None and os.fstat(handle.fileno()).st_size != source_size:
+            raise NotPinned(f"{source} is not the pinned setup")
         if _file_sha256(handle) != source_sha256:
-            raise SetupPatchError(f"{source} is not the pinned setup")
+            raise NotPinned(f"{source} is not the pinned setup")
         layout = read_layout(handle)
         # An unmodified setup: setup.0 before the setup program, its entries compressed.
         if layout.setup0_offset > layout.exe_offset or layout.first_block[8] != 1:
@@ -294,11 +317,13 @@ def write_patched(
 
 
 def apply(source: str, output: str, title: registry.Title) -> None:
-    if title.source_patch is None or not title.source_sha256:
+    patch = title.source_patch
+    # An online title's setup is its pinned download; a disk-image title's patch
+    # pins the retail setup it is for.
+    pinned = title.source_sha256 or (patch.setup_sha256 if patch is not None else None)
+    if patch is None or not pinned:
         raise SetupPatchError(f"{title.name} has no setup patch")
-    write_patched(
-        pathlib.Path(source), pathlib.Path(output), title.source_sha256, title.source_patch
-    )
+    write_patched(pathlib.Path(source), pathlib.Path(output), pinned, patch, patch.setup_size)
 
 
 def main(argv: typing.Optional[typing.List[str]] = None) -> int:
@@ -310,6 +335,9 @@ def main(argv: typing.Optional[typing.List[str]] = None) -> int:
     args = parser.parse_args(argv)
     try:
         apply(args.source, args.output, registry.get(managed_paths._current_title()))
+    except NotPinned as error:
+        print(f"error: {error}", file=sys.stderr)
+        return NOT_PINNED_STATUS
     except (OSError, SetupPatchError, registry.RegistryError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

@@ -235,6 +235,13 @@ renderer identity. The launcher runs with the same environment as the game, so
 a benchmark started from it inherits the D9VK settings and x87sidecar. Its Play
 button is redirected to Play (see the session section above).
 
+Sunrise eXtreme's 2005 launcher, `TmSunriseLauncher.exe`, does the same lookup.
+Its benchmark completes, but it would open "Your video card performance has not
+been found" on first start, so that launcher is told it has a GeForce 7800 GTX
+(`10DE 0091`), the fastest card in its list, the same two ways:
+`LAUNCHER_GPU_SPOOF` in `trackmania_mac/session/supervisor.py` and the
+`[TmSunriseLauncher.exe]` section of `config/dxvk.conf`, which must agree.
+
 The first launch shows the game's own "Network check" dialog, which confirms the
 peer-to-peer firewall test, followed by the account screen. Both are the
 game's normal first-run behavior and are remembered in the SystemConfig.
@@ -383,10 +390,10 @@ new build dropped TLS 1.0, SHA-1 signatures or one of the ciphers, which breaks
 account creation. Check the Wine `secur32` and `schannel` GnuTLS priority string
 and the GnuTLS build options first.
 
-## Nations ESWC setup without a launch option
+## Setups without a launch option
 
 Applies to: titles whose registry entry sets `source_patch` (TrackMania Nations
-ESWC today).
+ESWC and Sunrise eXtreme today).
 
 The official Nations ESWC setup ("TrackMania Nations ESWC 0.1.7.5", Inno Setup
 5.1.4) has to be clicked through. Its own licence page turns Next off until you
@@ -426,10 +433,29 @@ loads the rebuilt header and starts its wizard. You still accept the setup's
 licence agreement, but the game's licence may not allow changing its setup. The
 registry holds only the offset and the old and new value of the one byte.
 
+Sunrise eXtreme installs from the Sunrise disc, whose setup ("TrackMania Sunrise
+1.4.6", Inno Setup data 5.0.4) has the same option on its last page: "Launch
+TrackMania Sunrise", which starts the disc's `TmSunriseLauncher.exe`, protected
+by StarForce. Its only [Run] entry has the same flags, `0x14`, so the copy
+changes the same way, one byte to `0x34`. Setup data 5.0.4 has the same layout
+as 5.1.2 for everything the module reads. There is no download to pin, so the
+registry's `source_patch` also holds the disc setup's own size and SHA-256
+(`setup_size`, `setup_sha256`). The import checks the size, then the hash, of
+the setup it found (on the mounted disc image, in the disc folder, or the `.exe`
+you chose); hashing the 531 MB setup takes a few seconds. When it matches, the
+copy goes into a `<setup name>.inner` folder in the title's cache folder (a
+disc image is mounted read-only) and runs instead, and the folder is removed
+when the setup ends, as for Nations ESWC. Another setup, from a different
+printing or language, runs unchanged with one line saying that its last page
+may offer to start the game: leave that unticked. Setup stops every Wine process
+in the prefix when it closes anyway. If the copy cannot be written, the import
+warns and also runs the setup unchanged. innoextract reads the Sunrise copy and
+its file checksums pass.
+
 ## Memory protection flag
 
 Applies to: titles whose registry entry sets `nx_compat` (TrackMania Nations
-ESWC today).
+ESWC and Sunrise eXtreme today).
 
 Wine's PE loader turns on `force_exec_prot` as soon as any loaded module lacks
 the `IMAGE_DLLCHARACTERISTICS_NX_COMPAT` flag (0x0100 in `DllCharacteristics`):
@@ -442,6 +468,12 @@ Nations ESWC has three such files: `TmNationsESWC.exe` (from the community
 build) and `binkw32.dll` and `unicows.dll` (from the official setup). In a
 scratch install the menu ran at about 12 fps. With the flag set on all three it
 ran at about 200 fps, with no crashes in the menu and short races.
+
+Sunrise eXtreme has six: `TmSunrise.exe` (from the community build),
+`TmSunriseLauncher.exe`, `binkw32.dll` and `unicows.dll` (from the retail
+setup), and `m4d.dll` and `msvcr71.dll` (from the official updates). In a
+scratch install its menu ran at 0.4 fps without the flag and at 160 to 200 fps
+with it on all six, so the flag is what makes the title playable.
 
 The registry's `nx_compat` field lists the file names. After the overlay,
 install runs `python -m trackmania_mac.install.pe_flags nx-compat GAME_DIR NAME...`,
@@ -457,7 +489,8 @@ and the executable patch): it does not run the official updates or the overlay
 again. The updates that did finish are recorded by checksum in
 `drive_c/trackmania-mac-updates.done` in the prefix, so a repeated install never
 runs an official updater twice. A retail import with pinned updates (Sunrise
-eXtreme) records them in the same file.
+eXtreme) records them in the same file, and importing the setup again finishes
+a retail install in the same way.
 
 ## Nations ESWC particle speed patch
 
@@ -543,7 +576,7 @@ the patch checks before it writes anything.
 ## Saves in the game folder
 
 Applies to: titles whose registry entry sets `game_save_dirs` (TrackMania
-Nations ESWC today).
+Nations ESWC and Sunrise eXtreme today).
 
 Nations ESWC keeps profiles, scores, its own tracks and replays under
 `GameData` in its game folder, inside the Wine prefix, not in Windows
@@ -554,7 +587,10 @@ one is kept at the same path in the title's saves folder, under its
 example, `GameData/Profiles` is kept in
 `saves/tmn-eswc/TmNationsESWC/GameData/Profiles`.
 
-Install (after the game is installed), Play (before Wine starts) and an
+Sunrise eXtreme keeps the same folders under `GameData`, so its entry lists the
+same paths, kept under `saves/tm-sunrise-extreme/TrackMania`.
+
+Install or import (after the game is installed), Play (before Wine starts) and an
 uninstall that keeps saves (once it is confirmed, before it removes anything) run
 `python -m trackmania_mac.install.game_saves link GAME_DIR USERDATA`. A missing
 folder is created in the saves folder and linked. Files the game folder
@@ -575,6 +611,85 @@ including a link whose saves folder is missing or reached through a symlink.
 An uninstall that keeps saves refuses to remove a prefix whose game folder
 still holds files in one of these folders, under any spelling of its name,
 including through a symlink that leads elsewhere inside the prefix.
+
+## Sunrise eXtreme without StarForce
+
+Applies to: TrackMania Sunrise eXtreme (`tm-sunrise-extreme`).
+
+The retail Sunrise disc and both official eXtreme updates ship the game
+protected by StarForce, which Wine cannot run. After the import runs the disc's
+setup and the updates, it unpacks a community build over the game folder (the
+registry's `overlay`, a zip pinned by hash, see `docs/download-links.md`): a
+`TmSunrise.exe` without StarForce and decrypted game files. The build's own
+`d3d9.dll`, a generic Direct3D 9 proxy, is skipped so that D9VK renders, and
+the StarForce files are removed. The overlay tool reads zip archives with the
+same checks as tar: it refuses symlinks (also those recorded in a zip entry's
+Unix attributes), encrypted entries and compression other than stored or
+deflate. The six files then get the memory protection flag (see above).
+
+The game asks for a player key in its launcher, like United Forever, and keeps
+the registered key in `Default.SystemConfig.Gbx` in the game folder. The import
+seeds that file when the game folder has none, as for Nations ESWC
+(`game_system_config`, `trackmania_mac.install.system_config`): windowed, at
+the size in `config/game-settings.json`, and with no key. Neither the disc's
+setup, the two updates nor the community build ships one. The launcher then
+writes the key into it, and the seed never replaces an existing file, so a
+registered key is never overwritten. An uninstall removes the file with the
+prefix even when saves are kept, so the key has to be registered again after a
+new install.
+
+Full screen and windowed mode are chosen in the game launcher. In full screen
+the game removes its window's title bar and frame and asks for the display
+mode, which the Wine mac driver does not change, so full screen at a resolution
+below the screen's shows as an undecorated window of that size at the top left
+of the screen. In windowed mode the game never changes its window style, so the
+window keeps a normal title bar, but the window is always 640x480: the game
+sizes it once when it starts and never resizes it. On an M1 Pro a race ran at
+about 110 to 160 fps in a 640x480 window.
+
+### Community tracks
+
+Sunrise eXtreme's import can also add about 9,000 community tracks (the
+registry's `track_pack`, a zip pinned by hash, see `docs/download-links.md`).
+`trackmania_mac.install.track_pack` unpacks them after the save folders are
+linked, through the one link the title's `into` folder must be (the link
+`trackmania_mac.install.game_saves` made), into the saves folder. It reads the
+zip with the same entry checks as the overlay and unpacks only the files under
+the pack's root folder whose names end with its suffix, in any case. It never
+replaces a file or a name that differs only in case, writes each file under a
+temporary name and renames it into place, and never follows a symlink inside
+the saves folder. A track whose own path cannot be written (a symlink or file
+where one of its folders goes, a name the volume refuses) is skipped with a
+warning instead of stopping the pack. When it is done it writes `.trackmania-mac-track-pack`, holding the pack's
+SHA-256, in that folder, and an import that finds the marker neither downloads
+nor unpacks the pack again, so deleted tracks stay deleted. On an M1 Pro the
+pack unpacks in about 5 seconds to 88 MB.
+
+The pinned hash fixes which bytes arrive, not what they contain. The tracks
+are files players made, which the 2005 game reads under Wine as your user:
+the same trust as any track the game downloads itself.
+
+## Why plain Sunrise is not offered
+
+TrackMania Sunrise 1.4.6, the retail game, protects its executable with
+StarForce, which needs a Windows kernel driver. Wine cannot load kernel
+drivers, so the game stops at the protection check.
+
+A search on 2026-11-28 found no official or community build of Sunrise 1.4.6
+without StarForce. archive.org's own copy of the Sunrise disc
+(https://archive.org/details/TMSunrise) says that a crack is needed on Windows 7
+and later, and the only other builds are no-CD cracks on crack sites. This
+project does not pin cracks.
+
+Sunrise eXtreme is the free official update of the same game. It keeps
+Sunrise's Island, Bay and Coast environments, tracks and modes and adds more,
+it installs from the same Sunrise disc, and a community build without StarForce,
+pinned by hash, exists for it (the overlay above). So the hub offers only
+eXtreme. What you give up is the exact 1.4.6 version and network play with
+plain Sunrise 1.4.6 players, whose official servers are offline anyway.
+
+Plain Sunrise was briefly in the hub as an unsupported title (#58) and was
+removed before any release, so no install needs to move.
 
 ## Troubleshooting
 

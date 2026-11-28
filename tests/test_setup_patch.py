@@ -84,12 +84,12 @@ def build_setup(
     )
 
 
-def expected_result(source):
+def expected_result(source, setup_id=SETUP_ID):
     """The copy the module should write, built independently from its parts."""
     table_offset = len(source) - 40
     edited = bytearray(HEADER)
     edited[FLAG_OFFSET] = 0x34
-    setup0 = SETUP_ID + block(bytes(edited), 0) + block(SECOND, 0)
+    setup0 = setup_id + block(bytes(edited), 0) + block(SECOND, 0)
     new_table = table_offset + len(setup0)
     head = bytearray(source[:table_offset])
     struct.pack_into("<4sII", head, 0x30, b"Inno", new_table, new_table ^ 0xFFFFFFFF)
@@ -165,6 +165,32 @@ class SetupPatchTest(unittest.TestCase):
     def test_refuses_a_setup_without_the_pinned_hash(self):
         source = self.write_source(build_setup())
         self.assert_refused(source, "not the pinned setup", source_sha="0" * 64)
+        with self.assertRaises(setup_patch.NotPinned):
+            self.run_patch(source, source_sha="0" * 64)
+
+    def test_refuses_a_setup_of_another_size_without_hashing_it(self):
+        source = self.write_source(build_setup())
+        with (
+            mock.patch.object(setup_patch, "_file_sha256") as hashed,
+            self.assertRaises(setup_patch.NotPinned),
+        ):
+            setup_patch.write_patched(
+                self.source, self.output, sha(source), make_patch(source), len(source) + 1
+            )
+        hashed.assert_not_called()
+        self.assertFalse(self.output.exists())
+        setup_patch.write_patched(
+            self.source, self.output, sha(source), make_patch(source), len(source)
+        )
+        self.assertEqual(self.output.read_bytes(), expected_result(source))
+
+    def test_patches_a_setup_data_5_0_4_setup(self):
+        # The Sunrise disc's setup: the same layout with an older setup data id.
+        setup_id = b"Inno Setup Setup Data (5.0.4)".ljust(64, b"\0")
+        source = self.write_source(build_setup(setup_id=setup_id))
+        patch = make_patch(source)._replace(sha256_after=sha(expected_result(source, setup_id)))
+        self.run_patch(source, patch=patch)
+        self.assertEqual(self.output.read_bytes(), expected_result(source, setup_id))
 
     def test_refuses_a_file_without_the_offset_table_pointer(self):
         source = bytearray(build_setup())
@@ -294,9 +320,36 @@ class SetupPatchCommandTest(unittest.TestCase):
         output = self.folder / "copy.exe"
         self.source.write_bytes(self.source_bytes + b"x")
         status, stderr = self.run_main(str(self.source), str(output))
-        self.assertEqual(status, 1)
-        self.assertIn("error: ", stderr)
+        # Another setup than the pinned one has its own status.
+        self.assertEqual(status, setup_patch.NOT_PINNED_STATUS)
+        self.assertIn("not the pinned setup", stderr)
         self.assertFalse(output.exists())
+        self.source.write_bytes(self.source_bytes)
+        output.write_bytes(b"mine")
+        status, stderr = self.run_main(str(self.source), str(output))
+        self.assertEqual(status, 1)
+        self.assertIn("Refusing to replace", stderr)
+        self.assertEqual(output.read_bytes(), b"mine")
+
+    def test_apply_patches_the_retail_setup_a_disk_image_title_pins(self):
+        titles = self.folder / "titles"
+        entry = json.loads((ROOT / "config/titles/tm-sunrise-extreme.json").read_text())
+        entry["source_patch"] = {
+            "setup_sha256": sha(self.source_bytes),
+            "setup_size": len(self.source_bytes),
+            "header_sha256": sha(HEADER),
+            "edits": [{"offset": hex(FLAG_OFFSET), "before": "14", "after": "34"}],
+            "sha256_after": sha(expected_result(self.source_bytes)),
+        }
+        (titles / "tm-sunrise-extreme.json").write_text(json.dumps(entry))
+        self.environment["TRACKMANIA_MAC_TITLE"] = "tm-sunrise-extreme"
+        output = self.folder / "copy.exe"
+        self.assertEqual(self.run_main(str(self.source), str(output)), (0, ""))
+        self.assertEqual(output.read_bytes(), expected_result(self.source_bytes))
+        other = self.folder / "Other.exe"
+        other.write_bytes(self.source_bytes[:-1])
+        status, _ = self.run_main(str(other), str(self.folder / "other-copy.exe"))
+        self.assertEqual(status, setup_patch.NOT_PINNED_STATUS)
 
     def test_apply_needs_a_title_with_a_setup_patch(self):
         self.environment["TRACKMANIA_MAC_TITLES_DIR"] = str(ROOT / "config/titles")

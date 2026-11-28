@@ -103,6 +103,28 @@ import_disc_image() {
   rm -rf -- "$mount"
 }
 
+# is_inno_setup EXE — the setup program is an Inno Setup: its manifest, near
+# the start of the file, names the JR.Inno.Setup assembly.
+is_inno_setup() {
+  LC_ALL=C grep -aqF 'JR.Inno.Setup' < <(head -c 1048576 "$1" 2>/dev/null)
+}
+
+# run_retail_inno_setup SETUP — the user clicks through a retail Inno Setup.
+# Under Rosetta its helper can spin after the last page instead of exiting, so
+# it runs like an interactive download install (install/game.sh): with a log,
+# the expected folder suggested, and wait_inno_setup stopping it once the log
+# records the end of Setup.
+run_retail_inno_setup() {
+  local installer_log="${TRACKMANIA_MAC_PREFIX}/drive_c/trackmania-mac-install.log"
+  rm -f "$installer_log"
+  TRACKMANIA_MAC_INNO_DIR="C:\\Program Files (x86)\\${TRACKMANIA_MAC_TITLE_GAME_DIR_NAME}" \
+    run_interactive_installer "$1" "$TRACKMANIA_MAC_TITLE_NAME"
+  wait_inno_setup "$TRACKMANIA_MAC_INSTALLER_PID" "$installer_log" "$TRACKMANIA_MAC_TITLE_NAME" \
+    "${TRACKMANIA_MAC_SETUP_WIZARD_TIMEOUT:-3600}"
+  # Stops anything started from the setup's last page, should it offer one.
+  stop_prefix_processes
+}
+
 # import_setup SETUP — runs a retail setup program, then the title's layers.
 import_setup() {
   local source="$1" pack=false
@@ -129,9 +151,13 @@ import_setup() {
       apply_title_layers
     fi
   else
-    say "Running the retail installer in the managed prefix: $source"
-    say "Choose its game install location; the hub will verify the expected executable when it exits."
-    run_wine "$source" || die "The retail installer failed: $source"
+    if is_inno_setup "$source"; then
+      run_retail_inno_setup "$source"
+    else
+      say "Running the retail installer in the managed prefix: $source"
+      say "Choose its game install location; the hub will verify the expected executable when it exits."
+      run_wine "$source" || die "The retail installer failed: $source"
+    fi
     test -f "$GAME_EXE" || die \
       "The installer exited without creating the expected game executable: $GAME_EXE. Check its install location and retry."
     if title_is_layered; then

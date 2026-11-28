@@ -413,6 +413,42 @@ class ImportFlowTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(self.steps(home), ["setup {}".format(source)])
 
+    INNO_STUBS = (
+        'step() { printf "%s\\n" "$*" >>"$HOME/steps"; }; '
+        'run_wine() { step run-wine "$1"; }; '
+        'run_interactive_installer() { step interactive "${1##*/}" "$TRACKMANIA_MAC_INNO_DIR"; '
+        'mkdir -p "$(dirname "$GAME_EXE")"; touch "$GAME_EXE"; TRACKMANIA_MAC_INSTALLER_PID=0; }; '
+        'wait_inno_setup() { step wait "${2##*/}" "$4"; }; '
+        "stop_prefix_processes() { step stop; }; "
+        "ensure_title_icon() { :; }; "
+    )
+
+    def test_a_retail_inno_setup_is_watched_until_it_finishes(self):
+        # Its helper can spin after the last page under Rosetta, so the log decides.
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            source = home / "Setup.exe"
+            source.write_bytes(b"MZ" + b"\0" * 4096 + b'<assemblyIdentity name="JR.Inno.Setup"/>')
+            result = self.run_import("tm-original", source, home, self.INNO_STUBS)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(
+                self.steps(home),
+                [
+                    "interactive Setup.exe C:\\Program Files (x86)\\TrackMania",
+                    "wait trackmania-mac-install.log 3600",
+                    "stop",
+                ],
+            )
+
+    def test_another_retail_setup_runs_directly(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            source = home / "Setup.exe"
+            source.write_bytes(b"MZ" + b"\0" * 4096)
+            result = self.run_import("tm-original", source, home, self.INNO_STUBS)
+            self.assertNotEqual(result.returncode, 0)  # the stub installs nothing
+            self.assertEqual(self.steps(home), ["run-wine {}".format(source)])
+
     def disc_folder(self, home, *names):
         disc = home / "Disc Copy"
         disc.mkdir()

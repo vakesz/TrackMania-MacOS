@@ -4,18 +4,18 @@ struct WelcomeView: View {
     let dismiss: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(spacing: 16) {
-                HubIconView(size: 72)
-                VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: HubSpacing.medium) {
+            HStack(spacing: HubSpacing.small) {
+                HubIconView(size: 64)
+                VStack(alignment: .leading, spacing: HubSpacing.xxSmall) {
                     Text("Welcome to TrackMania Mac")
-                        .font(.title.weight(.semibold))
+                        .font(.title2.weight(.semibold))
                     Text("One app for the TrackMania games on Apple Silicon.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
             }
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: HubSpacing.small) {
                 point("cpu", "Rosetta 2 is required. The installer adds it if it is missing.")
                 point("arrow.down.circle", "Each title downloads roughly 1–2 GB.")
                 point("network", "The first time a game starts it shows its own \"Network check\". Click OK.")
@@ -30,15 +30,18 @@ struct WelcomeView: View {
                     .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(28)
+        .padding(HubSpacing.large)
         .frame(width: 480)
     }
 
     private func point(_ symbol: String, _ text: LocalizedStringKey) -> some View {
-        Label {
+        HStack(alignment: .firstTextBaseline, spacing: HubSpacing.small) {
+            Image(systemName: symbol)
+                .foregroundStyle(.secondary)
+                .frame(width: 20)
+                .accessibilityHidden(true)
             Text(text).fixedSize(horizontal: false, vertical: true)
-        } icon: {
-            Image(systemName: symbol).foregroundStyle(.tint).frame(width: 24)
         }
+        .font(.callout)
     }
 }

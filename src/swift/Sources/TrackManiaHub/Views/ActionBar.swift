@@ -7,7 +7,7 @@ struct ActionBar: View {
     var renameApps: () -> Void = {}
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: HubSpacing.xSmall) {
             controls
             if title.needsCDKey {
                 cdKeyNotice
@@ -20,7 +20,7 @@ struct ActionBar: View {
     @ViewBuilder
     private var controls: some View {
         let busy = model.runningAction != nil
-        HStack(spacing: 10) {
+        HStack(spacing: HubSpacing.xSmall) {
             switch title.primaryControl {
             case .play:
                 Button {
@@ -58,12 +58,12 @@ struct ActionBar: View {
             }
 
             moreMenu(busy: busy)
-            Spacer()
+            Spacer(minLength: 0)
         }
     }
 
     private var cdKeyNotice: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: HubSpacing.xSmall) {
             Label(HubUIText.cdKeyRequired, systemImage: "key.fill")
                 .foregroundStyle(.orange)
             Link(HubUIText.cdKeyHelpLink, destination: HubLinks.cdKeyHelp)
@@ -101,10 +101,11 @@ struct ActionBar: View {
                     .disabled(busy || title.sessionActive)
             }
         } label: {
-            Image(systemName: "ellipsis.circle")
-                .imageScale(.large)
+            Image(systemName: "ellipsis")
         }
-        .menuStyle(.borderlessButton)
+        .menuStyle(.button)
+        .buttonStyle(.bordered)
+        .controlSize(.large)
         .menuIndicator(.hidden)
         .fixedSize()
         .accessibilityLabel("More actions")

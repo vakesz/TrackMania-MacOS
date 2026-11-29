@@ -26,6 +26,13 @@ struct TitleListRow: View {
     let title: HubTitle
     var isRunning = false
     var fraction: Double?
+    /// False in the "Not yet supported" section, whose header already says it.
+    var showsSupportChip = true
+
+    /// The capsule shows for titles that are not fully supported, unless the section says it.
+    static func showsChip(for title: HubTitle, allowed: Bool) -> Bool {
+        allowed && !title.isSupported
+    }
 
     var body: some View {
         HStack(spacing: 11) {
@@ -60,7 +67,7 @@ struct TitleListRow: View {
             }
         } else if title.error != nil {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-        } else if !title.isSupported {
+        } else if Self.showsChip(for: title, allowed: showsSupportChip) {
             Text(title.supportLabel)
                 .font(.caption2.weight(.medium))
                 .foregroundStyle(title.supportColor)
@@ -70,7 +77,7 @@ struct TitleListRow: View {
         }
     }
 
-    private var accessibilityLabel: String {
+    var accessibilityLabel: String {
         var parts = [title.name, title.availability]
         if !title.isSupported { parts.append(title.supportLabel) }
         if isRunning { parts.append(String(localized: "Working")) }

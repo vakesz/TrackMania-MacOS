@@ -55,6 +55,7 @@ final class HubUITests: XCTestCase {
         XCTAssertEqual(sections.available.map(\.id), ["b"])
         XCTAssertTrue([fresh].sidebarSections.installed.isEmpty)
         XCTAssertTrue([installed].sidebarSections.available.isEmpty)
+        XCTAssertTrue([fresh, installed].sidebarSections.unsupported.isEmpty)
     }
 
     func testSidebarKeepsBackendOrderAndDefaultsToInstalledThenSupported() {
@@ -62,10 +63,11 @@ final class HubUITests: XCTestCase {
         let tmnf = HubTitle(id: "tmnf", name: "Nations", status: .supported)
         let tmu = HubTitle(id: "tmu", name: "United", status: .provisional)
         let canyon = HubTitle(id: "tm-canyon", name: "Canyon", status: .unsupported, state: HubInstallationState(game: true))
-        XCTAssertEqual([original, tmnf, tmu, canyon].sidebarOrder.map(\.id), ["tm-canyon", "tm-original", "tmnf", "tmu"])
+        XCTAssertEqual([original, tmnf, tmu, canyon].sidebarOrder.map(\.id), ["tm-canyon", "tmnf", "tmu", "tm-original"])
         XCTAssertEqual([original, tmnf, tmu, canyon].defaultSelection?.id, "tm-canyon")
         XCTAssertEqual([original, tmnf, tmu].defaultSelection?.id, "tmnf")
-        XCTAssertEqual([original, tmu].defaultSelection?.id, "tm-original")
+        XCTAssertEqual([original, tmu].defaultSelection?.id, "tmu")
+        XCTAssertEqual([original].defaultSelection?.id, "tm-original")
         XCTAssertNil([HubTitle]().defaultSelection)
     }
 

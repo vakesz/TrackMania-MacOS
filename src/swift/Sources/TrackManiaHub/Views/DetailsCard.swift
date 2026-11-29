@@ -7,9 +7,9 @@ struct DetailsCard: View {
     var body: some View {
         let location = title.installLocationPath
         let exists = location.map { FileManager.default.fileExists(atPath: $0) } ?? false
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Details").font(.headline)
-            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 8) {
+        HubSection("Details") {
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: HubSpacing.medium,
+                 verticalSpacing: HubSpacing.xSmall) {
                 if let size = title.sourceSize {
                     row("Download size", ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
                 }
@@ -35,7 +35,6 @@ struct DetailsCard: View {
             }
             .font(.callout)
         }
-        .card()
     }
 
     private func label(_ text: LocalizedStringKey) -> some View {

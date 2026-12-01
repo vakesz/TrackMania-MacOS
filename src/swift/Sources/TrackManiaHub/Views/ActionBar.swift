@@ -31,7 +31,7 @@ struct ActionBar: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .keyboardShortcut(.return, modifiers: .command)
-                .disabled(busy || !title.playEnabled)
+                .disabled(busy || !title.playEnabled || model.pendingOpens.contains(title.apps.game))
                 .help(title.needsCDKey ? HubUIText.cdKeyRequired : "")
             case let .action(action):
                 Button {
@@ -50,11 +50,11 @@ struct ActionBar: View {
                 // Same app as Settings; for these titles the label says what to do with it.
                 Button(HubUIText.registerKeyButton) { model.openApp(at: target, for: title) }
                     .controlSize(.large)
-                    .disabled(busy)
+                    .disabled(busy || model.pendingOpens.contains(target))
             } else if title.state.settingsApp?.ready == true {
                 Button("Settings") { model.openApp(at: title.apps.settings, for: title) }
                     .controlSize(.large)
-                    .disabled(busy)
+                    .disabled(busy || model.pendingOpens.contains(title.apps.settings))
             }
 
             moreMenu(busy: busy)

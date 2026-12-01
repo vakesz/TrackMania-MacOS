@@ -105,6 +105,10 @@ final class HubViewModel: ObservableObject {
     var keyPollTimeout: Duration = .seconds(15 * 60)
     /// Replaces the snapshot reload of the key watcher in tests; returns false on failure.
     var keyWatchReload: (() async -> Bool)?
+    /// App bundles whose open is still waiting on LaunchServices; their buttons stay disabled.
+    @Published private(set) var pendingOpens: Set<String> = []
+    /// Opens an app bundle; tests replace it.
+    var appOpener: @MainActor (URL) async throws -> Void = HubViewModel.openWithWorkspace
 
     private let backend: HubBackend?
     private let defaults: UserDefaults
@@ -269,20 +273,6 @@ final class HubViewModel: ObservableObject {
 
     var runningActionLabel: String? {
         runningAction == nil ? nil : (settingsOperationLabel ?? lastRun?.actionLabel)
-    }
-
-    func openApp(at path: String, for title: HubTitle) {
-        activityTitleID = title.id
-        let url = URL(fileURLWithPath: path)
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            message = String(localized: "This app has not been installed yet.")
-            return
-        }
-        guard NSWorkspace.shared.open(url) else {
-            message = String(localized: "macOS could not open \(url.lastPathComponent).")
-            return
-        }
-        if title.needsCDKey || title.showsRegisterKey { watchForCDKey(titleID: title.id) }
     }
 
     func reveal(path: String) {
@@ -608,5 +598,46 @@ extension HubViewModel {
             migrationFailure = failure
             reload(clearMessage: false)
         }
+    }
+}
+
+// MARK: Opening apps
+
+// In this file so it can set the view model's private(set) state.
+extension HubViewModel {
+    func openApp(at path: String, for title: HubTitle) {
+        activityTitleID = title.id
+        let url = URL(fileURLWithPath: path)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            message = String(localized: "This app has not been installed yet.")
+            return
+        }
+        guard !pendingOpens.contains(path) else { return }
+        // The wrappers are scripts that never check in with LaunchServices, so an open can
+        // take up to 30 s to report back. It is awaited, so the main actor stays free during
+        // that wait, and the key watch starts now rather than after it.
+        pendingOpens.insert(path)
+        var watch: Task<Void, Never>?
+        if title.needsCDKey || title.showsRegisterKey {
+            watchForCDKey(titleID: title.id)
+            watch = keyWatchTask
+        }
+        let opener = appOpener
+        Task {
+            defer { pendingOpens.remove(path) }
+            do {
+                try await opener(url)
+            } catch {
+                // Only the watch this open started; a later open may have replaced it.
+                if let watch, keyWatchTask == watch { stopWatchingCDKey() }
+                message = String(localized: "macOS could not open \(url.lastPathComponent).")
+                    + " " + error.localizedDescription
+            }
+        }
+    }
+
+    /// Opens an app bundle through LaunchServices, suspending rather than blocking; tests replace it.
+    static func openWithWorkspace(_ url: URL) async throws {
+        _ = try await NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
     }
 }

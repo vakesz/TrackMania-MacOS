@@ -89,12 +89,22 @@ final class HubViewModel: ObservableObject {
     private var settingsOperationLabel: String?
     private var activityToken: UUID?
     private var commandHandle: HubCommandHandle?
-    private var reloadTask: Task<Void, Never>?
+    var reloadTask: Task<Void, Never>?
     private var reloadGeneration = 0
     private var pendingOutput = ""
     private var flushTask: Task<Void, Never>?
     /// The move starts by itself once per launch; after that only "Try again" starts it.
     private var migrationAttempted = false
+    // State of "Refreshing after the CD key is registered" (HubKeyRefresh.swift).
+    var keyWatchTask: Task<Void, Never>?
+    var lastReloadAt: ContinuousClock.Instant?
+    var reloading = false
+    var lastReloadFailed = false
+    var activationDebounce: Duration = .seconds(2)
+    var keyPollInterval: Duration = .seconds(3)
+    var keyPollTimeout: Duration = .seconds(15 * 60)
+    /// Replaces the snapshot reload of the key watcher in tests; returns false on failure.
+    var keyWatchReload: (() async -> Bool)?
 
     private let backend: HubBackend?
     private let defaults: UserDefaults
@@ -122,15 +132,21 @@ final class HubViewModel: ObservableObject {
         reloadTask?.cancel()
         reloadGeneration += 1
         let generation = reloadGeneration
+        reloading = true
+        lastReloadAt = .now
+        lastReloadFailed = false
         reloadTask = Task { [weak self] in
             do {
                 let snapshot = try await backend.snapshot()
                 guard let self, !Task.isCancelled, generation == reloadGeneration else { return }
+                reloading = false
                 apply(snapshot)
             } catch HubBackendError.cancelled {
                 return
             } catch {
                 guard let self, !Task.isCancelled, generation == reloadGeneration else { return }
+                reloading = false
+                lastReloadFailed = true
                 // Keep any previous snapshot on screen; just report the problem.
                 if snapshot != nil { activityTitleID = selectedTitleID }
                 message = error.localizedDescription
@@ -160,6 +176,7 @@ final class HubViewModel: ObservableObject {
              includeSaves: Bool = false, label: String? = nil, opensReportForm: Bool = false,
              appName: String? = nil, resetAppName: Bool = false, trackPack: Bool? = nil) {
         guard let backend, runningAction == nil else { return }
+        stopWatchingCDKey()
         if action.kind == .install || action.kind == .import { Notifier.requestAuthorizationOnce() }
         runningAction = action.id
         settingsOperationLabel = nil
@@ -265,6 +282,7 @@ final class HubViewModel: ObservableObject {
             message = String(localized: "macOS could not open \(url.lastPathComponent).")
             return
         }
+        if title.needsCDKey || title.showsRegisterKey { watchForCDKey(titleID: title.id) }
     }
 
     func reveal(path: String) {
@@ -565,6 +583,7 @@ extension HubViewModel {
     /// Moves files of an earlier release into the data folder, then reloads.
     func migrate() {
         guard let backend, !migrating, runningAction == nil else { return }
+        stopWatchingCDKey()
         migrating = true
         migrationAttempted = true
         migrationFailure = nil

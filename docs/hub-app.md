@@ -33,7 +33,12 @@ has `cdKeyHelp` (the registry's optional `cd_key_help_url`, https only, allowed
 only with a `cd_key_*` field), the hub adds a link to it. United Forever points
 to [tmuf-cd-key.md](tmuf-cd-key.md), which explains how Steam owners get the key;
 Sunrise eXtreme has none, so it shows the label alone.
-Titles without the item, such as Nations Forever, are never gated. The gate is
+The hub refreshes by itself, so pressing Refresh is not needed after
+registering a key: it reloads the snapshot whenever the app becomes active
+(not while an action or move is running, and at most every couple of seconds),
+and after "Register player key" opens the Settings app it also polls every few
+seconds, for up to 15 minutes, until the key is ready. Titles without the item,
+such as Nations Forever, are never gated. The gate is
 in the hub only; the Game app and `trackmania-mac play` don't check the key.
 
 A title with `cd_key_in_system_config` (Sunrise eXtreme) carries the same

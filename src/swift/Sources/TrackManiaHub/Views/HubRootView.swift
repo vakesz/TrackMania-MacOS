@@ -44,6 +44,9 @@ struct HubRootView: View {
             model.reload()
             if !didShowWelcome { showWelcome = true }
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            model.hubDidBecomeActive()
+        }
         .task(id: model.snapshot?.hubVersion) {
             updates.checkIfNeeded(currentVersion: UpdateChecker.bundleVersion ?? model.snapshot?.hubVersion,
                                   enabled: checkForUpdates)

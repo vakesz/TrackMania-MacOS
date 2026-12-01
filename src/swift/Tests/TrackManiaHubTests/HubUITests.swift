@@ -243,7 +243,10 @@ final class HubUITests: XCTestCase {
         XCTAssertEqual(locked.availability, "CD key required")
         XCTAssertEqual(locked.summary.last?.label, "CD key")
         XCTAssertEqual(HubUIText.cdKeyRequired, "CD key required")
-        XCTAssertEqual(HubLinks.cdKeyHelp.lastPathComponent, "tmuf-cd-key.md")
+        XCTAssertNil(locked.cdKeyHelp)
+        let helped = HubTitle(id: "tmu", name: "United", cdKeyHelp: URL(string: "https://example.test/key.md"),
+                              requiresSerial: true, state: state)
+        XCTAssertEqual(helped.cdKeyHelp?.lastPathComponent, "key.md")
 
         state.cdKey = HubProbe(ready: true)
         let unlocked = HubTitle(id: "tmu", name: "United", requiresSerial: true, state: state)

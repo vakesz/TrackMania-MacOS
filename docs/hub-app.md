@@ -28,9 +28,17 @@ ready when the game launcher has registered a key, which writes a non-empty
 `Config/pkey.dat` in the title's user folder, or when the `[TmForever]` section
 of the game folder's `Nadeo.ini` has an `InstallKey` that is not empty,
 `%CDKEY%` or `Ask` (Steam copies). The snapshot never includes the key. While it
-is not ready, the hub shows Play disabled with "CD key required" and a link to
-[tmuf-cd-key.md](tmuf-cd-key.md), which explains how Steam owners get the key.
-Titles without the item, such as Nations Forever, are never gated. The gate is
+is not ready, the hub shows Play disabled with "CD key required". When the title
+has `cdKeyHelp` (the registry's optional `cd_key_help_url`, https only, allowed
+only with a `cd_key_*` field), the hub adds a link to it. United Forever points
+to [tmuf-cd-key.md](tmuf-cd-key.md), which explains how Steam owners get the key;
+Sunrise eXtreme has none, so it shows the label alone.
+The hub refreshes by itself, so pressing Refresh is not needed after
+registering a key: it reloads the snapshot whenever the app becomes active
+(not while an action or move is running, and at most every couple of seconds),
+and after "Register player key" opens the Settings app it also polls every few
+seconds, for up to 15 minutes, until the key is ready. Titles without the item,
+such as Nations Forever, are never gated. The gate is
 in the hub only; the Game app and `trackmania-mac play` don't check the key.
 
 A title with `cd_key_in_system_config` (Sunrise eXtreme) carries the same
@@ -265,6 +273,12 @@ Each title entry also carries `link`, a related page shown under its notes, as
 registry's optional `link_url` (https only) and `link_label` (one line, at most
 60 characters), which are set together or not at all. Trackmania 2020 uses it
 for the separate Trackmania2020-MacOS project. The hub opens only https links.
+
+Each title entry also carries `installerNote`, text or `null`, from the registry's
+optional `installer_note` (one line, at most 300 characters, disk-image titles
+only). When present, the hub shows it in an alert with "Choose installer…" and
+"Cancel" before the import file picker opens; Cancel stops the import. Sunrise
+eXtreme uses it to ask for the original Sunrise disc image.
 
 Each title entry also carries `releaseDate`, the title's first release as
 `YYYY-MM-DD` (the registry's required `release_date`; `null` only for an entry

@@ -36,6 +36,46 @@ final class TrackPackTests: XCTestCase {
                        ["hub", "run", "tm-original", "import", "--source", source.path])
     }
 
+    private func decodeTitle(_ fields: String) throws -> HubTitle {
+        let json = "{\"id\":\"t\",\"name\":\"T\"\(fields)}"
+        return try JSONDecoder().decode(HubTitle.self, from: Data(json.utf8))
+    }
+
+    func testKeyHelpAndInstallerNoteDecodeTolerantly() throws {
+        let full = try decodeTitle(",\"cdKeyHelp\":\"https://example.test/key.md\",\"installerNote\":\"Pick the disc.\"")
+        XCTAssertEqual(full.cdKeyHelp?.absoluteString, "https://example.test/key.md")
+        XCTAssertEqual(full.installerNote, "Pick the disc.")
+        let absent = try decodeTitle("")
+        XCTAssertNil(absent.cdKeyHelp)
+        XCTAssertNil(absent.installerNote)
+        let nulls = try decodeTitle(",\"cdKeyHelp\":null,\"installerNote\":null")
+        XCTAssertNil(nulls.cdKeyHelp)
+        XCTAssertNil(nulls.installerNote)
+        let odd = try decodeTitle(",\"cdKeyHelp\":\"http://example.test/key\",\"installerNote\":\"  \"")
+        XCTAssertNil(odd.cdKeyHelp)
+        XCTAssertNil(odd.installerNote)
+        let wrong = try decodeTitle(",\"cdKeyHelp\":5,\"installerNote\":7")
+        XCTAssertNil(wrong.cdKeyHelp)
+        XCTAssertNil(wrong.installerNote)
+    }
+
+    func testImportShowsTheInstallerNoteFirstAndCancelStops() {
+        let model = HubViewModel(backend: nil)
+        var shown: [String] = []
+        var answer = false
+        model.confirmInstallerNote = { _, note in
+            shown.append(note)
+            return answer
+        }
+        XCTAssertTrue(model.shouldContinueImport(for: HubTitle(id: "a", name: "A")))
+        XCTAssertEqual(shown, [])
+        let noted = HubTitle(id: "b", name: "B", installerNote: "Pick the disc.")
+        XCTAssertFalse(model.shouldContinueImport(for: noted))
+        answer = true
+        XCTAssertTrue(model.shouldContinueImport(for: noted))
+        XCTAssertEqual(shown, ["Pick the disc.", "Pick the disc."])
+    }
+
     func testImportAsksOnlyForATitleWithTrackPack() {
         let model = HubViewModel(backend: nil)
         var asked: [String] = []

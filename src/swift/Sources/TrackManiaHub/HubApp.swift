@@ -73,8 +73,6 @@ enum HubLinks {
     static let repository = URL(string: "https://github.com/vakesz/TrackMania-MacOS")!
     /// The blank bug report form.
     static let newIssue = URL(string: "https://github.com/vakesz/TrackMania-MacOS/issues/new?template=bug_report.yml")!
-    /// docs/tmuf-cd-key.md, rendered by GitHub.
-    static let cdKeyHelp = URL(string: "https://github.com/vakesz/TrackMania-MacOS/blob/main/docs/tmuf-cd-key.md")!
 }
 
 enum HubDefaults {

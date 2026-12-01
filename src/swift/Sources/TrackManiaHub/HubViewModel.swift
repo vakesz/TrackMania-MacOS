@@ -81,17 +81,34 @@ final class HubViewModel: ObservableObject {
     /// Asks whether to add a title's community tracks: true or false, or nil to cancel the
     /// import. Replaced in tests.
     var confirmTrackPack: (HubTitle, HubTrackPack) -> Bool? = { HubViewModel.askTrackPack(for: $0, pack: $1) }
+    /// Shows a title's installer note before the file picker: true to go on, false to cancel.
+    /// Replaced in tests.
+    var confirmInstallerNote: (HubTitle, String) -> Bool = { HubViewModel.askInstallerNote(for: $0, note: $1) }
 
     /// Names the running Settings operation (not tied to a title) for the quit prompt.
     private var settingsOperationLabel: String?
     private var activityToken: UUID?
     private var commandHandle: HubCommandHandle?
-    private var reloadTask: Task<Void, Never>?
+    var reloadTask: Task<Void, Never>?
     private var reloadGeneration = 0
     private var pendingOutput = ""
     private var flushTask: Task<Void, Never>?
     /// The move starts by itself once per launch; after that only "Try again" starts it.
     private var migrationAttempted = false
+    // State of "Refreshing after the CD key is registered" (HubKeyRefresh.swift).
+    var keyWatchTask: Task<Void, Never>?
+    var lastReloadAt: ContinuousClock.Instant?
+    var reloading = false
+    var lastReloadFailed = false
+    var activationDebounce: Duration = .seconds(2)
+    var keyPollInterval: Duration = .seconds(3)
+    var keyPollTimeout: Duration = .seconds(15 * 60)
+    /// Replaces the snapshot reload of the key watcher in tests; returns false on failure.
+    var keyWatchReload: (() async -> Bool)?
+    /// App bundles whose open is still waiting on LaunchServices; their buttons stay disabled.
+    @Published private(set) var pendingOpens: Set<String> = []
+    /// Opens an app bundle; tests replace it.
+    var appOpener: @MainActor (URL) async throws -> Void = HubViewModel.openWithWorkspace
 
     private let backend: HubBackend?
     private let defaults: UserDefaults
@@ -119,15 +136,21 @@ final class HubViewModel: ObservableObject {
         reloadTask?.cancel()
         reloadGeneration += 1
         let generation = reloadGeneration
+        reloading = true
+        lastReloadAt = .now
+        lastReloadFailed = false
         reloadTask = Task { [weak self] in
             do {
                 let snapshot = try await backend.snapshot()
                 guard let self, !Task.isCancelled, generation == reloadGeneration else { return }
+                reloading = false
                 apply(snapshot)
             } catch HubBackendError.cancelled {
                 return
             } catch {
                 guard let self, !Task.isCancelled, generation == reloadGeneration else { return }
+                reloading = false
+                lastReloadFailed = true
                 // Keep any previous snapshot on screen; just report the problem.
                 if snapshot != nil { activityTitleID = selectedTitleID }
                 message = error.localizedDescription
@@ -157,6 +180,7 @@ final class HubViewModel: ObservableObject {
              includeSaves: Bool = false, label: String? = nil, opensReportForm: Bool = false,
              appName: String? = nil, resetAppName: Bool = false, trackPack: Bool? = nil) {
         guard let backend, runningAction == nil else { return }
+        stopWatchingCDKey()
         if action.kind == .install || action.kind == .import { Notifier.requestAuthorizationOnce() }
         runningAction = action.id
         settingsOperationLabel = nil
@@ -251,19 +275,6 @@ final class HubViewModel: ObservableObject {
         runningAction == nil ? nil : (settingsOperationLabel ?? lastRun?.actionLabel)
     }
 
-    func openApp(at path: String, for title: HubTitle) {
-        activityTitleID = title.id
-        let url = URL(fileURLWithPath: path)
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            message = String(localized: "This app has not been installed yet.")
-            return
-        }
-        guard NSWorkspace.shared.open(url) else {
-            message = String(localized: "macOS could not open \(url.lastPathComponent).")
-            return
-        }
-    }
-
     func reveal(path: String) {
         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
     }
@@ -339,7 +350,23 @@ extension HubViewModel {
         return flags
     }
 
+    /// False when the title's installer note was shown and the player cancelled.
+    func shouldContinueImport(for title: HubTitle) -> Bool {
+        guard let note = title.installerNote else { return true }
+        return confirmInstallerNote(title, note)
+    }
+
+    static func askInstallerNote(for title: HubTitle, note: String) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Install \(title.name)")
+        alert.informativeText = note
+        alert.addButton(withTitle: String(localized: "Choose installer…"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
     func chooseImportSource(for title: HubTitle, action: HubAction) {
+        guard shouldContinueImport(for: title) else { return }
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = false
         switch title.kind {
@@ -546,6 +573,7 @@ extension HubViewModel {
     /// Moves files of an earlier release into the data folder, then reloads.
     func migrate() {
         guard let backend, !migrating, runningAction == nil else { return }
+        stopWatchingCDKey()
         migrating = true
         migrationAttempted = true
         migrationFailure = nil
@@ -570,5 +598,46 @@ extension HubViewModel {
             migrationFailure = failure
             reload(clearMessage: false)
         }
+    }
+}
+
+// MARK: Opening apps
+
+// In this file so it can set the view model's private(set) state.
+extension HubViewModel {
+    func openApp(at path: String, for title: HubTitle) {
+        activityTitleID = title.id
+        let url = URL(fileURLWithPath: path)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            message = String(localized: "This app has not been installed yet.")
+            return
+        }
+        guard !pendingOpens.contains(path) else { return }
+        // The wrappers are scripts that never check in with LaunchServices, so an open can
+        // take up to 30 s to report back. It is awaited, so the main actor stays free during
+        // that wait, and the key watch starts now rather than after it.
+        pendingOpens.insert(path)
+        var watch: Task<Void, Never>?
+        if title.needsCDKey || title.showsRegisterKey {
+            watchForCDKey(titleID: title.id)
+            watch = keyWatchTask
+        }
+        let opener = appOpener
+        Task {
+            defer { pendingOpens.remove(path) }
+            do {
+                try await opener(url)
+            } catch {
+                // Only the watch this open started; a later open may have replaced it.
+                if let watch, keyWatchTask == watch { stopWatchingCDKey() }
+                message = String(localized: "macOS could not open \(url.lastPathComponent).")
+                    + " " + error.localizedDescription
+            }
+        }
+    }
+
+    /// Opens an app bundle through LaunchServices, suspending rather than blocking; tests replace it.
+    static func openWithWorkspace(_ url: URL) async throws {
+        _ = try await NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
     }
 }

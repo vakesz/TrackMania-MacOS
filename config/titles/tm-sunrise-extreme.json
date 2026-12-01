@@ -75,5 +75,6 @@
   "game_exe_sha256": "37d8158c92480918d4b3cccae22620d1cb8fb0e65b1cc3f346cfb0dcc7dfecce",
   "requires_serial": true,
   "cd_key_in_system_config": true,
-  "notes": "Installs from your own Sunrise disc: choose its disc image (or its TmSunriseSetup.exe) and click through the setup. The official eXtreme 1.5.0 update and 1.5.1 patch then run silently, and a community build without StarForce copy protection, which Wine cannot run, replaces the game files. Six game files are then marked as compatible with memory protection, which Wine needs to run the game at full speed. The hub also offers about 9,000 community tracks. Enter your CD key with Register player key; Play stays off until the game has it."
+  "installer_note": "Choose the original TrackMania Sunrise disc image (TMSunrise.iso), not an eXtreme installer. The hub upgrades it to eXtreme itself.",
+  "notes": "Installs from your own Sunrise disc: choose the original TrackMania Sunrise disc image (or its TmSunriseSetup.exe), not an eXtreme installer, and click through the setup. The official eXtreme 1.5.0 update and 1.5.1 patch then run silently, and a community build without StarForce copy protection, which Wine cannot run, replaces the game files. Six game files are then marked as compatible with memory protection, which Wine needs to run the game at full speed. The hub also offers about 9,000 community tracks. Enter your CD key with Register player key; Play stays off until the game has it."
 }

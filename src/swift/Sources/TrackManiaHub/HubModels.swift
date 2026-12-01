@@ -248,6 +248,10 @@ struct HubTitle: Decodable, Equatable, Identifiable {
     let releaseDate: String?
     let notes: String
     let link: HubLink?
+    /// Where the "CD key required" notice links; nil when the title has no help page.
+    let cdKeyHelp: URL?
+    /// Shown before the import file picker; nil when the title has none.
+    let installerNote: String?
     let engine: String?
     let kind: InstallerKind?
     let icon: String?
@@ -270,7 +274,7 @@ struct HubTitle: Decodable, Equatable, Identifiable {
     let appNames: HubAppNames?
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, shortName, status, releaseDate, notes, link, engine, kind, icon, iconSource, error
+        case id, name, shortName, status, releaseDate, notes, link, cdKeyHelp, installerNote, engine, kind, icon, iconSource, error
         case requiresSerial, sourceSize, trackPack, locations, sessionActive, state, apps, removal, actions, launchOptions, appNames
     }
 
@@ -283,6 +287,10 @@ struct HubTitle: Decodable, Equatable, Identifiable {
         releaseDate = try? c.decodeIfPresent(String.self, forKey: .releaseDate)
         notes = (try? c.decodeIfPresent(String.self, forKey: .notes)) ?? ""
         link = (try? c.decodeIfPresent(HubLink.self, forKey: .link)) ?? nil
+        cdKeyHelp = (try? c.decodeIfPresent(String.self, forKey: .cdKeyHelp)).flatMap { $0 }
+            .flatMap(URL.init(string:)).flatMap { $0.scheme == "https" ? $0 : nil }
+        installerNote = (try? c.decodeIfPresent(String.self, forKey: .installerNote)).flatMap { $0 }
+            .flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
         engine = try? c.decodeIfPresent(String.self, forKey: .engine)
         kind = try? c.decodeIfPresent(InstallerKind.self, forKey: .kind)
         icon = try? c.decodeIfPresent(String.self, forKey: .icon)
@@ -302,7 +310,8 @@ struct HubTitle: Decodable, Equatable, Identifiable {
     }
 
     init(id: String, name: String, shortName: String? = nil, status: TitleStatus = .supported,
-         releaseDate: String? = nil, notes: String = "", link: HubLink? = nil, engine: String? = nil, kind: InstallerKind? = nil, icon: String? = nil,
+         releaseDate: String? = nil, notes: String = "", link: HubLink? = nil, cdKeyHelp: URL? = nil,
+         installerNote: String? = nil, engine: String? = nil, kind: InstallerKind? = nil, icon: String? = nil,
          iconSource: IconSource? = nil, error: String? = nil, requiresSerial: Bool? = nil,
          sourceSize: Int64? = nil, trackPack: HubTrackPack? = nil, locations: HubLocations? = nil,
          sessionActive: Bool = false,
@@ -310,7 +319,7 @@ struct HubTitle: Decodable, Equatable, Identifiable {
          removal: HubRemoval? = nil, actions: [HubAction] = [], launchOptions: HubLaunchOptions? = nil,
          appNames: HubAppNames? = nil) {
         self.id = id; self.name = name; self.shortName = shortName; self.status = status
-        self.releaseDate = releaseDate; self.notes = notes; self.link = link; self.engine = engine; self.kind = kind; self.icon = icon
+        self.releaseDate = releaseDate; self.notes = notes; self.link = link; self.cdKeyHelp = cdKeyHelp; self.installerNote = installerNote; self.engine = engine; self.kind = kind; self.icon = icon
         self.iconSource = iconSource; self.error = error; self.requiresSerial = requiresSerial
         self.sourceSize = sourceSize; self.trackPack = trackPack; self.locations = locations; self.sessionActive = sessionActive
         self.state = state; self.apps = apps; self.removal = removal; self.actions = actions

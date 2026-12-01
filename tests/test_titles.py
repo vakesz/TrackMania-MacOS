@@ -937,12 +937,52 @@ class RegistryValidationTests(unittest.TestCase):
 
     def test_cd_key_gate_is_a_registry_fact_of_serial_titles(self):
         self.assertTrue(self.validate().cd_key_in_nadeo_ini)
-        data = {key: value for key, value in self.data.items() if key != "cd_key_in_nadeo_ini"}
+        data = {
+            key: value
+            for key, value in self.data.items()
+            if key not in ("cd_key_in_nadeo_ini", "cd_key_help_url")
+        }
         self.assertIsNone(self.registry._validate(data, Path("/x/tmu.json")).cd_key_in_nadeo_ini)
         with self.assertRaisesRegex(self.registry.RegistryError, "requires requires_serial"):
             self.validate(requires_serial=False)
         with self.assertRaises(self.registry.RegistryError):
             self.validate(cd_key_in_nadeo_ini="yes")
+
+    def test_cd_key_help_url_is_an_https_link_for_cd_key_titles(self):
+        url = "https://example.test/key"
+        self.assertEqual(self.validate(cd_key_help_url=url).cd_key_help_url, url)
+        data = {
+            key: value
+            for key, value in self.data.items()
+            if key not in ("cd_key_in_nadeo_ini", "cd_key_help_url")
+        }
+        self.assertIsNone(self.registry._validate(data, Path("/x/tmu.json")).cd_key_help_url)
+        with self.assertRaisesRegex(self.registry.RegistryError, "requires a cd_key_"):
+            self.registry._validate(dict(data, cd_key_help_url=url), Path("/x/tmu.json"))
+        for value in ("http://example.test/key", "file:///etc/passwd", "not a url", 5):
+            with self.subTest(value=value), self.assertRaises(self.registry.RegistryError):
+                self.validate(cd_key_help_url=value)
+
+    def test_installer_note_is_one_line_for_disk_image_titles(self):
+        note = "Choose the original disc image."
+        self.assertEqual(self.validate().installer_note, "")
+        disk = json.loads((TITLES / "tm-sunrise-extreme.json").read_text())
+        path = Path("/x/tm-sunrise-extreme.json")
+        title = self.registry._validate(dict(disk, installer_note=note), path)
+        self.assertEqual(title.installer_note, note)
+        for value in ("a\nb", " padded", "x" * 301, 5):
+            with self.subTest(value=value), self.assertRaises(self.registry.RegistryError):
+                self.registry._validate(dict(disk, installer_note=value), path)
+        with self.assertRaisesRegex(self.registry.RegistryError, "disk-image"):
+            self.validate(installer_note=note)
+
+    def test_shipped_titles_carry_the_key_help_and_installer_note(self):
+        tmu = self.registry.get("tmu")
+        self.assertTrue(tmu.cd_key_help_url.endswith("/docs/tmuf-cd-key.md"))
+        extreme = self.registry.get("tm-sunrise-extreme")
+        self.assertIsNone(extreme.cd_key_help_url)
+        self.assertIn("TMSunrise.iso", extreme.installer_note)
+        self.assertEqual(self.registry.get("tmnf").installer_note, "")
 
     def test_cd_key_in_system_config_is_a_registry_fact_of_serial_titles(self):
         data = {key: value for key, value in self.data.items() if key != "cd_key_in_nadeo_ini"}

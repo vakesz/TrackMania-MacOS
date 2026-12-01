@@ -244,6 +244,8 @@ def title_payload(
         "kind": title.installer,
         "notes": title.notes,
         "link": _link(title),
+        "cdKeyHelp": title.cd_key_help_url,
+        "installerNote": title.installer_note or None,
         "requiresSerial": title.requires_serial,
         "sourceSize": title.download_size,
         "trackPack": _track_pack(title),
@@ -275,6 +277,8 @@ def contained_payload(title: registry.Title) -> dict:
             "kind": title.installer,
             "notes": title.notes,
             "link": _link(title),
+            "cdKeyHelp": title.cd_key_help_url,
+            "installerNote": title.installer_note or None,
             "requiresSerial": title.requires_serial,
             "sourceSize": title.download_size,
             "locations": {},
@@ -295,7 +299,17 @@ def _error_placeholder(title_id: str, message: str) -> dict:
     # Swift decodes id, name, shortName, status and notes as non-optional
     # strings: a placeholder must never emit null for them.
     payload: dict[str, object] = {
-        key: None for key in ("engine", "kind", "icon", "iconSource", "releaseDate", "link")
+        key: None
+        for key in (
+            "engine",
+            "kind",
+            "icon",
+            "iconSource",
+            "releaseDate",
+            "link",
+            "cdKeyHelp",
+            "installerNote",
+        )
     }
     payload.update(
         {

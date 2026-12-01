@@ -144,7 +144,11 @@ _FIELDS: typing.Tuple[_Field, ...] = (
     # The hub keeps Play off until the game folder's text Default.SystemConfig.Gbx
     # holds a registered key (Sunrise eXtreme; trackmania_mac.install.system_config).
     _Field("cd_key_in_system_config", "bool", False),
+    # Where the hub's "CD key required" notice links to; needs a cd_key_* field.
+    _Field("cd_key_help_url", "url", False),
     _Field("notes", "notes", False),
+    # A note the hub shows before the import file picker (disk-image titles only).
+    _Field("installer_note", "notes", False),
     # An optional related page the hub shows under the notes; both or neither.
     _Field("link_url", "url", False),
     _Field("link_label", "label", False),
@@ -305,7 +309,9 @@ class Title(typing.NamedTuple):
     requires_serial: bool
     cd_key_in_nadeo_ini: typing.Optional[bool]
     cd_key_in_system_config: typing.Optional[bool]
+    cd_key_help_url: typing.Optional[str]
     notes: str
+    installer_note: str
     link_url: typing.Optional[str]
     link_label: typing.Optional[str]
 
@@ -700,6 +706,20 @@ def _validate(data: object, path: pathlib.Path) -> Title:
         raise RegistryError(
             f"{path}: cd_key_in_nadeo_ini and cd_key_in_system_config are exclusive"
         )
+    if values["cd_key_help_url"]:
+        if not (values["cd_key_in_nadeo_ini"] or values["cd_key_in_system_config"]):
+            raise RegistryError(f"{path}: cd_key_help_url requires a cd_key_* field")
+        if not str(values["cd_key_help_url"]).startswith("https://"):
+            raise RegistryError(f"{path}: cd_key_help_url must be an https URL")
+    note = values["installer_note"]
+    if note:
+        text = typing.cast(str, note)
+        if text != text.strip() or "\n" in text or "\r" in text or len(text) > 300:
+            raise RegistryError(
+                f"{path}: installer_note must be one line of at most 300 characters"
+            )
+        if values["installer"] != "disk-image":
+            raise RegistryError(f"{path}: installer_note requires installer kind disk-image")
     if values["game_exe_sha256"] and not values["game_version"]:
         raise RegistryError(f"{path}: game_exe_sha256 requires game_version")
     # The direct "online" flow verifies the installed executable against its pin.

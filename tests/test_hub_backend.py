@@ -499,6 +499,28 @@ class HubBackendTests(unittest.TestCase):
             self.assertEqual(links["tm-2020"], snapshot._link(linked))
             self.assertIsNone(links["tmnf"])
 
+    def test_key_help_and_installer_note_come_from_the_registry(self):
+        tmu, extreme = registry.get("tmu"), registry.get("tm-sunrise-extreme")
+        with mock.patch.object(snapshot, "title_payload", side_effect=OSError("boom")):
+            contained = snapshot.contained_payload(tmu)
+            contained_extreme = snapshot.contained_payload(extreme)
+        self.assertEqual(contained["cdKeyHelp"], tmu.cd_key_help_url)
+        self.assertIsNone(contained["installerNote"])
+        self.assertIsNone(contained_extreme["cdKeyHelp"])
+        self.assertEqual(contained_extreme["installerNote"], extreme.installer_note)
+        placeholder = snapshot._error_placeholder("broken", "bad")
+        self.assertIsNone(placeholder["cdKeyHelp"])
+        self.assertIsNone(placeholder["installerNote"])
+        with tempfile.TemporaryDirectory() as directory:
+            result = self.run_hub("snapshot", home=directory)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            payloads = {t["id"]: t for t in json.loads(result.stdout)["titles"]}
+        self.assertEqual(payloads["tmu"]["cdKeyHelp"], tmu.cd_key_help_url)
+        self.assertIsNone(payloads["tm-sunrise-extreme"]["cdKeyHelp"])
+        self.assertIsNone(payloads["tmnf"]["cdKeyHelp"])
+        self.assertEqual(payloads["tm-sunrise-extreme"]["installerNote"], extreme.installer_note)
+        self.assertIsNone(payloads["tmnf"]["installerNote"])
+
     def test_contained_payload_keeps_status_and_release_date(self):
         title = registry.get("tm-turbo")
         with mock.patch.object(snapshot, "title_payload", side_effect=OSError("boom")):

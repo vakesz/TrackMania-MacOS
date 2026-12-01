@@ -66,7 +66,9 @@ struct ActionBar: View {
         HStack(spacing: HubSpacing.xSmall) {
             Label(HubUIText.cdKeyRequired, systemImage: "key.fill")
                 .foregroundStyle(.orange)
-            Link(HubUIText.cdKeyHelpLink, destination: HubLinks.cdKeyHelp)
+            if let help = title.cdKeyHelp {
+                Link(HubUIText.cdKeyHelpLink, destination: help)
+            }
         }
         .font(.callout)
     }

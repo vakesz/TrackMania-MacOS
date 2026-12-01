@@ -81,6 +81,9 @@ final class HubViewModel: ObservableObject {
     /// Asks whether to add a title's community tracks: true or false, or nil to cancel the
     /// import. Replaced in tests.
     var confirmTrackPack: (HubTitle, HubTrackPack) -> Bool? = { HubViewModel.askTrackPack(for: $0, pack: $1) }
+    /// Shows a title's installer note before the file picker: true to go on, false to cancel.
+    /// Replaced in tests.
+    var confirmInstallerNote: (HubTitle, String) -> Bool = { HubViewModel.askInstallerNote(for: $0, note: $1) }
 
     /// Names the running Settings operation (not tied to a title) for the quit prompt.
     private var settingsOperationLabel: String?
@@ -339,7 +342,23 @@ extension HubViewModel {
         return flags
     }
 
+    /// False when the title's installer note was shown and the player cancelled.
+    func shouldContinueImport(for title: HubTitle) -> Bool {
+        guard let note = title.installerNote else { return true }
+        return confirmInstallerNote(title, note)
+    }
+
+    static func askInstallerNote(for title: HubTitle, note: String) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Install \(title.name)")
+        alert.informativeText = note
+        alert.addButton(withTitle: String(localized: "Choose installer…"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
     func chooseImportSource(for title: HubTitle, action: HubAction) {
+        guard shouldContinueImport(for: title) else { return }
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = false
         switch title.kind {

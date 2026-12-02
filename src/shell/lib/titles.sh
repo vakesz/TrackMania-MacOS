@@ -51,12 +51,17 @@ _cache_installer_path() {
   fi
 }
 
-# _cache_download_path TITLE URL — resolved path of one of the title's extra
-# downloads (updates, overlay), always under games/<id>.
+# _cache_download_path TITLE FILE — resolved path of one of the title's extra
+# downloads (updates, overlay, track pack), always under games/<id>. FILE is the
+# cache file name the registry exports (TRACKMANIA_MAC_TITLE_*_FILE); only
+# trackmania_mac.hub.registry.url_file_name derives it from the URL.
 # src/python/trackmania_mac/guard/uninstall.py mirrors it (download_cache_paths); a test keeps them equal.
 _cache_download_path() {
-  local title="$1" url="$2"
+  local title="$1" name="$2"
   test "$title" = "$TRACKMANIA_MAC_TITLE" || die "Download cache requested for $title, not $TRACKMANIA_MAC_TITLE."
-  test -n "$url" || die "Title $title has no pinned download URL in config/titles."
-  printf '%s/games/%s/%s\n' "$TRACKMANIA_MAC_CACHE" "$title" "${url##*/}"
+  test -n "$name" || die "Title $title has no pinned download in config/titles."
+  case "$name" in
+    */*) die "Not a plain cache file name: $name" ;;
+  esac
+  printf '%s/games/%s/%s\n' "$TRACKMANIA_MAC_CACHE" "$title" "$name"
 }

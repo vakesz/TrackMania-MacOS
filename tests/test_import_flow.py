@@ -1,5 +1,7 @@
+import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -7,6 +9,32 @@ from hang_guard import SUBPROCESS_TIMEOUT
 
 
 ROOT = Path(__file__).resolve().parents[1]
+# A retail title with no steps after its setup. No shipped title is one any
+# more, so tests that need it import a copy of TrackMania Original without its
+# overlay, flag, save folders and track pack, from a registry of their own.
+PLAIN = "tm-original"
+PLAIN_LAYERS = (
+    "overlay",
+    "nx_compat",
+    "game_save_dirs",
+    "track_pack",
+    "game_version",
+    "game_exe_sha256",
+)
+
+
+def plain_titles(home):
+    """A copy of the registry under HOME in which PLAIN is a plain retail title."""
+    titles = Path(home) / "plain-titles"
+    if not titles.is_dir():
+        shutil.copytree(ROOT / "config/titles", titles)
+        path = titles / (PLAIN + ".json")
+        data = json.loads(path.read_text())
+        for key in PLAIN_LAYERS:
+            data.pop(key, None)
+        data.update(game_dir_name="TrackMania", game_exe="TrackMania.exe")
+        path.write_text(json.dumps(data))
+    return titles
 
 
 class ImportFlowTests(unittest.TestCase):
@@ -30,6 +58,9 @@ class ImportFlowTests(unittest.TestCase):
             }
         )
         env.pop("TRACKMANIA_MAC_TRACK_PACK", None)
+        env.pop("TRACKMANIA_MAC_TITLES_DIR", None)
+        if title == PLAIN:
+            env["TRACKMANIA_MAC_TITLES_DIR"] = str(plain_titles(home))
         if track_pack is not None:
             env["TRACKMANIA_MAC_TRACK_PACK"] = track_pack
         return subprocess.run(
@@ -62,7 +93,7 @@ class ImportFlowTests(unittest.TestCase):
             source = home / "My Retail Setup.exe"
             source.touch()
             result = self.run_import(
-                "tm-original",
+                PLAIN,
                 source,
                 home,
                 'run_wine() { mkdir -p "$(dirname "$GAME_EXE")"; '
@@ -83,7 +114,7 @@ class ImportFlowTests(unittest.TestCase):
             source = home / "Setup.exe"
             source.touch()
             result = self.run_import(
-                "tm-original",
+                PLAIN,
                 source,
                 home,
                 "run_wine() { return 0; }",
@@ -426,7 +457,7 @@ class ImportFlowTests(unittest.TestCase):
             source = home / "Setup.exe"
             source.touch()
             result = self.run_import(
-                "tm-original", source, home, self.UPDATE_STUBS + self.PACK_STUBS, track_pack="on"
+                PLAIN, source, home, self.UPDATE_STUBS + self.PACK_STUBS, track_pack="on"
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(self.steps(home), ["setup {}".format(source)])
@@ -452,7 +483,7 @@ class ImportFlowTests(unittest.TestCase):
             home = Path(directory)
             source = home / "Setup.exe"
             source.touch()
-            result = self.run_import("tm-original", source, home, self.UPDATE_STUBS)
+            result = self.run_import(PLAIN, source, home, self.UPDATE_STUBS)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(self.steps(home), ["setup {}".format(source)])
 
@@ -472,7 +503,7 @@ class ImportFlowTests(unittest.TestCase):
             home = Path(directory)
             source = home / "Setup.exe"
             source.write_bytes(b"MZ" + b"\0" * 4096 + b'<assemblyIdentity name="JR.Inno.Setup"/>')
-            result = self.run_import("tm-original", source, home, self.INNO_STUBS)
+            result = self.run_import(PLAIN, source, home, self.INNO_STUBS)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(
                 self.steps(home),
@@ -578,7 +609,7 @@ class ImportFlowTests(unittest.TestCase):
             home = Path(directory)
             source = home / "Setup.exe"
             source.write_bytes(b"MZ" + b"\0" * 4096)
-            result = self.run_import("tm-original", source, home, self.INNO_STUBS)
+            result = self.run_import(PLAIN, source, home, self.INNO_STUBS)
             self.assertNotEqual(result.returncode, 0)  # the stub installs nothing
             self.assertEqual(self.steps(home), ["run-wine {}".format(source)])
 
@@ -593,7 +624,7 @@ class ImportFlowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory)
             disc = self.disc_folder(home, "CdAutoRun.exe", "Setup.exe", "TrackMania.ico")
-            result = self.run_import("tm-original", disc, home, self.UPDATE_STUBS)
+            result = self.run_import(PLAIN, disc, home, self.UPDATE_STUBS)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(self.steps(home), ["setup {}".format(disc / "Setup.exe")])
 
@@ -605,7 +636,7 @@ class ImportFlowTests(unittest.TestCase):
             with self.subTest(names=names), tempfile.TemporaryDirectory() as directory:
                 home = Path(directory)
                 disc = self.disc_folder(home, *names)
-                result = self.run_import("tm-original", disc, home, self.UPDATE_STUBS)
+                result = self.run_import(PLAIN, disc, home, self.UPDATE_STUBS)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(message, result.stderr)
                 self.assertEqual(self.steps(home), [])
@@ -616,7 +647,7 @@ class ImportFlowTests(unittest.TestCase):
             disc = self.disc_folder(home)
             (home / "elsewhere.exe").touch()
             (disc / "Setup.exe").symlink_to(home / "elsewhere.exe")
-            result = self.run_import("tm-original", disc, home, self.UPDATE_STUBS)
+            result = self.run_import(PLAIN, disc, home, self.UPDATE_STUBS)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("No setup program", result.stderr)
 
@@ -633,9 +664,7 @@ class ImportFlowTests(unittest.TestCase):
             home = Path(directory)
             image = home / "TM-Original.iso"
             image.touch()
-            result = self.run_import(
-                "tm-original", image, home, self.UPDATE_STUBS + self.HDIUTIL_STUB
-            )
+            result = self.run_import(PLAIN, image, home, self.UPDATE_STUBS + self.HDIUTIL_STUB)
             self.assertEqual(result.returncode, 0, result.stderr)
             steps = self.steps(home)
             self.assertEqual(steps[0], "attach {}".format(image))
@@ -649,7 +678,7 @@ class ImportFlowTests(unittest.TestCase):
             image = home / "TM-Original.iso"
             image.touch()
             result = self.run_import(
-                "tm-original",
+                PLAIN,
                 image,
                 home,
                 self.UPDATE_STUBS + self.HDIUTIL_STUB + "run_wine() { return 1; }; ",

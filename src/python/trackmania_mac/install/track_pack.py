@@ -1,14 +1,18 @@
 """Unpack a title's pinned track pack into the saves folder its game folder links to.
 
-A title's registry entry may name a zip of community tracks
+A title's registry entry may name a zip or RAR4 archive of community tracks
 (config/titles/*.json `track_pack`). Import offers to add it after the game's
 save folders are linked (trackmania_mac.install.game_saves): the pack's `into`
 folder in the game folder must be the link game_saves made, and the tracks are
 written into the saves folder it leads to, never through any other symlink.
 
 The archive is hashed and size-checked against the pin and read through one
-descriptor. Only zip archives are read, and every entry must be unencrypted,
-stored or deflated, and no symlink or special file (trackmania_mac.install.archives).
+descriptor. A zip or a RAR4 archive is read, told apart by its first bytes. Every
+zip entry must be unencrypted, stored or deflated, and no symlink or special file
+(trackmania_mac.install.archives). A RAR is first rewritten as a tar by macOS's
+/usr/bin/bsdtar, reading the hashed descriptor, into an unlinked temporary file
+of bounded size (archives.rar_as_tar); its entries must then be regular files
+or folders, and the same checks follow.
 Only regular files under the pack's `root` folder whose names end with its
 `suffix` (any case) are unpacked, at their path relative to `root`; the rest
 are counted and skipped, as are names with a part that starts with a dot.
@@ -38,6 +42,7 @@ not, and changes nothing. Bad usage exits 2.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import errno
 import hashlib
 import os
@@ -45,6 +50,7 @@ import re
 import secrets
 import stat
 import sys
+import tarfile
 import typing
 import zipfile
 from pathlib import Path
@@ -322,25 +328,48 @@ def apply(
         if checksum.hexdigest() != pack.sha256:
             raise ValueError("Track pack archive SHA-256 mismatch")
         stream.seek(0)
-        if stream.read(len(archives.ZIP_MAGIC)) != archives.ZIP_MAGIC:
-            raise ValueError("The track pack is not a zip archive")
+        head = stream.read(len(archives.RAR4_MAGIC))
         stream.seek(0)
-        with zipfile.ZipFile(stream) as opened:
-            chosen, skipped = _selected(archives.zip_entries(opened, LABEL), pack, size)
-            writer = _Writer(dest)
-            added = present = blocked = 0
-            for relative, entry in chosen:
-                try:
-                    written = writer.write(relative, entry)
-                except _Blocked as reason:
-                    blocked += 1
-                    report("{}: {}".format(relative, reason))
-                    continue
-                if written:
-                    added += 1
-                else:
-                    present += 1
+        with contextlib.ExitStack() as stack:
+            if head.startswith(archives.ZIP_MAGIC):
+                opened = stack.enter_context(zipfile.ZipFile(stream))
+                entries = archives.zip_entries(opened, LABEL)
+            elif head == archives.RAR4_MAGIC:
+                limit = MAX_UNPACK_RATIO * size + archives.TAR_ENTRY_OVERHEAD * MAX_ENTRIES
+                converted = stack.enter_context(archives.rar_as_tar(stream, limit, LABEL))
+                tar = stack.enter_context(
+                    tarfile.open(fileobj=converted, mode="r:", encoding="utf-8", errors="strict")
+                )
+                entries = archives.tar_entries(tar, LABEL)
+            else:
+                raise ValueError("The track pack is not a zip or RAR archive")
+            result = _unpack(entries, pack, size, dest, report)
     _write_marker(dest, pack.sha256)
+    return result
+
+
+def _unpack(
+    entries: typing.Iterable[archives.Entry],
+    pack: registry.TrackPack,
+    size: int,
+    dest: Path,
+    report: typing.Callable[[str], None],
+) -> Result:
+    """Check every entry, then write the chosen tracks into DEST."""
+    chosen, skipped = _selected(entries, pack, size)
+    writer = _Writer(dest)
+    added = present = blocked = 0
+    for relative, entry in chosen:
+        try:
+            written = writer.write(relative, entry)
+        except _Blocked as reason:
+            blocked += 1
+            report("{}: {}".format(relative, reason))
+            continue
+        if written:
+            added += 1
+        else:
+            present += 1
     return Result(added, present, skipped, blocked)
 
 
@@ -369,7 +398,14 @@ def main(argv: typing.Optional[typing.List[str]] = None) -> int:
             title,
             lambda line: print("warning: skipped {}".format(line), file=sys.stderr),
         )
-    except (ValueError, OSError, zipfile.BadZipFile, registry.RegistryError) as error:
+    except (
+        ValueError,
+        OSError,
+        UnicodeError,
+        tarfile.TarError,
+        zipfile.BadZipFile,
+        registry.RegistryError,
+    ) as error:
         print("error: {}".format(error), file=sys.stderr)
         return 1
     if result is None:

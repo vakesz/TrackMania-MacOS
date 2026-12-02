@@ -595,8 +595,11 @@ class TitleRegistryTests(unittest.TestCase):
                 "game-system-config",
             ),
         )
-        for title_id in ("tm-canyon", "tm-turbo", "tm-original"):
+        for title_id in ("tm-canyon", "tm-turbo"):
             self.assertEqual(components[title_id], (), title_id)
+        self.assertEqual(
+            components["tm-original"], ("overlay", "nx-compat", "game-saves", "track-pack")
+        )
         self.assertEqual(
             components["tm-sunrise-extreme"],
             (
@@ -616,6 +619,7 @@ class TitleRegistryTests(unittest.TestCase):
             "TRACKMANIA_MAC_TITLE_SOURCE_INTERACTIVE",
             "TRACKMANIA_MAC_TITLE_UPDATE_COUNT",
             "TRACKMANIA_MAC_TITLE_OVERLAY_URL",
+            "TRACKMANIA_MAC_TITLE_OVERLAY_FILE",
             "TRACKMANIA_MAC_TITLE_OVERLAY_SHA256",
             "TRACKMANIA_MAC_TITLE_OVERLAY_SIZE",
             "TRACKMANIA_MAC_TITLE_OVERLAY_REMOVE",
@@ -623,6 +627,7 @@ class TitleRegistryTests(unittest.TestCase):
             "TRACKMANIA_MAC_TITLE_OVERLAY_SKIP",
             "TRACKMANIA_MAC_TITLE_NX_COMPAT",
             "TRACKMANIA_MAC_TITLE_TRACK_PACK_URL",
+            "TRACKMANIA_MAC_TITLE_TRACK_PACK_FILE",
             "TRACKMANIA_MAC_TITLE_TRACK_PACK_SHA256",
             "TRACKMANIA_MAC_TITLE_TRACK_PACK_SIZE",
         )
@@ -634,7 +639,9 @@ class TitleRegistryTests(unittest.TestCase):
                     + " ".join('"${}"'.format(name) for name in names)
                 )
                 script += "; i=1; while test $i -le $TRACKMANIA_MAC_TITLE_UPDATE_COUNT; do "
-                script += 'for f in URL SHA256 SIZE; do v="TRACKMANIA_MAC_TITLE_UPDATE_${i}_$f"; '
+                script += (
+                    'for f in URL SHA256 SIZE FILE; do v="TRACKMANIA_MAC_TITLE_UPDATE_${i}_$f"; '
+                )
                 script += 'printf "%s\\0" "${!v}"; done; i=$((i + 1)); done'
                 result = subprocess.run(
                     ["/bin/bash", "-euc", script],
@@ -652,18 +659,25 @@ class TitleRegistryTests(unittest.TestCase):
                     "true" if title.source_interactive else "",
                     str(len(title.updates)),
                     overlay.url if overlay else "",
+                    registry.url_file_name(overlay.url) if overlay else "",
                     overlay.sha256 if overlay else "",
                     str(overlay.size) if overlay else "",
                     " ".join(overlay.remove) if overlay else "",
-                    overlay.root if overlay else "",
+                    "\n".join(overlay.root) if overlay else "",
                     " ".join(overlay.skip) if overlay else "",
                     " ".join(title.nx_compat),
                     pack.url if pack else "",
+                    registry.url_file_name(pack.url) if pack else "",
                     pack.sha256 if pack else "",
                     str(pack.size) if pack else "",
                 ]
                 for update in title.updates:
-                    expected += [update.url, update.sha256, str(update.size)]
+                    expected += [
+                        update.url,
+                        update.sha256,
+                        str(update.size),
+                        registry.url_file_name(update.url),
+                    ]
                 self.assertEqual(values, expected)
 
     def test_shell_components_match_python(self):
@@ -1045,7 +1059,7 @@ class RegistryValidationTests(unittest.TestCase):
         self.assertEqual(
             title.overlay,
             self.registry.Overlay(
-                "https://example.com/o/overlay.tar.gz", "2" * 64, 7, ("old.exe", "old.dat"), "", ()
+                "https://example.com/o/overlay.tar.gz", "2" * 64, 7, ("old.exe", "old.dat"), (), ()
             ),
         )
         self.assertEqual(title.components[-2:], ("updates", "overlay"))
@@ -1059,11 +1073,17 @@ class RegistryValidationTests(unittest.TestCase):
         nested = self.layered(
             overlay=dict(overlay, root="Windows 10 patch", skip=["d3d9.dll", "Docs/readme.txt"])
         )
-        self.assertEqual(nested.overlay.root, "Windows 10 patch")
+        self.assertEqual(nested.overlay.root, ("Windows 10 patch",))
         self.assertEqual(nested.overlay.skip, ("d3d9.dll", "Docs/readme.txt"))
         names = dict(self.registry.shell_assignments(nested))
         self.assertEqual(names["TRACKMANIA_MAC_TITLE_OVERLAY_ROOT"], "Windows 10 patch")
+        self.assertEqual(names["TRACKMANIA_MAC_TITLE_OVERLAY_FILE"], "overlay.tar.gz")
         self.assertEqual(names["TRACKMANIA_MAC_TITLE_OVERLAY_SKIP"], "d3d9.dll Docs/readme.txt")
+        # Several roots go to the shell one per line.
+        both = self.layered(overlay=dict(overlay, root=["Game files", "Extra/GameData"]))
+        self.assertEqual(both.overlay.root, ("Game files", "Extra/GameData"))
+        names = dict(self.registry.shell_assignments(both))
+        self.assertEqual(names["TRACKMANIA_MAC_TITLE_OVERLAY_ROOT"], "Game files\nExtra/GameData")
         self.assertIsNone(self.layered(source_size=None).download_size)
 
     def test_layered_install_fields_are_validated(self):
@@ -1074,7 +1094,8 @@ class RegistryValidationTests(unittest.TestCase):
             [dict(good, url="http://example.com/u/update.exe")],
             [dict(good, url="https://example.com/u/update.exe?x=1")],
             [dict(good, url="https://example.com/u/")],
-            [dict(good, url="https://example.com/u/a%20b.exe")],
+            [dict(good, url="https://example.com/u/%2E%2E")],
+            [dict(good, url="https://example.com/u/%20lead.exe")],
             [dict(good, sha256="A" * 64)],
             [dict(good, size=None)],
             [dict(good, size=True)],
@@ -1110,10 +1131,24 @@ class RegistryValidationTests(unittest.TestCase):
             self.layered(overlay=dict(overlay, remove=[self.data["game_exe"].upper()]))
         with self.assertRaisesRegex(self.registry.RegistryError, "skip must not list game_exe"):
             self.layered(overlay=dict(overlay, skip=[self.data["game_exe"].lower()]))
-        for root in ("../x", "/abs", "a//b", " lead", "a/", 5, "a\\b"):
+        for root in (
+            "../x",
+            "/abs",
+            "a//b",
+            " lead",
+            "a/",
+            5,
+            "a\\b",
+            [],
+            ["a", 5],
+            ["a", "../x"],
+            ["a", "A"],
+            ["a", "a/b"],
+            ["A/b", "a"],
+        ):
             with (
                 self.subTest(root=root),
-                self.assertRaisesRegex(self.registry.RegistryError, "root must be"),
+                self.assertRaisesRegex(self.registry.RegistryError, "overlay root"),
             ):
                 self.layered(overlay=dict(overlay, root=root))
         for skip in ("d3d9.dll", ["a b.txt"], ["../x"], ["a//b"], [""], ["a.dll", "A.DLL"], [5]):
@@ -1126,6 +1161,30 @@ class RegistryValidationTests(unittest.TestCase):
             self.layered(overlay=None)
         with self.assertRaises(self.registry.RegistryError):
             self.layered(source_interactive="yes")
+
+    def test_cache_file_names_are_plain(self):
+        name = self.registry.url_file_name
+        self.assertEqual(name("https://example.com/a/update.exe"), "update.exe")
+        self.assertEqual(
+            name("https://example.com/a%20b/Pack%20of%20tracks.rar"), "Pack-of-tracks.rar"
+        )
+        self.assertEqual(name("https://example.com/x/a%2Fb%20%20c.zip"), "a-b-c.zip")
+        # The shell gets the derived names; it never derives them itself.
+        title = self.layered(
+            updates=[
+                {"url": "https://example.com/u/Big%20Update.exe", "sha256": "1" * 64, "size": 5}
+            ]
+        )
+        names = dict(self.registry.shell_assignments(title))
+        self.assertEqual(names["TRACKMANIA_MAC_TITLE_UPDATE_1_FILE"], "Big-Update.exe")
+        # Names that only differ in the URL still collide in the cache.
+        with self.assertRaisesRegex(self.registry.RegistryError, "distinct file names"):
+            self.layered(
+                updates=[
+                    {"url": "https://example.com/u/a%20b.exe", "sha256": "1" * 64, "size": 5},
+                    {"url": "https://example.com/v/a-b.exe", "sha256": "3" * 64, "size": 5},
+                ]
+            )
 
     def retail(self, **changes):
         """A disk-image title (no pinned installer) with CHANGES."""

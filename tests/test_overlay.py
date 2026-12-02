@@ -277,7 +277,7 @@ class OverlayTests(unittest.TestCase):
 
     def apply_zip(self, entries, root="Windows 10 patch", skip=("d3d9.dll", "readme.txt"), **kw):
         path, digest = self.zip_archive(entries)
-        overlay.apply(str(path), digest, str(self.game), EXE, kw.get("remove", ()), root, skip)
+        overlay.apply(str(path), digest, str(self.game), EXE, kw.get("remove", ()), [root], skip)
 
     def test_unpacks_a_zip_from_its_root_folder_without_the_skipped_files(self):
         (self.game / "tms.dat").write_bytes(b"protected")
@@ -296,12 +296,12 @@ class OverlayTests(unittest.TestCase):
             file_entry("top/d3d9.dll", b"proxy"),
         ]
         path, digest = self.archive(entries)
-        overlay.apply(str(path), digest, str(self.game), EXE, (), "top", ["d3d9.dll"])
+        overlay.apply(str(path), digest, str(self.game), EXE, (), ["top"], ["d3d9.dll"])
         self.assertEqual(sorted(os.listdir(self.game)), [EXE])
 
     def test_the_format_is_told_by_content_not_by_name(self):
         path, digest = self.zip_archive(self.zip_standard(root="r"), name="overlay.tar.gz")
-        overlay.apply(str(path), digest, str(self.game), EXE, (), "r", ["d3d9.dll"])
+        overlay.apply(str(path), digest, str(self.game), EXE, (), ["r"], ["d3d9.dll"])
         self.assertTrue((self.game / "readme.txt").is_file())
 
     def test_refuses_unsafe_zip_entries(self):
@@ -333,7 +333,7 @@ class OverlayTests(unittest.TestCase):
         path.write_bytes(bytes(data))
         digest = hashlib.sha256(bytes(data)).hexdigest()
         with self.assertRaisesRegex(ValueError, "encrypted"):
-            overlay.apply(str(path), digest, str(self.game), EXE, (), "Windows 10 patch", ())
+            overlay.apply(str(path), digest, str(self.game), EXE, (), ["Windows 10 patch"], ())
 
     def test_skipped_files_must_be_in_the_archive_and_never_the_last_file(self):
         with self.assertRaisesRegex(ValueError, "should skip"):
@@ -351,7 +351,7 @@ class OverlayTests(unittest.TestCase):
         path.write_bytes(data)
         digest = hashlib.sha256(data).hexdigest()
         with self.assertRaises(zipfile.BadZipFile):
-            overlay.apply(str(path), digest, str(self.game), EXE, (), "Windows 10 patch", ())
+            overlay.apply(str(path), digest, str(self.game), EXE, (), ["Windows 10 patch"], ())
         self.assertEqual(os.listdir(self.game), [])
         self.assertEqual(self.staging_left(), [])
 
@@ -361,6 +361,74 @@ class OverlayTests(unittest.TestCase):
             self.apply_zip(self.zip_standard() + big)
         with mock.patch.object(overlay, "MAX_ENTRIES", 3), self.assertRaises(ValueError):
             self.apply_zip(self.zip_standard())
+
+    def two_roots(self, *extra):
+        return [
+            dir_entry("Build"),
+            file_entry("Build/" + EXE, b"new exe"),
+            file_entry("Build/d3d9.dll", b"proxy"),
+            dir_entry("Fix"),
+            dir_entry("Fix/GameData"),
+            file_entry("Fix/GameData/Sky.dds", b"sky"),
+            *extra,
+        ]
+
+    def apply_roots(self, entries, roots=("Build", "Fix"), skip=("d3d9.dll",)):
+        path, digest = self.archive(entries)
+        overlay.apply(str(path), digest, str(self.game), EXE, (), roots, skip)
+
+    def test_several_root_folders_unpack_side_by_side(self):
+        (self.game / "GameData").mkdir()
+        (self.game / "GameData/Old.dds").write_bytes(b"old")
+        self.apply_roots(
+            self.two_roots(dir_entry("Build/GameData"), file_entry("Build/GameData/A.dds", b"a"))
+        )
+        self.assertEqual(sorted(os.listdir(self.game)), [EXE, "GameData"])
+        self.assertEqual((self.game / EXE).read_bytes(), b"new exe")
+        self.assertEqual(
+            sorted(os.listdir(self.game / "GameData")), ["A.dds", "Old.dds", "Sky.dds"]
+        )
+        self.assertEqual(self.staging_left(), [])
+
+    def test_several_roots_never_supply_the_same_file(self):
+        for extra, pattern in (
+            ([file_entry("Fix/" + EXE, b"other")], "Colliding overlay paths"),
+            ([file_entry("Build/gamedata/x.dds")], "Colliding overlay paths"),
+            ([file_entry("Build/GameData", b"file")], "Colliding overlay paths"),
+            ([file_entry("Other/x.dds")], "outside Build and Fix"),
+        ):
+            with self.subTest(name=extra[0][0].name), self.assertRaisesRegex(ValueError, pattern):
+                self.apply_roots(self.two_roots(*extra))
+            self.assertFalse((self.game / EXE).exists())
+        for roots in (("Build", "build"), ("Build", "Build/GameData"), ("Fix/GameData", "Fix")):
+            with self.subTest(roots=roots), self.assertRaisesRegex(ValueError, "must differ"):
+                self.apply_roots(self.two_roots(), roots=roots)
+
+    def test_command_line_takes_several_roots(self):
+        path, digest = self.archive(self.two_roots())
+        command = [
+            sys.executable,
+            "-m",
+            "trackmania_mac.install.overlay",
+            "apply",
+            str(path),
+            digest,
+            str(self.game),
+            "--last",
+            EXE,
+            "--root",
+            "Build",
+            "--root",
+            "Fix",
+            "--skip",
+            "d3d9.dll",
+        ]
+        env = {"PATH": "/usr/bin:/bin", "PYTHONPATH": str(ROOT / "src/python")}
+        result = subprocess.run(
+            command, env=env, capture_output=True, text=True, timeout=SUBPROCESS_TIMEOUT
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.game / "GameData/Sky.dds").is_file())
 
     def test_command_line_reports_errors(self):
         path, digest = self.archive(self.standard())

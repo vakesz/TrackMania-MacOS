@@ -1314,15 +1314,20 @@ class ShellUninstallTests(unittest.TestCase):
             if not extras:
                 continue
             with self.subTest(title=title.id):
-                urls = [update.url for update in title.updates]
-                urls += [title.overlay.url] if title.overlay else []
-                urls += [title.track_pack.url] if title.track_pack else []
+                # The shell gets each cache file name from the registry export.
+                names = dict(registry.shell_assignments(title))
+                keys = [
+                    f"TRACKMANIA_MAC_TITLE_UPDATE_{index}_FILE"
+                    for index in range(1, len(title.updates) + 1)
+                ]
+                keys += ["TRACKMANIA_MAC_TITLE_OVERLAY_FILE"] if title.overlay else []
+                keys += ["TRACKMANIA_MAC_TITLE_TRACK_PACK_FILE"] if title.track_pack else []
                 script = (
                     'die() { echo "$*" >&2; exit 1; }; . "$1/src/shell/lib/titles.sh"; '
-                    'shift; for url in "$@"; do _cache_download_path "$TRACKMANIA_MAC_TITLE" "$url"; done'
+                    'shift; for name in "$@"; do _cache_download_path "$TRACKMANIA_MAC_TITLE" "$name"; done'
                 )
                 result = subprocess.run(
-                    ["/bin/bash", "-c", script, "bash", str(ROOT), *urls],
+                    ["/bin/bash", "-c", script, "bash", str(ROOT), *(names[key] for key in keys)],
                     env={
                         "PATH": "/usr/bin:/bin",
                         "TRACKMANIA_MAC_PROJECT_DIR": str(ROOT),

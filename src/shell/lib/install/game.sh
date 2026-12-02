@@ -240,7 +240,7 @@ download_pinned_installer() {
     "$TRACKMANIA_MAC_TITLE_SOURCE_SHA256" "${TRACKMANIA_MAC_TITLE_SOURCE_SIZE:-}"
 }
 
-# _title_update_field INDEX FIELD — one exported value of update INDEX (URL, SHA256, SIZE).
+# _title_update_field INDEX FIELD — one exported value of update INDEX (URL, SHA256, SIZE, FILE).
 _title_update_field() {
   local name="TRACKMANIA_MAC_TITLE_UPDATE_${1}_${2}"
   printf '%s\n' "${!name}"
@@ -252,12 +252,12 @@ download_title_extras() {
   local index count="${TRACKMANIA_MAC_TITLE_UPDATE_COUNT:-0}" url
   for ((index = 1; index <= count; index++)); do
     url="$(_title_update_field "$index" URL)"
-    download_verified "$url" "$(_cache_download_path "$TRACKMANIA_MAC_TITLE" "$url")" \
+    download_verified "$url" "$(_cache_download_path "$TRACKMANIA_MAC_TITLE" "$(_title_update_field "$index" FILE)")" \
       "$(_title_update_field "$index" SHA256)" "$(_title_update_field "$index" SIZE)"
   done
   if title_has overlay; then
     download_verified "$TRACKMANIA_MAC_TITLE_OVERLAY_URL" \
-      "$(_cache_download_path "$TRACKMANIA_MAC_TITLE" "$TRACKMANIA_MAC_TITLE_OVERLAY_URL")" \
+      "$(_cache_download_path "$TRACKMANIA_MAC_TITLE" "$TRACKMANIA_MAC_TITLE_OVERLAY_FILE")" \
       "$TRACKMANIA_MAC_TITLE_OVERLAY_SHA256" "$TRACKMANIA_MAC_TITLE_OVERLAY_SIZE"
   fi
 }
@@ -275,7 +275,7 @@ track_pack_wanted() {
 # download_track_pack — fetch and verify the title's pinned track pack.
 download_track_pack() {
   download_verified "$TRACKMANIA_MAC_TITLE_TRACK_PACK_URL" \
-    "$(_cache_download_path "$TRACKMANIA_MAC_TITLE" "$TRACKMANIA_MAC_TITLE_TRACK_PACK_URL")" \
+    "$(_cache_download_path "$TRACKMANIA_MAC_TITLE" "$TRACKMANIA_MAC_TITLE_TRACK_PACK_FILE")" \
     "$TRACKMANIA_MAC_TITLE_TRACK_PACK_SHA256" "$TRACKMANIA_MAC_TITLE_TRACK_PACK_SIZE"
 }
 
@@ -285,7 +285,7 @@ apply_track_pack() {
   say "Adding the community tracks"
   TRACKMANIA_MAC_TITLE="$TRACKMANIA_MAC_TITLE" TRACKMANIA_MAC_TITLES_DIR="$TRACKMANIA_MAC_TITLES_DIR" \
     trackmania_mac_python -m trackmania_mac.install.track_pack apply \
-    "$(_cache_download_path "$TRACKMANIA_MAC_TITLE" "$TRACKMANIA_MAC_TITLE_TRACK_PACK_URL")" \
+    "$(_cache_download_path "$TRACKMANIA_MAC_TITLE" "$TRACKMANIA_MAC_TITLE_TRACK_PACK_FILE")" \
     "$GAME_DIR" "$TRACKMANIA_MAC_USERDATA"
 }
 
@@ -297,7 +297,7 @@ apply_official_updates() {
   local installer_log="${TRACKMANIA_MAC_PREFIX}/drive_c/trackmania-mac-install.log"
   local done_log="${TRACKMANIA_MAC_PREFIX}/drive_c/trackmania-mac-updates.done"
   for ((index = 1; index <= count; index++)); do
-    path="$(_cache_download_path "$TRACKMANIA_MAC_TITLE" "$(_title_update_field "$index" URL)")"
+    path="$(_cache_download_path "$TRACKMANIA_MAC_TITLE" "$(_title_update_field "$index" FILE)")"
     label="$TRACKMANIA_MAC_TITLE_NAME update ${path##*/}"
     sha="$(_title_update_field "$index" SHA256)"
     if test -f "$done_log" && grep -Fxq "$sha" "$done_log"; then
@@ -330,9 +330,9 @@ apply_official_updates() {
 # files it makes obsolete, and write the game executable last.
 apply_overlay() {
   local archive options=() name names=()
-  archive="$(_cache_download_path "$TRACKMANIA_MAC_TITLE" "$TRACKMANIA_MAC_TITLE_OVERLAY_URL")"
+  archive="$(_cache_download_path "$TRACKMANIA_MAC_TITLE" "$TRACKMANIA_MAC_TITLE_OVERLAY_FILE")"
   # The registry allows only plain file names in remove and skip paths, so
-  # splitting on spaces is exact. The root is one value and may hold spaces.
+  # splitting on spaces is exact. The roots come one per line and may hold spaces.
   read -r -a names <<<"${TRACKMANIA_MAC_TITLE_OVERLAY_REMOVE:-}"
   for name in ${names[@]+"${names[@]}"}; do
     options+=(--remove "$name")
@@ -341,9 +341,11 @@ apply_overlay() {
   for name in ${names[@]+"${names[@]}"}; do
     options+=(--skip "$name")
   done
-  if test -n "${TRACKMANIA_MAC_TITLE_OVERLAY_ROOT:-}"; then
-    options+=(--root "$TRACKMANIA_MAC_TITLE_OVERLAY_ROOT")
-  fi
+  while IFS= read -r name; do
+    if test -n "$name"; then
+      options+=(--root "$name")
+    fi
+  done <<<"${TRACKMANIA_MAC_TITLE_OVERLAY_ROOT:-}"
   say "Adding the $TRACKMANIA_MAC_TITLE_NAME $TRACKMANIA_MAC_TITLE_GAME_VERSION game files"
   trackmania_mac_python -m trackmania_mac.install.overlay apply "$archive" \
     "$TRACKMANIA_MAC_TITLE_OVERLAY_SHA256" "$GAME_DIR" --last "$TRACKMANIA_MAC_TITLE_GAME_EXE" \

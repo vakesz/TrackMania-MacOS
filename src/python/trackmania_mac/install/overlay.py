@@ -10,10 +10,13 @@ paths, no Python files (a game folder must never be able to supply code to this
 project's Python), no setuid, setgid or sticky bits, and a bounded unpacked size
 and entry count. A zip entry must also be unencrypted and stored or deflated.
 
-`--root` names the archive folder the game files are in: every entry must lie in
-it, and paths are taken relative to it. `--skip` names a file (relative to the
-root) that is checked like the others but never unpacked; each must be in the
-archive. `--last` and `--remove` are relative to the root as well.
+`--root` names an archive folder the game files are in, and may be given more
+than once: every entry must lie in one of them, and is taken relative to the
+one that holds it, so the folders are unpacked side by side into the game
+folder. Two roots may both hold a folder, but never the same file. `--skip`
+names a file (relative to the roots) that is checked like the others but never
+unpacked; each must be in the archive. `--last` and `--remove` are relative to
+the roots as well.
 
 It is unpacked into a staging folder beside the game folder, the merge is
 checked against what is already there (no symlinked folders, no folder where
@@ -22,14 +25,13 @@ executable) moves last, so a verified executable means every file is in;
 the files the overlay makes obsolete are removed after it.
 
     python -m trackmania_mac.install.overlay apply ARCHIVE SHA256 GAME_DIR \
-        --last GAME_EXE [--remove NAME]... [--root FOLDER] [--skip PATH]...
+        --last GAME_EXE [--remove NAME]... [--root FOLDER]... [--skip PATH]...
 """
 
 from __future__ import annotations
 
 import argparse
 import contextlib
-import functools
 import hashlib
 import os
 import pathlib
@@ -56,21 +58,9 @@ ZIP_MAGIC = archives.ZIP_MAGIC
 ZIP_UNIX = archives.ZIP_UNIX
 _Entry = archives.Entry
 _zip_entries = archives.zip_entries
+_tar_entries = archives.tar_entries
 _member_name = archives.member_name
 _fold = archives.fold
-
-
-def _tar_entries(tar: tarfile.TarFile) -> typing.Iterator[_Entry]:
-    for member in tar:
-        if not (member.isreg() or member.isdir()):
-            raise ValueError("Overlay entries must be files or folders: {}".format(member.name))
-        yield _Entry(
-            member.name,
-            member.isdir(),
-            member.size if member.isreg() else 0,
-            member.mode,
-            functools.partial(tar.extractfile, member),
-        )
 
 
 def _members(
@@ -78,10 +68,10 @@ def _members(
     last: str,
     remove: typing.Sequence[str],
     archive_size: int,
-    root: str = "",
+    roots: typing.Sequence[str] = (),
     skip: typing.Sequence[str] = (),
 ) -> typing.Dict[str, _Entry]:
-    """Every entry to unpack by its checked name relative to root, in archive order."""
+    """Every entry to unpack by its checked name relative to its root, in archive order."""
     checked: typing.Dict[str, _Entry] = {}
     spellings: typing.Dict[str, str] = {}
     unpacked = 0
@@ -107,14 +97,28 @@ def _members(
             raise ValueError("Duplicate overlay entry: {}".format(name))
         checked[name] = entry
     members: typing.Dict[str, _Entry] = {}
+    relative_spellings: typing.Dict[str, str] = {}
     for name, entry in checked.items():
-        if root and name == root:
+        if name in roots:
             if not entry.is_dir:
-                raise ValueError("The overlay folder {} is a file".format(root))
+                raise ValueError("The overlay folder {} is a file".format(name))
             continue
-        if root and not name.startswith(root + "/"):
-            raise ValueError("Overlay entry outside {}: {}".format(root, name))
-        members[name[len(root) + 1 :] if root else name] = entry
+        root = next((root for root in roots if name.startswith(root + "/")), None)
+        if roots and root is None:
+            raise ValueError("Overlay entry outside {}: {}".format(" and ".join(roots), name))
+        relative = name[len(root) + 1 :] if root else name
+        if len(roots) > 1:
+            # Two roots may share a folder, never a file or a spelling.
+            parts = relative.split("/")
+            for index in range(1, len(parts) + 1):
+                prefix = "/".join(parts[:index])
+                if relative_spellings.setdefault(_fold(prefix), prefix) != prefix:
+                    raise ValueError("Colliding overlay paths: {}".format(name))
+            if relative in members:
+                if not (members[relative].is_dir and entry.is_dir):
+                    raise ValueError("Colliding overlay paths: {}".format(name))
+                continue
+        members[relative] = entry
     for name in members:
         for parent in pathlib.PurePosixPath(name).parents:
             ancestor = members.get(parent.as_posix())
@@ -186,13 +190,21 @@ def apply(
     game_dir: str,
     last: str,
     remove: typing.Sequence[str] = (),
-    root: str = "",
+    roots: typing.Sequence[str] = (),
     skip: typing.Sequence[str] = (),
 ) -> None:
     if not re.fullmatch(r"[0-9a-f]{64}", expected):
         raise ValueError("Invalid overlay SHA-256")
     last = _member_name(last)
-    root = _member_name(root) if root else ""
+    roots = [_member_name(root) for root in roots]
+    for index, root in enumerate(roots):
+        for other in roots[:index]:
+            if (
+                _fold(root) == _fold(other)
+                or (root + "/").startswith(other + "/")
+                or (other + "/").startswith(root + "/")
+            ):
+                raise ValueError("Overlay folders must differ and not lie inside each other")
     skip = [_member_name(name) for name in skip]
     if last in skip:
         raise ValueError("The overlay cannot skip {}".format(last))
@@ -220,7 +232,7 @@ def apply(
                 entries = _tar_entries(
                     stack.enter_context(tarfile.open(fileobj=stream, mode="r:*"))
                 )
-            members = _members(entries, last, remove, archive_size, root, skip)
+            members = _members(entries, last, remove, archive_size, roots, skip)
             _merge(dest, members, last, remove)
 
 
@@ -274,7 +286,7 @@ def main(argv: typing.Optional[typing.List[str]] = None) -> int:
     command.add_argument("game_dir")
     command.add_argument("--last", required=True)
     command.add_argument("--remove", action="append", default=[])
-    command.add_argument("--root", default="")
+    command.add_argument("--root", action="append", default=[])
     command.add_argument("--skip", action="append", default=[])
     args = parser.parse_args(argv)
     try:

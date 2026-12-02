@@ -455,7 +455,7 @@ its file checksums pass.
 ## Memory protection flag
 
 Applies to: titles whose registry entry sets `nx_compat` (TrackMania Nations
-ESWC and Sunrise eXtreme today).
+ESWC, Sunrise eXtreme and TrackMania Original today).
 
 Wine's PE loader turns on `force_exec_prot` as soon as any loaded module lacks
 the `IMAGE_DLLCHARACTERISTICS_NX_COMPAT` flag (0x0100 in `DllCharacteristics`):
@@ -474,6 +474,8 @@ Sunrise eXtreme has six: `TmSunrise.exe` (from the community build),
 setup), and `m4d.dll` and `msvcr71.dll` (from the official updates). In a
 scratch install its menu ran at 0.4 fps without the flag and at 160 to 200 fps
 with it on all six, so the flag is what makes the title playable.
+
+TrackMania Original has eight; see "TrackMania Original" below.
 
 The registry's `nx_compat` field lists the file names. After the overlay,
 install runs `python -m trackmania_mac.install.pe_flags nx-compat GAME_DIR NAME...`,
@@ -576,7 +578,7 @@ the patch checks before it writes anything.
 ## Saves in the game folder
 
 Applies to: titles whose registry entry sets `game_save_dirs` (TrackMania
-Nations ESWC and Sunrise eXtreme today).
+Nations ESWC, Sunrise eXtreme and TrackMania Original today).
 
 Nations ESWC keeps profiles, scores, its own tracks and replays under
 `GameData` in its game folder, inside the Wine prefix, not in Windows
@@ -588,7 +590,10 @@ example, `GameData/Profiles` is kept in
 `saves/tmn-eswc/TmNationsESWC/GameData/Profiles`.
 
 Sunrise eXtreme keeps the same folders under `GameData`, so its entry lists the
-same paths, kept under `saves/tm-sunrise-extreme/TrackMania`.
+same paths, kept under `saves/tm-sunrise-extreme/TrackMania`. TrackMania
+Original lists the same paths too, kept under `saves/tm-original/TrackMania`.
+That list is inferred, not observed: its game executables are encrypted, and
+none of the files the import ships fall under these folders.
 
 Install or import (after the game is installed), Play (before Wine starts) and an
 uninstall that keeps saves (once it is confirmed, before it removes anything) run
@@ -611,6 +616,63 @@ including a link whose saves folder is missing or reached through a symlink.
 An uninstall that keeps saves refuses to remove a prefix whose game folder
 still holds files in one of these folders, under any spelling of its name,
 including through a symlink that leads elsewhere inside the prefix.
+
+## TrackMania Original
+
+Applies to: TrackMania Original (`tm-original`).
+
+Status: unsupported. The import and its tests are written, but the game has not
+been tried under Wine.
+
+The retail disc holds TrackMania Original 1.5.2, the last official version. Its
+`TmOriginal.exe`, `tmo.dll` and `tmo.exe` are protected by StarForce, which
+Wine cannot run. The import
+mounts the disc image (or reads the disc's folder), runs the disc's
+`TmOriginalSetup.exe` interactively in the title's prefix, and stops any
+process the setup's last page left running. No official update is pinned, since
+1.5.2 is the last one. It then unpacks a community build over the game folder
+(the registry's `overlay`, a zip pinned by hash, see `docs/download-links.md`).
+
+What replaces what:
+
+- `TmOriginal.exe`, `tmo.dll`, `tmo.exe` and `tmo.msg` of the disc are replaced
+  by the build's versions. The build adds `tmo.drv` and `tmo.01.dat` to
+  `tmo.15.dat`.
+- `tmo.dat` of the disc is removed (the overlay's `remove`). The build's `.dat`
+  containers, about the same size in total, hold its data instead.
+- The overlay's `root` is a list of two folders, `TMO_Windows10` and
+  `FixTexturesTMO`, and both are unpacked over the game folder. `FixTexturesTMO`
+  holds 329 GameData files; 183 of them are not loose files in the retail setup
+  (there they live inside `tmo.dat`) and 146 match paths the retail setup ships.
+- The build's own `d3d9.dll`, a generic Direct3D 9 proxy, is skipped (the
+  overlay's `skip`) so that D9VK renders, as for Sunrise eXtreme.
+
+The build is a crack, filed as one on archive.org, and it is not free of
+StarForce. `TmOriginal.exe` keeps its `.sforce3` sections and the `.dat` files
+are encrypted containers. The parts that remain run in user mode only, with no
+kernel driver and no `protect.dll`, and `tmo.dll`, `tmo.exe` and `tmo.drv` are
+UPX-packed. Whether Wine can run them has not been tried. The build is
+unofficial and trusted only through its pinned hash.
+
+Eight files then get the memory protection flag (see "Memory protection flag"):
+`TmOriginal.exe`, `TmOriginalLauncher.exe`, `tmo.dll`, `tmo.exe`, `tmo.drv`,
+`m4d.dll`, `msvcr71.dll` and `unicows.dll`. Some of them are StarForce files.
+The risk is that StarForce notices the changed header. Leaving the flag off on
+those files would likely make the game very slow, so the flag stays. The
+title's `game_exe_sha256` is the hash of `TmOriginal.exe` after the flag.
+
+The save folders are the same list as for Sunrise eXtreme, kept under
+`saves/tm-original/TrackMania` (see "Saves in the game folder"). The list is
+inferred, because the game executables are encrypted.
+
+The import can also add about 24,700 community tracks (the registry's
+`track_pack`, a RAR4 archive pinned by hash), into
+`GameData/Tracks/Challenges/Downloaded`. See "Community tracks" below for how
+it is unpacked.
+
+The game asks for a player key in its launcher (`requires_serial`). It has not
+been tried under Wine, so nothing here says it starts, and the title's status
+stays unsupported.
 
 ## Sunrise eXtreme without StarForce
 
@@ -649,12 +711,15 @@ about 110 to 160 fps in a 640x480 window.
 
 ### Community tracks
 
-Sunrise eXtreme's import can also add about 9,000 community tracks (the
-registry's `track_pack`, a zip pinned by hash, see `docs/download-links.md`).
+The imports of Sunrise eXtreme and TrackMania Original can also add community
+tracks (the registry's `track_pack`: about 9,000 for Sunrise eXtreme and about
+24,700 for TrackMania Original, a zip or a RAR4 archive pinned by hash, see
+`docs/download-links.md`).
 `trackmania_mac.install.track_pack` unpacks them after the save folders are
 linked, through the one link the title's `into` folder must be (the link
 `trackmania_mac.install.game_saves` made), into the saves folder. It reads the
-zip with the same entry checks as the overlay and unpacks only the files under
+zip (or the RAR, see below) with the same entry checks as the overlay and
+unpacks only the files under
 the pack's root folder whose names end with its suffix, in any case. It never
 replaces a file or a name that differs only in case, writes each file under a
 temporary name and renames it into place, and never follows a symlink inside
@@ -664,6 +729,17 @@ warning instead of stopping the pack. When it is done it writes `.trackmania-mac
 SHA-256, in that folder, and an import that finds the marker neither downloads
 nor unpacks the pack again, so deleted tracks stay deleted. On an M1 Pro the
 pack unpacks in about 5 seconds to 88 MB.
+
+A RAR pack (TrackMania Original's) is recognised by its first bytes, which must
+be `Rar!\x1a\x07\x00` (RAR4); the size and SHA-256 are checked before that.
+`/usr/bin/bsdtar -c -f - --format pax -P @-` then reads the already-checked
+file and rewrites it as a tar in an unlinked temporary file, without changing
+names, and links stay links. That file is capped at 16 times the archive's size
+plus 2048 bytes for each of up to 100,000 entries. The tar then gets the same
+checks as a zip: only files and folders, no `..`, absolute paths or
+backslashes, never overwriting, each file written under a temporary name and
+renamed into place, and the marker file at the end. RAR5 is refused, and
+overlays stay zip or tar.
 
 The pinned hash fixes which bytes arrive, not what they contain. The tracks
 are files players made, which the 2005 game reads under Wine as your user:
@@ -679,7 +755,8 @@ A search on 2026-11-28 found no official or community build of Sunrise 1.4.6
 without StarForce. archive.org's own copy of the Sunrise disc
 (https://archive.org/details/TMSunrise) says that a crack is needed on Windows 7
 and later, and the only other builds are no-CD cracks on crack sites. This
-project does not pin cracks.
+project pins a crack for one title only, TrackMania Original (see "TrackMania
+Original" above), and none for Sunrise.
 
 Sunrise eXtreme is the free official update of the same game. It keeps
 Sunrise's Island, Bay and Coast environments, tracks and modes and adds more,

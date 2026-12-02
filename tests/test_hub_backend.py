@@ -146,7 +146,8 @@ class HubBackendTests(unittest.TestCase):
                 titles["tm-sunrise-extreme"]["sourceSize"], 417826835 + 21567628 + 135814066
             )
             self.assertEqual(titles["tm-sunrise-extreme"]["kind"], "disk-image")
-            self.assertEqual(titles["tm-original"]["sourceSize"], None)
+            # Only the community build is downloaded; the track pack is offered apart.
+            self.assertEqual(titles["tm-original"]["sourceSize"], 213573379)
             self.assertEqual(
                 [(action["id"], action["label"]) for action in eswc["actions"]],
                 [("install", "Install or repair")],
@@ -884,7 +885,7 @@ class HubBackendTests(unittest.TestCase):
                 self.assertEqual(env.get("TRACKMANIA_MAC_TRACK_PACK"), value)
             for title_id, action, value, message in (
                 ("tm-sunrise-extreme", "doctor", "on", "does not accept --track-pack"),
-                ("tm-original", "import", "on", "has no track pack"),
+                ("tm-turbo", "import", "on", "has no track pack"),
                 ("tm-sunrise-extreme", "import", "yes", "expected on or off"),
                 ("tm-sunrise-extreme", "import", "", "expected on or off"),
             ):
@@ -930,7 +931,10 @@ class HubBackendTests(unittest.TestCase):
             self.assertEqual(packs["tm-sunrise-extreme"], snapshot._track_pack(tmsx))
             self.assertEqual(
                 {title_id for title_id, pack in packs.items() if pack is not None},
-                {"tm-sunrise-extreme"},
+                {"tm-sunrise-extreme", "tm-original"},
+            )
+            self.assertEqual(
+                packs["tm-original"], {"label": "about 24,700 community tracks", "size": 98214129}
             )
 
     def test_cli_parses_include_saves(self):

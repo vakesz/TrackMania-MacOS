@@ -245,7 +245,7 @@ is now `local.trackmania-mac.hub`.
 | --- | --- | --- | --- |
 | Nations Forever (`tmnf`) | free Nadeo download | Competition Patch and CoreMod | supported |
 | United Forever (`tmu`) | pinned official retail installer; asks for a serial key | Competition Patch and CoreMod | supported |
-| Original (`tm-original`) | user-owned retail disk image or setup executable | its own game executable | unsupported |
+| Original (`tm-original`) | user-owned retail disc image or the disc's folder, then a community build that still contains StarForce code (a crack, pinned by hash) and a 98 MB RAR4 pack of about 24,700 community tracks; asks for a serial key | its own game executable | unsupported |
 | Sunrise eXtreme (`tm-sunrise-extreme`) | user-owned retail Sunrise disk image or setup executable, then the pinned official eXtreme 1.5.0 update and 1.5.1 patch and a community StarForce-free build; asks for a serial key | its own game executable | provisional |
 | TrackMania 2 Canyon (`tm-canyon`) | pinned official ManiaPlanet trial | its own game executable | unsupported |
 | Turbo (`tm-turbo`) | existing Steam game folder | its own game executable | unsupported |
@@ -278,7 +278,8 @@ Each title entry also carries `installerNote`, text or `null`, from the registry
 optional `installer_note` (one line, at most 300 characters, disk-image titles
 only). When present, the hub shows it in an alert with "Choose installer…" and
 "Cancel" before the import file picker opens; Cancel stops the import. Sunrise
-eXtreme uses it to ask for the original Sunrise disc image.
+eXtreme uses it to ask for the original Sunrise disc image, and TrackMania
+Original to ask for its disc image or the disc's folder.
 
 Each title entry also carries `releaseDate`, the title's first release as
 `YYYY-MM-DD` (the registry's required `release_date`; `null` only for an entry
@@ -330,7 +331,9 @@ and runs only the updates that are not recorded yet.
 
 A retail title may also have an overlay and files to mark with the memory
 protection flag (Sunrise eXtreme: a community build without StarForce, then six
-files, see `docs/runtime.md`). The import runs them after the updates and then
+files; TrackMania Original: a community build with two root folders that still
+contains StarForce code, with `d3d9.dll` skipped and `tmo.dat` removed, then
+eight files; see `docs/runtime.md`). The import runs them after the updates and then
 checks the game executable against the registry's pinned build. Until the
 executable is that build, the game state says the remaining install steps are
 not finished and the hub offers the retail installer again; that import skips
@@ -338,7 +341,10 @@ the setup too and repeats only the steps after it.
 
 A retail title may also have a track pack (Sunrise eXtreme: about 9,000
 community tracks from TM Track Exchange, a 70 MB zip on archive.org pinned by
-hash, see `docs/download-links.md`). For such a title the hub asks after the
+hash; TrackMania Original: about 24,700 tracks in a 98 MB RAR4 archive, also
+pinned by hash; see `docs/download-links.md`). A pack is a zip or a RAR4
+archive; the backend reads a RAR as described under "Community tracks" in
+`docs/runtime.md` and refuses RAR5. For such a title the hub asks after the
 file picker, with a checkbox that is checked by default, whether to install the
 tracks too, and runs the import with `--track-pack on` or `off`; Cancel stops
 the import. The backend downloads the pack with the other downloads before the

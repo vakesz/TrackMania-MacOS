@@ -25,6 +25,7 @@ import shlex
 import sys
 import typing
 import unicodedata
+import urllib.parse
 
 from trackmania_mac.install import modloader
 
@@ -162,6 +163,8 @@ _PIN_TEXT = re.compile(r"^[A-Za-z0-9._ ()-]+$")
 # A cached download's file name or a file the overlay removes: no spaces or
 # glob characters, so the shell can split a list of them on spaces.
 _FILE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+# The last component of a download URL: no query or fragment; percent escapes allowed.
+_URL_FILE = re.compile(r"^[A-Za-z0-9._~%-]+$")
 # A patch file under config/exe-patches: <title id>/<name>.json.
 _EXE_PATCH_FILE = re.compile(r"^[a-z0-9-]+/[a-z0-9][a-z0-9-]*\.json$")
 _HEX_OFFSET = re.compile(r"^0x[0-9a-f]{1,8}$")
@@ -207,14 +210,15 @@ class Download(typing.NamedTuple):
 class Overlay(typing.NamedTuple):
     """An archive unpacked over the game folder, and the files it makes obsolete.
 
-    root is the archive folder the game files are in ("" for the top), and skip
-    the files in it, relative to root, that are never unpacked."""
+    root holds the archive folders the game files are in (empty for the top):
+    each entry is taken relative to the one folder that holds it. skip lists the
+    files, relative to the roots, that are never unpacked."""
 
     url: str
     sha256: str
     size: int
     remove: typing.Tuple[str, ...]
-    root: str = ""
+    root: typing.Tuple[str, ...] = ()
     skip: typing.Tuple[str, ...] = ()
 
 
@@ -414,8 +418,13 @@ def _iso_date(value: str) -> bool:
 
 
 def url_file_name(url: str) -> str:
-    """The cache file name of a download: the last component of its URL."""
-    return url.rsplit("/", 1)[-1]
+    """The cache file name of a download: the last component of its URL,
+    percent-decoded, with each run of other characters than letters, digits,
+    `.`, `_` and `-` replaced by `-` (so `A%20B.rar` is cached as `A-B.rar`).
+
+    This is the only place the rule lives: the shell receives the names
+    (TRACKMANIA_MAC_TITLE_*_FILE) instead of deriving them from the URLs."""
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", urllib.parse.unquote(url.rsplit("/", 1)[-1]))
 
 
 def _check_download(value: object, name: str, path: pathlib.Path, extra=frozenset()) -> dict:
@@ -428,7 +437,9 @@ def _check_download(value: object, name: str, path: pathlib.Path, extra=frozense
     url, sha, size = value["url"], value["sha256"], value["size"]
     if not isinstance(url, str) or not url.startswith("https://") or not _URL.fullmatch(url):
         raise RegistryError(f"{path}: {name} url must be an absolute https URL")
-    if not _FILE_NAME.fullmatch(url_file_name(url)):
+    if not _URL_FILE.fullmatch(url.rsplit("/", 1)[-1]) or not _FILE_NAME.fullmatch(
+        url_file_name(url)
+    ):
         raise RegistryError(f"{path}: {name} url must end in a plain file name")
     if not isinstance(sha, str) or not _SHA256.fullmatch(sha):
         raise RegistryError(f"{path}: {name} sha256 must be a lowercase hex SHA-256")
@@ -557,11 +568,28 @@ def _check_value(field: _Field, value: object, path: pathlib.Path) -> object:
             raise RegistryError(f"{path}: {name} remove must be a list of plain file names")
         if len({entry.casefold() for entry in remove}) != len(remove):
             raise RegistryError(f"{path}: {name} remove lists a file twice")
+        # One folder, or a list of folders whose files are unpacked side by side.
         root = item.get("root", "")
-        if not isinstance(root, str) or (
-            root and not all(_plain_name(part) and part == part.strip() for part in root.split("/"))
+        roots = ([root] if root else []) if isinstance(root, str) else root
+        if (
+            not isinstance(roots, list)
+            or (not roots and root != "")
+            or not all(
+                isinstance(entry, str)
+                and all(_plain_name(part) and part == part.strip() for part in entry.split("/"))
+                for entry in roots
+            )
         ):
-            raise RegistryError(f"{path}: {name} root must be a relative folder path")
+            raise RegistryError(
+                f"{path}: {name} root must be a relative folder path or a list of them"
+            )
+        folded_roots = [_fold_parts(entry) for entry in roots]
+        for index, inner in enumerate(folded_roots):
+            for outer in folded_roots[:index]:
+                if inner[: len(outer)] == outer or outer[: len(inner)] == inner:
+                    raise RegistryError(
+                        f"{path}: {name} root folders must differ and not lie inside each other"
+                    )
         skip = item.get("skip", [])
         # Parts are plain file names (no spaces), so the shell splits the list on spaces.
         if not isinstance(skip, list) or not all(
@@ -571,7 +599,9 @@ def _check_value(field: _Field, value: object, path: pathlib.Path) -> object:
             raise RegistryError(f"{path}: {name} skip must be a list of relative file paths")
         if len({entry.casefold() for entry in skip}) != len(skip):
             raise RegistryError(f"{path}: {name} skip lists a file twice")
-        return Overlay(item["url"], item["sha256"], item["size"], tuple(remove), root, tuple(skip))
+        return Overlay(
+            item["url"], item["sha256"], item["size"], tuple(remove), tuple(roots), tuple(skip)
+        )
     if kind == "track_pack":
         return _check_track_pack(value, name, path)
     if kind == "file_names":
@@ -979,21 +1009,25 @@ def _layer_assignments(title: Title) -> typing.List[typing.Tuple[str, str]]:
             (f"TRACKMANIA_MAC_TITLE_UPDATE_{index}_URL", update.url),
             (f"TRACKMANIA_MAC_TITLE_UPDATE_{index}_SHA256", update.sha256),
             (f"TRACKMANIA_MAC_TITLE_UPDATE_{index}_SIZE", str(update.size)),
+            (f"TRACKMANIA_MAC_TITLE_UPDATE_{index}_FILE", url_file_name(update.url)),
         ]
     overlay = title.overlay
     pack = title.track_pack
     # File names are plain (_FILE_NAME), so the remove list splits on spaces.
+    # Root folders have no control characters (_plain_name), so one per line is exact.
     pairs += [
         ("TRACKMANIA_MAC_TITLE_OVERLAY_URL", overlay.url if overlay else ""),
         ("TRACKMANIA_MAC_TITLE_OVERLAY_SHA256", overlay.sha256 if overlay else ""),
         ("TRACKMANIA_MAC_TITLE_OVERLAY_SIZE", str(overlay.size) if overlay else ""),
         ("TRACKMANIA_MAC_TITLE_OVERLAY_REMOVE", " ".join(overlay.remove) if overlay else ""),
-        ("TRACKMANIA_MAC_TITLE_OVERLAY_ROOT", overlay.root if overlay else ""),
+        ("TRACKMANIA_MAC_TITLE_OVERLAY_FILE", url_file_name(overlay.url) if overlay else ""),
+        ("TRACKMANIA_MAC_TITLE_OVERLAY_ROOT", "\n".join(overlay.root) if overlay else ""),
         ("TRACKMANIA_MAC_TITLE_OVERLAY_SKIP", " ".join(overlay.skip) if overlay else ""),
         # root, into and suffix are read by trackmania_mac.install.track_pack itself.
         ("TRACKMANIA_MAC_TITLE_TRACK_PACK_URL", pack.url if pack else ""),
         ("TRACKMANIA_MAC_TITLE_TRACK_PACK_SHA256", pack.sha256 if pack else ""),
         ("TRACKMANIA_MAC_TITLE_TRACK_PACK_SIZE", str(pack.size) if pack else ""),
+        ("TRACKMANIA_MAC_TITLE_TRACK_PACK_FILE", url_file_name(pack.url) if pack else ""),
     ]
     return pairs
 

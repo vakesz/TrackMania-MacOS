@@ -7,8 +7,8 @@ cache. Nations ESWC uses one byte: its setup's only [Run] entry, which offers to
 the game on the last page, gets Inno's skipifnotsilent flag, so a normal (clicked
 through) install never shows or runs it
 ("Setups without a launch option" in docs/runtime.md). A disk-image title's patch
-pins the retail setup it is for (`setup_sha256`, `setup_size`), since it has no
-download: Sunrise eXtreme's import patches the Sunrise disc's setup the same way,
+pins the retail setup it is for (`setup_sha256`, `setup_size`), since its download,
+if any, is the disc image and not the setup: Sunrise eXtreme's import patches the Sunrise disc's setup the same way,
 and runs any other setup unchanged. Such a setup is refused with NotPinned (exit
 status 3), its size checked before it is hashed.
 
@@ -318,9 +318,9 @@ def write_patched(
 
 def apply(source: str, output: str, title: registry.Title) -> None:
     patch = title.source_patch
-    # An online title's setup is its pinned download; a disk-image title's patch
-    # pins the retail setup it is for.
-    pinned = title.source_sha256 or (patch.setup_sha256 if patch is not None else None)
+    # A disk-image title's patch pins the retail setup it is for (its source_sha256,
+    # if any, pins the disc image); an online title's setup is its pinned download.
+    pinned = (patch.setup_sha256 if patch is not None else None) or title.source_sha256
     if patch is None or not pinned:
         raise SetupPatchError(f"{title.name} has no setup patch")
     write_patched(pathlib.Path(source), pathlib.Path(output), pinned, patch, patch.setup_size)

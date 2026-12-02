@@ -159,9 +159,10 @@ class StorageTests(unittest.TestCase):
         self.assertGreater(self.clean("downloads"), 0)
         self.assertFalse(eswc.exists())
 
-    def test_updates_of_a_retail_title_are_cleaned_too(self):
-        # A disk-image title pins no installer, only its official updates.
+    def test_downloads_of_a_retail_title_are_cleaned_too(self):
+        # A disk-image title's pinned "installer" is the disc image it can download.
         folder = self.cache / "games/tm-sunrise-extreme"
+        self.file(folder / "TM-Sunrise.iso", "12345")
         self.file(folder / "TmSunriseExtreme_update.exe", "1234")
         self.file(folder / "TmSunriseExtreme_150_to_151.exe", "12")
         self.file(folder / "TmSunriseExtreme_update.exe.partial.AbC123", "1")
@@ -171,6 +172,7 @@ class StorageTests(unittest.TestCase):
             sorted((item["label"], item["bytes"]) for item in downloads["items"]),
             sorted(
                 [
+                    ("TrackMania Sunrise eXtreme disc image", 5),
                     ("TrackMania Sunrise eXtreme update", 4),
                     ("TrackMania Sunrise eXtreme update", 2),
                     ("TrackMania Sunrise eXtreme community tracks", 3),

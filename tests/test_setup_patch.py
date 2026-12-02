@@ -334,6 +334,10 @@ class SetupPatchCommandTest(unittest.TestCase):
     def test_apply_patches_the_retail_setup_a_disk_image_title_pins(self):
         titles = self.folder / "titles"
         entry = json.loads((ROOT / "config/titles/tm-sunrise-extreme.json").read_text())
+        # Its source_sha256 pins the disc image it can download, not the setup: the
+        # patch's own setup_sha256 decides which setup it applies to.
+        self.assertTrue(entry["source_sha256"])
+        self.assertNotEqual(entry["source_sha256"], sha(self.source_bytes))
         entry["source_patch"] = {
             "setup_sha256": sha(self.source_bytes),
             "setup_size": len(self.source_bytes),

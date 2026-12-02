@@ -4,8 +4,9 @@
 Mac hub, installs and launches a collection of TrackMania titles and sets up
 what they need: a patched Windows compatibility layer (Wine), DirectX and, for
 Nations and United Forever, the Competition Patch. You don't need Windows, a
-virtual machine or developer tools. Nations and United Forever are supported
-and the other games are listed but unsupported (see
+virtual machine or developer tools. Nations Forever, United Forever, Nations
+ESWC and Sunrise eXtreme are supported and the other games are listed but
+unsupported (see
 [Which games work?](#which-games-work)).
 
 **Website:** <https://tmmac.vakesz.com/> ·
@@ -13,7 +14,7 @@ and the other games are listed but unsupported (see
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hub-dark.png">
-  <img src="docs/images/hub.png" alt="The TrackMania Mac hub with Nations Forever, United Forever and the provisional Sunrise eXtreme installed, and Nations Forever selected, showing the Play button" width="900">
+  <img src="docs/images/hub.png" alt="The TrackMania Mac hub with Nations Forever, United Forever and Sunrise eXtreme installed, and Nations Forever selected, showing the Play button" width="900">
 </picture>
 
 This is an independent community project, not affiliated with Nadeo or Ubisoft.
@@ -44,7 +45,8 @@ by you. They are not redistributed here.
    **Open Anyway**. You only have to do this once.
 4. **Pick a game** in the sidebar. If you're not sure, choose TrackMania
    Nations Forever, which is free, and click **Install or repair**. United
-   Forever is supported too and needs your CD key.
+   Forever, Nations ESWC and Sunrise eXtreme are supported too; United Forever
+   and Sunrise eXtreme need your CD key.
    Choose **Download prebuilt (recommended)** when asked how to get the
    runtime. Downloading takes a few minutes; building it yourself takes hours.
    The other games ask for what they need: a retail installer, a disc image or
@@ -79,27 +81,27 @@ rate overlay enabled (`DXVK_HUD=fps,frametimes`).
 
 ## Which games work?
 
-| Title | Where the game comes from | Status |
-| --- | --- | --- |
-| Nations Forever (`tmnf`) | free download from Nadeo | supported |
-| United Forever (`tmu`) | official retail installer (needs your serial key); starts with Competition Patch | supported |
-| Original (`tm-original`) | your own retail disc image or setup file | unsupported |
-| Sunrise eXtreme (`tm-sunrise-extreme`) | your own retail Sunrise disc image or setup file (needs your serial key), then the official eXtreme update and a community build without StarForce; the hub also offers about 9,000 community tracks | provisional |
-| TrackMania 2 Canyon (`tm-canyon`) | official ManiaPlanet trial | unsupported |
-| Turbo (`tm-turbo`) | your existing Steam game folder | unsupported |
-| Nations ESWC (`tmn-eswc`) | official free installer, its 1.7.9 update and a community 1.8.0 build without StarForce | provisional |
-| TrackMania 2 Stadium (`tm-stadium`) | official ManiaPlanet trial | unsupported |
-| TrackMania 2 Valley (`tm-valley`) | official ManiaPlanet trial | unsupported |
-| TrackMania 2 Lagoon (`tm-lagoon`) | official ManiaPlanet trial | unsupported |
-| Trackmania 2020 (`tm-2020`) | your existing Trackmania game folder | unsupported |
+| Title | Status |
+| --- | --- |
+| Nations Forever (`tmnf`) | 🟢 |
+| United Forever (`tmu`) | 🟢 |
+| Original (`tm-original`) | 🔴 |
+| Sunrise eXtreme (`tm-sunrise-extreme`) | 🟢 |
+| TrackMania 2 Canyon (`tm-canyon`) | 🔴 |
+| Turbo (`tm-turbo`) | 🔴 |
+| Nations ESWC (`tmn-eswc`) | 🟢 |
+| TrackMania 2 Stadium (`tm-stadium`) | 🔴 |
+| TrackMania 2 Valley (`tm-valley`) | 🔴 |
+| TrackMania 2 Lagoon (`tm-lagoon`) | 🔴 |
+| Trackmania 2020 (`tm-2020`) | 🔴 |
 
-**Supported** means the game installs and plays, and changes are developed and
-checked against it. **Provisional** means the title installs,
-but graphics, copy protection, online play and full gameplay have not been
-tested enough under Wine to call it supported. **Unsupported** means the title
-is listed for completeness but is not expected to run yet. See [the hub
-guide](docs/hub-app.md) for details. If you try a provisional title, reports of
-what works and what doesn't are welcome as
+🟢 **Supported**: the game installs and plays, and changes are developed and
+checked against it. 🟠 **Provisional**: the title installs, but graphics, copy
+protection, online play and full gameplay have not been tested enough under
+Wine to call it supported; no title is provisional today. 🔴 **Unsupported**:
+the title is listed for completeness but is not expected to run yet. See [the
+hub guide](docs/hub-app.md) for where each game comes from and other details.
+Reports of what works and what doesn't on a supported title are welcome as
 [issues](https://github.com/vakesz/TrackMania-MacOS/issues).
 
 Plain TrackMania Sunrise is not listed: its copy protection does not run under

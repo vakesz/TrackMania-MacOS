@@ -11,7 +11,9 @@ shell process pays a single interpreter start for everything.
 
 Download integrity is guaranteed by the pinned SHA-256, not by the transport:
 an http:// source_url is accepted only because the installer is rejected when
-its digest differs from source_sha256.
+its digest differs from source_sha256. On a disk-image title, source_url,
+source_sha256 and source_size pin a copy of the disc image that import can
+download (the disc-download component); they go together and must be https.
 """
 
 from __future__ import annotations
@@ -55,6 +57,7 @@ COMPONENTS = (
     "game-saves",
     "game-system-config",
     "track-pack",
+    "disc-download",
 )
 # Settings-file formats install can seed into a game folder
 # (trackmania_mac.install.system_config). text-2006: the text GBX that
@@ -335,6 +338,7 @@ class Title(typing.NamedTuple):
         game-saves: save folders in the game folder live in the saves folder (game_save_dirs).
         game-system-config: install seeds a settings file in the game folder (game_system_config).
         track-pack: import can unpack community tracks into a save folder (track_pack).
+        disc-download: import can download the disc image (source_url on disk-image).
         """
         present = {
             "competition-patch": self.needs_tmloader,
@@ -348,6 +352,7 @@ class Title(typing.NamedTuple):
             "game-saves": bool(self.game_save_dirs),
             "game-system-config": self.game_system_config is not None,
             "track-pack": self.track_pack is not None,
+            "disc-download": self.installer == "disk-image" and bool(self.source_url),
         }
         return tuple(name for name in COMPONENTS if present[name])
 
@@ -370,7 +375,10 @@ class Title(typing.NamedTuple):
 
     @property
     def downloads(self) -> bool:
-        """True when the title downloads an official installer from its URL."""
+        """True when the title installs from its official download (install, not import).
+
+        A disk-image title may pin a disc image too (disc-download), but it still
+        installs through import."""
         return self.installer in ONLINE_INSTALLERS
 
 
@@ -695,6 +703,14 @@ def _validate(data: object, path: pathlib.Path) -> Title:
             raise RegistryError(
                 f"{path}: online installer kinds require source_url and source_sha256"
             )
+    elif values["installer"] == "disk-image" and (url or sha or size):
+        # A copy of the disc image import can download (disc-download).
+        if not (url and sha and size):
+            raise RegistryError(
+                f"{path}: source_url, source_sha256 and source_size go together on a disk-image title"
+            )
+        if not str(url).startswith("https://"):
+            raise RegistryError(f"{path}: a disk-image title's source_url must be an https URL")
     elif url or sha or size:
         raise RegistryError(f"{path}: installer kind {values['installer']} must not carry pins")
     if values["needs_tmloader"] and values["game_exe"] != FOREVER_EXE:

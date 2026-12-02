@@ -462,6 +462,8 @@ class GuardPlanTests(unittest.TestCase):
         folder = self.fx.cache / "games/tm-sunrise-extreme"
         folder.mkdir(parents=True)
         names = [
+            "TM-Sunrise.iso",
+            "TM-Sunrise.iso.partial.Xy34Zw",
             "TmSunriseExtreme_update.exe",
             "TmSunriseExtreme_update.exe.partial.Ab12Cd",
             "TmSunriseExtreme_150_to_151.exe",
@@ -478,7 +480,7 @@ class GuardPlanTests(unittest.TestCase):
                     TITLES["tm-sunrise-extreme"], self.fx.cache
                 )
             ],
-            ["update", "update", "overlay", "track-pack"],
+            ["installer", "update", "update", "overlay", "track-pack"],
         )
         uninstall.remove(self.plan("tm-sunrise-extreme"), report=lambda line: None)
         # Only the pinned downloads go; a file the hub did not download stays.

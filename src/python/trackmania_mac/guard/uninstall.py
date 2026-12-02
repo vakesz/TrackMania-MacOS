@@ -484,7 +484,7 @@ def cache_entries(title: registry.Title, cache: Path) -> typing.List[Entry]:
     every title's updates and overlay, download to `games/<id>`, which carries
     no ownership marker, so only the known files in it are removed and the
     folder itself only once it is empty. A retail title downloads only its
-    updates, if any.
+    updates and the like, and its disc image when it pins one (disc-download).
     """
     target = installer_cache_path(title, cache)
     extras = [path.name for path, role in download_cache_paths(title, cache) if role != "installer"]

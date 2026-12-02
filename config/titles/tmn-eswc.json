@@ -4,7 +4,7 @@
   "short_name": "TMN",
   "engine": "tmf-classic",
   "installer": "online",
-  "status": "provisional",
+  "status": "supported",
   "release_date": "2006-01-26",
   "app_name": "TrackMania Nations ESWC.app",
   "settings_app_name": "TrackMania Nations ESWC Settings.app",

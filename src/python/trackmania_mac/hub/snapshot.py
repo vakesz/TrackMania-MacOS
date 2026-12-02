@@ -99,7 +99,12 @@ def _base_actions(title: registry.Title, items: typing.Dict[str, state.Probe]) -
                     )
                 )
             return actions
-        if platform_ready:
+        if platform_ready and "disc-download" in title.components:
+            # Downloads the pinned disc image and everything after it; no picker.
+            actions.append(
+                action("install-disc", "Download and install", primary=not actions, kind="install")
+            )
+        elif platform_ready:
             label = (
                 "Copy from an existing Steam install"
                 if title.installer == "steam-copy"

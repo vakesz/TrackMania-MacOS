@@ -297,6 +297,74 @@ class ImportFlowTests(unittest.TestCase):
             self.assertEqual(steps, ["verify-file TmSunrise.exe", "save-links"])
             self.assertIn("1.5.1 is already installed", result.stdout)
 
+    DISC_SHA = "0347b2caab9d77155d89e5af278152b8f8349c17e92c5ad0b22b9dbc728ae667"
+    DISC_DOWNLOAD = "download TM-Sunrise.iso {} 713338880".format(DISC_SHA)
+    # The download writes the cached image; the mount runs the disc's setup.
+    DISC_STUBS = (
+        'download_verified() { step download "${1##*/}" "$3" "$4"; '
+        'mkdir -p "$(dirname "$2")"; touch "$2"; }; '
+        'import_disc_image() { step mount "${1##*/}"; touch "$HOME/TmSunriseSetup.exe"; '
+        'import_setup "$HOME/TmSunriseSetup.exe"; }; '
+    )
+
+    def cached_disc(self, home):
+        return home / "Cache/games/tm-sunrise-extreme/TM-Sunrise.iso"
+
+    def test_the_downloaded_disc_comes_first_and_goes_after_the_import(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            result = self.run_import(
+                "tm-sunrise-extreme", "--download-disc", home, self.UPDATE_STUBS + self.DISC_STUBS
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            steps = self.steps(home)
+            # Every download, the disc image first, before the setup's clicks.
+            self.assertEqual(steps[:2], [self.DISC_DOWNLOAD, "mount TM-Sunrise.iso"])
+            setup = steps.index("setup {}".format(home / "TmSunriseSetup.exe"))
+            self.assertTrue(all(step.startswith("download") for step in steps[2:setup]))
+            self.assertEqual(len(steps[2:setup]), 3)
+            self.assertFalse(self.cached_disc(home).exists())
+            self.assertIn("Removed the downloaded disc image", result.stdout)
+
+    def test_a_failed_import_keeps_the_downloaded_disc(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            failing = 'import_disc_image() { step mount; die "Cannot mount disk image: $1"; }; '
+            result = self.run_import(
+                "tm-sunrise-extreme",
+                "--download-disc",
+                home,
+                self.UPDATE_STUBS + self.DISC_STUBS + failing,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(self.steps(home), [self.DISC_DOWNLOAD, "mount"])
+            self.assertTrue(self.cached_disc(home).exists())
+
+    def test_an_installed_game_needs_no_disc(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            self.installed_game(home)
+            (home / "pinned").touch()
+            result = self.run_import(
+                "tm-sunrise-extreme", "--download-disc", home, self.UPDATE_STUBS + self.DISC_STUBS
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            steps = self.steps(home)
+            self.assertNotIn(self.DISC_DOWNLOAD, steps)
+            self.assertNotIn("mount TM-Sunrise.iso", steps)
+            self.assertIn("the disc image is not needed", result.stdout)
+            self.assertIn("1.5.1 is already installed", result.stdout)
+
+    def test_only_a_title_with_a_pinned_disc_downloads_one(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            result = self.run_import(
+                "tm-original", "--download-disc", home, self.UPDATE_STUBS + self.DISC_STUBS
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("has no disc image to download", result.stderr)
+            self.assertEqual(self.steps(home), [])
+
     PACK_SHA = "3c34c28b4dd195064663b85d40457880164fa354dde02691e20334a92bab3abf"
     PACK_DOWNLOAD = "download CustomChallengesTMSX.zip {} 70062938".format(PACK_SHA)
     PACK_STUBS = "apply_track_pack() { step pack; }; "

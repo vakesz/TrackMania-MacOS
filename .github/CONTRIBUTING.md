@@ -2,7 +2,7 @@
 
 Thanks for helping improve TrackMania-MacOS. This is a runtime and hub for a
 collection of TrackMania titles on Apple Silicon. A change is judged against
-Nations Forever, the supported title, which must still install, build and play
+Nations Forever, the first supported title, which must still install, build and play
 correctly, and it must not break the other titles' install paths. Please follow
 the [code of conduct](CODE_OF_CONDUCT.md).
 

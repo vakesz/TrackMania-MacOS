@@ -161,7 +161,11 @@ def _installer_label(entry: Entry, roles: typing.Dict[str, str], title: registry
     if entry.verb == "prune":
         return ""
     if name in roles:
-        return DOWNLOAD_LABELS[roles[name]].format(title.name)
+        role = roles[name]
+        # A disk-image title's pinned "installer" is its disc image (disc-download).
+        if role == "installer" and "disc-download" in title.components:
+            return "{} disc image".format(title.name)
+        return DOWNLOAD_LABELS[role].format(title.name)
     if PARTIAL.fullmatch(name):
         return UNFINISHED
     if uninstall.TOMBSTONE.fullmatch(name):

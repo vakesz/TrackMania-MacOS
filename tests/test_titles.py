@@ -81,10 +81,10 @@ class TitleRegistryTests(unittest.TestCase):
                 "tmnf": "supported",
                 "tmu": "supported",
                 "tm-original": "unsupported",
-                "tm-sunrise-extreme": "provisional",
+                "tm-sunrise-extreme": "supported",
                 "tm-canyon": "unsupported",
                 "tm-turbo": "unsupported",
-                "tmn-eswc": "provisional",
+                "tmn-eswc": "supported",
                 "tm-stadium": "unsupported",
                 "tm-valley": "unsupported",
                 "tm-lagoon": "unsupported",
@@ -607,6 +607,7 @@ class TitleRegistryTests(unittest.TestCase):
                 "game-saves",
                 "game-system-config",
                 "track-pack",
+                "disc-download",
             ),
         )
 
@@ -976,12 +977,13 @@ class RegistryValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(self.registry.RegistryError, "disk-image"):
             self.validate(installer_note=note)
 
-    def test_shipped_titles_carry_the_key_help_and_installer_note(self):
+    def test_shipped_titles_carry_the_key_help(self):
         tmu = self.registry.get("tmu")
         self.assertTrue(tmu.cd_key_help_url.endswith("/docs/tmuf-cd-key.md"))
         extreme = self.registry.get("tm-sunrise-extreme")
         self.assertIsNone(extreme.cd_key_help_url)
-        self.assertIn("TMSunrise.iso", extreme.installer_note)
+        # Sunrise eXtreme downloads its disc image, so the hub shows no file picker note.
+        self.assertEqual(extreme.installer_note, "")
         self.assertEqual(self.registry.get("tmnf").installer_note, "")
 
     def test_cd_key_in_system_config_is_a_registry_fact_of_serial_titles(self):
@@ -1272,6 +1274,50 @@ class RegistryValidationTests(unittest.TestCase):
                 game_save_dirs=["GameData/Tracks/Downloaded"],
                 track_pack=self.TRACK_PACK,
             )
+
+    DISC = {
+        "source_url": "https://example.com/d/Disc.iso",
+        "source_sha256": "4" * 64,
+        "source_size": 11,
+    }
+
+    def test_retail_titles_may_pin_a_disc_image_to_download(self):
+        title = self.retail(**self.DISC)
+        self.assertEqual(title.components, ("disc-download",))
+        # It installs through import, but the hub counts the disc in its size.
+        self.assertFalse(title.downloads)
+        self.assertEqual(title.download_size, 11)
+        update = {"url": "https://example.com/u/update.exe", "sha256": "1" * 64, "size": 5}
+        self.assertEqual(self.retail(updates=[update], **self.DISC).download_size, 16)
+        names = dict(self.registry.shell_assignments(title))
+        self.assertEqual(names["TRACKMANIA_MAC_TITLE_SOURCE_URL"], self.DISC["source_url"])
+        self.assertEqual(names["TRACKMANIA_MAC_TITLE_SOURCE_SHA256"], "4" * 64)
+        self.assertEqual(names["TRACKMANIA_MAC_TITLE_SOURCE_SIZE"], "11")
+        self.assertIn("disc-download", names["TRACKMANIA_MAC_TITLE_COMPONENTS"].split())
+        self.assertNotIn("disc-download", self.retail().components)
+        # An online title's source_url is its installer, never a disc image.
+        self.assertNotIn("disc-download", self.validate().components)
+
+    def test_a_retail_disc_image_needs_all_three_pins_over_https(self):
+        for key in self.DISC:
+            disc = {k: v for k, v in self.DISC.items() if k != key}
+            with (
+                self.subTest(missing=key),
+                self.assertRaisesRegex(self.registry.RegistryError, "go together"),
+            ):
+                self.retail(**disc)
+        with self.assertRaisesRegex(self.registry.RegistryError, "must be an https URL"):
+            self.retail(**dict(self.DISC, source_url="http://example.com/d/Disc.iso"))
+        for key, value in (("source_sha256", "A" * 64), ("source_size", 0)):
+            with self.subTest(key=key), self.assertRaises(self.registry.RegistryError):
+                self.retail(**dict(self.DISC, **{key: value}))
+        with self.assertRaisesRegex(self.registry.RegistryError, "must not carry pins"):
+            self.retail(installer="steam-copy", **self.DISC)
+
+    def test_a_retail_disc_image_shares_the_cache_folder(self):
+        update = {"url": "https://example.com/u/Disc.iso", "sha256": "1" * 64, "size": 5}
+        with self.assertRaisesRegex(self.registry.RegistryError, "distinct file names"):
+            self.retail(updates=[update], **self.DISC)
 
     def test_retail_titles_get_no_other_layered_steps(self):
         with self.assertRaisesRegex(self.registry.RegistryError, "requires installer kind online"):

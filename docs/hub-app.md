@@ -272,7 +272,8 @@ Each title entry also carries `link`, a related page shown under its notes, as
 `{"label": "...", "url": "https://..."}`, or `null`. It comes from the
 registry's optional `link_url` (https only) and `link_label` (one line, at most
 60 characters), which are set together or not at all. Trackmania 2020 uses it
-for the separate Trackmania2020-MacOS project. The hub opens only https links.
+for the separate Trackmania2020-MacOS project, and Sunrise eXtreme for an
+archive.org copy of the Sunrise disc image. The hub opens only https links.
 
 Each title entry also carries `installerNote`, text or `null`, from the registry's
 optional `installer_note` (one line, at most 300 characters, disk-image titles

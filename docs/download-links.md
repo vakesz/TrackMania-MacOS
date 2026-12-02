@@ -108,6 +108,13 @@ installs Sunrise from your own retail disc (`TmSunriseSetup.exe`, installs to
 copy of it without its last page's option to start the game (the title's
 `source_patch`); any other setup runs unchanged.
 
+- The hub links to a copy of the Sunrise disc image on archive.org (the title's
+  `link_url`): https://archive.org/details/TMSunrise. It is a third-party
+  upload; the hub only links to it and never downloads it. Its
+  `TM-Sunrise.iso` (713338880 bytes, SHA-1
+  `99E7BFC5474ABF5C00C24C34270EA781494FAAA1`) holds the known retail
+  `TmSunriseSetup.exe` above. The game still needs a CD key.
+
 - eXtreme was a free expansion update for Sunrise. The official updates are no
   longer on a Nadeo host. The hub downloads them from a community mirror on
   archive.org (https://archive.org/details/tm-sunrise-extreme-update), which is

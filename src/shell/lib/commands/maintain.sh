@@ -169,8 +169,9 @@ doctor() {
   if title_has competition-patch; then
     if competition_patch_is_ready; then
       say "Competition Patch: $TMCOMP_VERSION"
+      say "CoreMod: $COREMOD_VERSION"
       say "ModLoader bundle: $TMLOADER_BUNDLE_VERSION"
-      say "ModLoader game runtime: $TMLOADER_GAME_VERSION"
+      say "ModLoader game runtime: $TMFOREVER_VERSION"
     else
       warn "Competition Patch is missing or does not match the pinned release"
       failures=$((failures + 1))

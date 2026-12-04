@@ -161,7 +161,7 @@ case-spelling of a folder name. `--include-saves` removes them with the prefix.
 The snapshot does not change.
 
 An uninstall never removes the Wine runtime, the shared downloads (DirectX,
-TMLoader, OpenAL Soft; [Settings](#settings) can clear them), a title root (`games/<id>`, which holds the title's
+TMLoader, Competition Patch, CoreMod, OpenAL Soft; [Settings](#settings) can clear them), a title root (`games/<id>`, which holds the title's
 operation lock), or another title's files. Every title has its own root and
 saves folder, and none holds another's. The action refuses
 while the game is running or another operation holds the prefix, and an app
@@ -453,7 +453,7 @@ clean KIND` runs `trackmania-mac clean KIND`, which removes:
 
 - `downloads`: only files the hub knows by name in the downloads folder
   (`cache`): each game's installer with its unfinished downloads and unpacked
-  copy, the DirectX, TMLoader and OpenAL Soft downloads in any version, runtime
+  copy, the DirectX, TMLoader, Competition Patch, CoreMod and OpenAL Soft downloads in any version, runtime
   archives, runtime source-build workspaces (`cache/build`) and unpacked
   downloads left for more than an hour. Lock files, the session helper
   (`game-state-*.exe`), disk images being imported and any file it does not

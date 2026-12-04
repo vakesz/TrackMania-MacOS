@@ -142,6 +142,7 @@ def _competition_patch_ready(prefix: pathlib.Path) -> Probe:
         True,
         (
             f"Competition Patch {pin['tmcomp_version']} "
+            f"and CoreMod {pin['coremod_version']} "
             f"with ModLoader {pin['tmloader_bundle_version']}"
         ),
     )

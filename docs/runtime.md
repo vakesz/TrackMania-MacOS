@@ -115,7 +115,8 @@ and Microsoft's DirectX installer replaces `d3dx9_31` with a native copy. That
 installer can replace Wine DLLs, and `wineboot --update` does not put them back,
 so installation copies the three files from the runtime into the prefix
 explicitly and Play overrides them to the Wine copies. Other d3dx9 versions stay
-as the installer left them.
+as the installer left them. CoreMod 1.0.12 ships its own `d3dx9_31` and
+`d3dx9_43` copies; the by-name overrides still route both to Wine's builtins.
 
 Prefix setup skips optional Mono and Gecko downloads. DirectX setup treats
 .NET as unavailable because the games use the native components. Setup also points
@@ -193,6 +194,33 @@ These are API and timing checks, not proof of audible output or correct position
 mixing. Listen in game to verify those. x87sidecar runs
 with FMA contraction and fast rounding disabled. It uses cooperative attachment;
 no system Rosetta files, privileged service or debugger entitlement is needed.
+
+### Competition Patch and CoreMod downloads
+
+Applies to: Nations and United Forever. Competition Patch 2.0.1, CoreMod 1.0.12
+and the TmForever 2.12.0-compat program are each downloaded from their own
+upstream zip, pinned by zip SHA-256 and main-file SHA-256 in `config/pins.json`
+(keys `tmcomp_*`, `coremod_*` and `tmforever_*`). Competition Patch comes from
+donadigo.com; CoreMod and TmForever come from tomashu.pages.dev, TMLoader's
+product servers.
+
+The TMLoader 1.0.3 bundle supplies only the TMLoader app files (`TMLoader.exe`,
+`sciter.dll`, `ShimRun.exe` and `ui/`). Its bundled `database/TmForever/products/`
+is skipped, and the installer writes TMLoader's `description.yaml` files at
+product and version level itself.
+
+Cached downloads are named `ModLoader-<Slug>-<version>.zip`, for example
+`ModLoader-CompetitionPatch-2.0.1.zip`, `ModLoader-CoreMod-1.0.12.zip` and
+`ModLoader-TmForever-2.12.0-compat.zip`. `clean downloads` and the storage view
+know them.
+
+An existing 1.5.3 install upgrades through the normal update step, which
+replaces the whole ModLoader directory atomically. Mods or profiles added inside
+the TMLoader directory are lost, as before. Saves and the game install are not
+touched. `doctor` and `status` also print the CoreMod version.
+
+Competition Patch 2.0 validates finished runs with an online server, so playing
+needs a working internet connection.
 
 ### OpenAL
 

@@ -178,21 +178,31 @@ _PIN_SHA_KEYS = (
     "directx_sha256",
     "tmloader_sha256",
     "tmloader_exe_sha256",
-    "tmloader_game_sha256",
-    "tmloader_coremod_sha256",
+    "tmcomp_sha256",
     "tmcomp_dll_sha256",
+    "coremod_sha256",
+    "coremod_dll_sha256",
+    "tmforever_sha256",
+    "tmforever_exe_sha256",
     "openal_soft_sha256",
     "openal_soft_dll_sha256",
 )
 _PIN_TEXT_KEYS = (
     "directx_version",
     "tmloader_bundle_version",
-    "tmloader_game_version",
-    "tmloader_coremod_version",
     "tmcomp_version",
+    "coremod_version",
+    "tmforever_version",
     "openal_soft_version",
 )
-_PIN_URL_KEYS = ("directx_url", "tmloader_url", "openal_soft_url")
+_PIN_URL_KEYS = (
+    "directx_url",
+    "tmloader_url",
+    "tmcomp_url",
+    "coremod_url",
+    "tmforever_url",
+    "openal_soft_url",
+)
 
 
 class RegistryError(Exception):
@@ -970,7 +980,14 @@ def pins() -> typing.Dict[str, str]:
             raise RegistryError(f"{path}: unsafe pin text {key}")
         if key in _PIN_URL_KEYS and not (value.startswith("https://") and _URL.fullmatch(value)):
             raise RegistryError(f"{path}: {key} must be an https URL")
-    return {key: data[key] for key in _PIN_SHA_KEYS + _PIN_TEXT_KEYS + _PIN_URL_KEYS}
+    release = {key: data[key] for key in _PIN_SHA_KEYS + _PIN_TEXT_KEYS + _PIN_URL_KEYS}
+    # Each pinned ModLoader product version needs its index entry for description.yaml.
+    for product in modloader.PRODUCTS:
+        try:
+            modloader.release(product, release)
+        except KeyError as error:
+            raise RegistryError(f"{path}: {error.args[0]}") from None
+    return release
 
 
 def _shell_value(value: object) -> str:

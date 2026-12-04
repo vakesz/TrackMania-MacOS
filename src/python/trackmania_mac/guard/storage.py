@@ -59,6 +59,11 @@ PARTIAL = re.compile(r"(?P<base>.+)\.partial\.[A-Za-z0-9]{6}")
 SHARED_DOWNLOADS = (
     (re.compile(r"directx_Jun2010_redist\.exe"), "DirectX June 2010 redistributable"),
     (re.compile(r"TMLoader-(?P<version>[0-9A-Za-z._-]+)\.zip"), "TMLoader {version}"),
+    # modloader.archive_name: one zip per ModLoader product.
+    (
+        re.compile(r"ModLoader-(?P<slug>[A-Za-z]+)-(?P<version>[0-9A-Za-z._-]+)\.zip"),
+        "ModLoader {slug} {version}",
+    ),
     (re.compile(r"openal-soft-(?P<version>[0-9A-Za-z._-]+)-bin\.zip"), "OpenAL Soft {version}"),
     (
         re.compile(r"trackmania-mac-(?P<version>[0-9]+\.[0-9]+\.[0-9]+)-runtime\.tar\.xz"),

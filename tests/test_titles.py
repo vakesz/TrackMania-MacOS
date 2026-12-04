@@ -226,11 +226,9 @@ class TitleRegistryTests(unittest.TestCase):
                     database, pins["tmcomp_version"]
                 ),
                 "{}/products/TmForever/{}/TmForever.exe".format(
-                    database, pins["tmloader_game_version"]
+                    database, pins["tmforever_version"]
                 ),
-                "{}/products/CoreMod/{}/CoreMod.dll".format(
-                    database, pins["tmloader_coremod_version"]
-                ),
+                "{}/products/CoreMod/{}/CoreMod.dll".format(database, pins["coremod_version"]),
                 database + "/products/TmForever/settings.yaml",
                 database + "/profiles/competition.yaml",
                 "TmForever",

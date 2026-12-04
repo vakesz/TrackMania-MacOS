@@ -25,11 +25,11 @@ FAKE_LOADER="${FAKE_PREFIX}/drive_c/Program Files/TMLoader"
 FAKE_D9VK="${FAKE_RUNTIME}/lib/d9vk/d3d9.dll"
 FAKE_HELPER="${FAKE_RUNTIME}/libexec/trackmania-mac-session.exe"
 
-mkdir -p "$FAKE_HOME" "$FAKE_GAME" "$FAKE_BIN" "${FAKE_LOADER}/database/TmForever/products/Competition Patch/1.5.3"
+mkdir -p "$FAKE_HOME" "$FAKE_GAME" "$FAKE_BIN" "${FAKE_LOADER}/database/TmForever/products/Competition Patch/2.0.1"
 mkdir -p "${FAKE_PREFIX}/drive_c/windows/syswow64" "$(dirname "$FAKE_D9VK")"
 printf 'fake d9vk' >"$FAKE_D9VK"
 touch "${FAKE_GAME}/TmForever.exe" "${FAKE_GAME}/TmForeverLauncher.exe"
-touch "${FAKE_LOADER}/TMLoader.exe" "${FAKE_LOADER}/database/TmForever/products/Competition Patch/1.5.3/TMCompPatch.dll"
+touch "${FAKE_LOADER}/TMLoader.exe" "${FAKE_LOADER}/database/TmForever/products/Competition Patch/2.0.1/TMCompPatch.dll"
 touch "${FAKE_PREFIX}/.trackmania-mac-prefix" "${FAKE_PREFIX}/system.reg"
 
 cat >"${FAKE_BIN}/wine" <<'EOF'

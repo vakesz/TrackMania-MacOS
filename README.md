@@ -59,7 +59,7 @@ your Applications folder. For Nations Forever they are:
 
 | App | What it does |
 | --- | --- |
-| **TrackMania Nations Forever** | Starts the game with Competition Patch. Use this to play. |
+| **TrackMania Nations Forever** | Starts the game with Competition Patch. Use this to play. Competition Patch 2.0 needs an internet connection while you play. |
 | **TrackMania Settings** | Opens the game's own launcher to change graphics, resolution and audio. Close the game first. The launcher's Play button starts the game the same way as the Game app, with Competition Patch. |
 
 ### Your first launch on Nations or United Forever
@@ -382,7 +382,7 @@ This project's own scripts, tests and build tooling use the MIT license; see
 code retain their upstream licenses, and each runtime archive carries their
 notices in its `licenses` directory next to the corresponding source archive
 (see [licenses/README.md](licenses/README.md)). The license does not cover the
-TrackMania games, the Competition Patch bundle, DirectX or Apple software.
+TrackMania games, Competition Patch, CoreMod, DirectX or Apple software.
 OpenAL Soft (LGPL 2.1 or later) is downloaded from its official release during
 installation, not bundled; its license is installed next to it in the game
 directory.
@@ -397,7 +397,7 @@ This runtime is thin glue over other people's hard work. With gratitude to:
 - [OpenAL Soft](https://openal-soft.org) for the game's audio mixing.
 - Apple's Rosetta 2 for translating the game's x86 code on Apple Silicon.
 - [athei](https://github.com/athei)'s [x87sidecar](https://github.com/athei/x87sidecar) and cooperative Wine handshake, which keep the Forever games' 24-bit x87 math intact under Rosetta.
-- [tomashu](https://tomashu.pages.dev)'s TMLoader, and the TrackMania Competition Patch and CoreMod that make online play current.
+- [donadigo](https://donadigo.com)'s TrackMania Competition Patch, and [tomashu](https://tomashu.pages.dev)'s TMLoader and CoreMod, which make online play current.
 - GnuTLS, Nettle, GMP, libtasn1, libunistring, FreeType and mingw-w64, which the runtime links or is built with.
 - Nadeo and Ubisoft for the TrackMania games.
 

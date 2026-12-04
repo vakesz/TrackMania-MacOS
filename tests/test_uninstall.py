@@ -17,7 +17,7 @@ from unittest import mock
 
 from trackmania_mac.guard import operation_guard, uninstall
 from trackmania_mac.hub import registry
-from trackmania_mac.install import game_saves
+from trackmania_mac.install import game_saves, modloader
 from hang_guard import SUBPROCESS_TIMEOUT
 
 
@@ -395,6 +395,9 @@ class GuardPlanTests(unittest.TestCase):
     def test_cached_installers_never_include_shared_downloads(self):
         self.fx.install("tmnf", apps=False)
         shared = sorted(uninstall.shared_cache_names() - {".app-install.lock"})
+        pins = registry.pins()
+        for product in modloader.PRODUCTS:
+            self.assertIn(modloader.archive_name(product, pins), shared)
         for name in shared + [
             "tmnationsforever_setup.exe",
             "tmnationsforever_setup.exe.partial.Ab12Cd",

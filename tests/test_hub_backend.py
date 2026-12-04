@@ -19,7 +19,7 @@ from unittest import mock
 from trackmania_mac.hub import run as hub_run
 from trackmania_mac.hub import paths as hub_paths
 from trackmania_mac.hub import diagnostics, registry, snapshot, state
-from trackmania_mac.install import system_config
+from trackmania_mac.install import modloader, system_config
 from trackmania_mac.install import version as project_version
 from hang_guard import SUBPROCESS_TIMEOUT
 
@@ -598,22 +598,14 @@ class HubBackendTests(unittest.TestCase):
             pins = dict(registry.pins())
             loader = prefix / "drive_c/Program Files/TMLoader"
             products = loader / "database/TmForever/products"
-            files = {
-                "tmloader_exe_sha256": loader / "TMLoader.exe",
-                "tmcomp_dll_sha256": products
-                / "Competition Patch"
-                / pins["tmcomp_version"]
-                / "TMCompPatch.dll",
-                "tmloader_game_sha256": products
-                / "TmForever"
-                / pins["tmloader_game_version"]
-                / "TmForever.exe",
-                "tmloader_coremod_sha256": products
-                / "CoreMod"
-                / pins["tmloader_coremod_version"]
-                / "CoreMod.dll",
-            }
-            for key, path in files.items():
+            # The probe checks exactly modloader.pinned_files; pin each fake file's digest.
+            keys = ["tmloader_exe_sha256"] + [
+                f"{product.pin}_{product.main_sha_key}" for product in modloader.PRODUCTS
+            ]
+            items = modloader.pinned_files(pins)
+            self.assertEqual([item.sha256 for item in items], [pins[key] for key in keys])
+            for key, item in zip(keys, items):
+                path = loader / item.relpath
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(key.encode())
                 pins[key] = hashlib.sha256(path.read_bytes()).hexdigest()

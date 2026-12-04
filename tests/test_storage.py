@@ -78,6 +78,8 @@ class StorageTests(unittest.TestCase):
             self.file(self.cache / "directx_Jun2010_redist.exe"),
             self.file(self.cache / "TMLoader-1.0.3.zip"),
             self.file(self.cache / "TMLoader-0.9.zip.partial.zzzzzz"),
+            self.file(self.cache / "ModLoader-CompetitionPatch-2.0.1.zip"),
+            self.file(self.cache / "ModLoader-TmForever-2.12.0-compat.zip"),
             self.file(self.cache / "openal-soft-1.25.2-bin.zip"),
             self.file(self.cache / "trackmania-mac-0.4.3-runtime.tar.xz"),
             self.file(self.cache / f"build/{REVISION}/Makefile"),
@@ -113,6 +115,7 @@ class StorageTests(unittest.TestCase):
         self.file(self.cache / "tmnationsforever_setup.exe", "12345")
         self.file(self.cache / "trackmania-mac-0.4.3-runtime.tar.xz", "123")
         self.file(self.cache / f"build/{REVISION}/a", "12")
+        self.file(self.cache / "ModLoader-CompetitionPatch-2.0.1.zip", "1234")
         self.file(self.cache / "notes.txt", "ignored")
         downloads = storage.preview()["downloads"]
         self.assertEqual(
@@ -121,9 +124,10 @@ class StorageTests(unittest.TestCase):
                 "TrackMania Nations Forever installer": 5,
                 "Runtime 0.4.3 download": 3,
                 "Runtime source build": 2,
+                "ModLoader CompetitionPatch 2.0.1": 4,
             },
         )
-        self.assertEqual(downloads["bytes"], 10)
+        self.assertEqual(downloads["bytes"], 14)
         with mock.patch.object(storage, "SIZE_BUDGET", 2):
             self.assertIsNone(storage.preview()["downloads"]["bytes"])
 

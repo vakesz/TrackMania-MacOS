@@ -44,7 +44,7 @@ from trackmania_mac import legacy, markers
 from trackmania_mac.app import names
 from trackmania_mac.hub import paths as hub_paths
 from trackmania_mac.hub import registry
-from trackmania_mac.install import game_saves
+from trackmania_mac.install import game_saves, modloader
 
 from . import managed_paths
 
@@ -231,7 +231,7 @@ def shared_cache_names() -> typing.Set[str]:
         "TMLoader-{}.zip".format(pins["tmloader_bundle_version"]),
         "openal-soft-{}-bin.zip".format(pins["openal_soft_version"]),
         ".app-install.lock",
-    }
+    } | {modloader.archive_name(product, pins) for product in modloader.PRODUCTS}
 
 
 def log_names(title_id: str) -> typing.Set[str]:

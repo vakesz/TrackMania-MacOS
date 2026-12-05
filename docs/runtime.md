@@ -331,8 +331,13 @@ game folder for `game_system_config`, or the Forever file in the saves folder
   or TrackMania Settings chose at every start.
 
 `retina` also sets `RetinaMode` to `y` in `HKCU\Software\Wine\Mac Driver`
-(the supervisor's `--retina on`). Any other choice removes a `RetinaMode`
-that is on and otherwise leaves the registry alone. The Mac driver reads this
+(the supervisor's `--retina on`). Only when that launch actually wrote the
+value does it create the marker `.trackmania-mac-retina` in the prefix, so a
+`RetinaMode` the user set stays theirs. Any other choice (`--retina off`)
+removes `RetinaMode` only when the marker is there and the value is still
+exactly `y`, and then removes the marker; a value the user changed since is
+left as it is (only the marker goes), and without the marker nothing is
+written. The Mac driver reads this
 value only from that key and expects every process in the prefix to agree, so
 after a change the supervisor waits for the prefix's wineserver to exit before
 it starts the game.

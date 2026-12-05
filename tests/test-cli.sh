@@ -222,7 +222,8 @@ if grep -Fq 'Mac Driver' "$CALL_LOG"; then
 fi
 test ! -e "${FAKE_PREFIX}/.trackmania-mac-dxvk.conf"
 # A frame rate preset launches with the derived config; Retina turns on the
-# Mac driver's Retina mode and waits for the server before the launch. A
+# Mac driver's Retina mode, records that the hub set it and waits for the
+# server before the launch. A
 # resolution that cannot be applied (no settings file here) only warns.
 : >"$CALL_LOG"
 TRACKMANIA_MAC_FRAME_RATE=60 TRACKMANIA_MAC_RESOLUTION=retina "${PROJECT_DIR}/src/shell/cli/trackmania-mac" play-vanilla >/dev/null 2>&1
@@ -230,7 +231,14 @@ grep -Fq "dxvk_conf=${FAKE_PREFIX}/.trackmania-mac-dxvk.conf" "$CALL_LOG"
 grep -Fxq 'd3d9.maxFrameRate = 60' "${FAKE_PREFIX}/.trackmania-mac-dxvk.conf"
 grep -Fq '<reg><add><HKCU\Software\Wine\Mac Driver></v><RetinaMode></t><REG_SZ></d><y></f>' "$CALL_LOG"
 test "$(grep -c '^server=' "$CALL_LOG")" = 3
+test -f "${FAKE_PREFIX}/.trackmania-mac-retina"
+: >"$CALL_LOG"
 TRACKMANIA_MAC_WINDOW_SIZE=1280x720 TRACKMANIA_MAC_RESOLUTION=retina "${PROJECT_DIR}/src/shell/cli/trackmania-mac" play-vanilla >/dev/null 2>&1
+# Windowed is "off": the fake reg never stored the hub's value, so nothing is
+# deleted.
+if grep -Fq 'Mac Driver' "$CALL_LOG"; then
+  echo 'a windowed retina launch touched the Mac driver settings' >&2; exit 1
+fi
 DXVK_CONFIG_FILE=/custom.conf TRACKMANIA_MAC_FRAME_RATE=unlimited "${PROJECT_DIR}/src/shell/cli/trackmania-mac" play-vanilla >/dev/null 2>&1
 grep -Fq "dxvk_conf=/custom.conf" "$CALL_LOG"
 rm -f "${FAKE_PREFIX}/.trackmania-mac-dxvk.conf"

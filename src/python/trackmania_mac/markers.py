@@ -14,6 +14,8 @@ INITIALIZING = ".trackmania-mac-initializing"
 PROFILE_BASELINE = ".trackmania-mac-profile-baseline"
 DIRECTX = ".trackmania-mac-directx-jun2010"
 OPENAL = ".trackmania-mac-openal"
+# In a Wine prefix: the hub set the Mac driver's RetinaMode, so it may remove it.
+RETINA = ".trackmania-mac-retina"
 # In the saves folder a title's track pack fills (text: the pack's SHA-256), so a
 # later import does not bring back tracks the player deleted.
 TRACK_PACK = ".trackmania-mac-track-pack"

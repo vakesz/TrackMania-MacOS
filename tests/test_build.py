@@ -144,8 +144,10 @@ class BuildTests(unittest.TestCase):
             dependencies=mock.DEFAULT,
             wine=mock.DEFAULT,
             d9vk=mock.DEFAULT,
+            dxvk=mock.DEFAULT,
             sidecar=mock.DEFAULT,
             session=mock.DEFAULT,
+            connect_idle=mock.DEFAULT,
             relocate=mock.DEFAULT,
             toolchain_identity=mock.Mock(return_value={"fixture": "new"}),
         )
@@ -336,8 +338,10 @@ class BuildTests(unittest.TestCase):
             "deps": "dependencies",
             "wine": "wine",
             "d9vk": "d9vk",
+            "dxvk": "dxvk",
             "sidecar": "sidecar",
             "session": "session",
+            "connect-idle": "connect_idle",
             "bundle": "relocate",
         }
         for only in ("fetch", *names, None):
@@ -665,12 +669,130 @@ class BuildTests(unittest.TestCase):
                     actions["session"].assert_called_once_with()
                     actions["session"].reset_mock()
             fetch.assert_not_called()
-            for name in ("dependencies", "wine", "d9vk", "sidecar", "relocate"):
+            for name in (
+                "dependencies",
+                "wine",
+                "d9vk",
+                "dxvk",
+                "sidecar",
+                "connect_idle",
+                "relocate",
+            ):
                 actions[name].assert_not_called()
             build.toolchain_identity.assert_called_with("session")
         self.assertFalse(self.complete.exists())
         self.assertFalse(build.DEPS.exists())
         self.assertEqual(list(build.SOURCES.iterdir()), [])
+
+    def test_connect_idle_compiles_the_64_bit_helper_and_copies_to_runtime(self):
+        binary = build.WORK / "connect-idle/trackmania-mac-connect-idle.exe"
+
+        def compile(*args, **kwargs):
+            self.assertTrue(binary.parent.is_dir())
+            binary.write_bytes(b"MZ fixture idle helper")
+
+        with mock.patch.object(build, "run", side_effect=compile) as run:
+            build.connect_idle()
+        run.assert_called_once_with(
+            "x86_64-w64-mingw32-gcc",
+            "-O2",
+            "-mwindows",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            build.FILE_PREFIX_MAP,
+            self.root / "src/c/connect-idle.c",
+            "-o",
+            binary,
+            cwd=binary.parent,
+            title="connect-idle: x86_64-w64-mingw32-gcc connect-idle.c",
+        )
+        self.assertEqual(
+            (build.RUNTIME / "libexec/trackmania-mac-connect-idle.exe").read_bytes(),
+            binary.read_bytes(),
+        )
+
+    def test_connect_idle_diagnostic_needs_no_upstream_sources_or_other_actions(self):
+        shutil.rmtree(build.SOURCES)
+        with self.actions() as actions, mock.patch.object(build, "fetch") as fetch:
+            self.main("--only", "connect-idle")
+            actions["connect_idle"].assert_called_once_with()
+            fetch.assert_not_called()
+            for name in ("dependencies", "wine", "d9vk", "dxvk", "sidecar", "session", "relocate"):
+                actions[name].assert_not_called()
+            build.toolchain_identity.assert_called_with("connect-idle")
+        self.assertTrue((build.WORK / "connect-idle/.trackmania-mac-work.json").is_file())
+        self.assertFalse((build.WORK / ".trackmania-mac-work.json").exists())
+        self.assertFalse(build.DEPS.exists())
+
+    def test_connect_idle_toolchain_only_probes_64_bit_mingw(self):
+        with (
+            mock.patch.object(build, "run", return_value="gcc fixture") as run,
+            mock.patch.object(build.shutil, "which", return_value="/fixture/gcc"),
+        ):
+            identity = build.toolchain_identity("connect-idle")
+        run.assert_called_once_with("x86_64-w64-mingw32-gcc", "--version", capture=True)
+        self.assertEqual(list(identity["tools"]), ["x86_64-w64-mingw32-gcc"])
+
+    def test_dxvk_builds_each_component_and_copies_both_dlls(self):
+        sources = {name: build.SOURCES / name for name in ("dxvk-x32", "dxvk-x64")}
+        commands = []
+
+        def run(*args, **kwargs):
+            commands.append(args)
+            if args[0] == "ninja":
+                for name in ("d3d11", "dxgi"):
+                    dll = Path(args[2]) / f"src/{name}/{name}.dll"
+                    dll.parent.mkdir(parents=True, exist_ok=True)
+                    dll.write_bytes(f"{args[2]} {name}".encode())
+
+        with (
+            mock.patch.object(build, "fetch", side_effect=sources.get) as fetch,
+            mock.patch.object(build, "run", side_effect=run),
+        ):
+            build.dxvk()
+        self.assertEqual(fetch.call_args_list, [mock.call("dxvk-x32"), mock.call("dxvk-x64")])
+        for bits, component, cross in (
+            ("x32", "dxvk-x32", "build-win32.txt"),
+            ("x64", "dxvk-x64", "build-win64.txt"),
+        ):
+            work = build.WORK / component
+            self.assertIn(
+                (
+                    "meson",
+                    "setup",
+                    "--cross-file",
+                    sources[component] / cross,
+                    "--buildtype=release",
+                    "-Doptimization=3",
+                    work,
+                    sources[component],
+                ),
+                commands,
+            )
+            self.assertIn(
+                ("ninja", "-C", work, "-j3", "src/dxgi/dxgi.dll", "src/d3d11/d3d11.dll"), commands
+            )
+            for name in ("d3d11", "dxgi"):
+                self.assertEqual(
+                    (build.RUNTIME / f"lib/dxvk/{bits}/{name}.dll").read_bytes(),
+                    f"{work} {name}".encode(),
+                )
+
+    def test_dxvk_alone_prepares_only_its_two_components(self):
+        lock = dict(
+            build.LOCK,
+            **{
+                name: {"git": "fixture", "revision": "c"}
+                for name in ("d9vk", "dxvk-x32", "dxvk-x64")
+            },
+        )
+        (self.root / "config/sources.json").write_text(json.dumps(lock))
+        shutil.rmtree(build.SOURCES)
+        with self.actions() as actions, mock.patch.object(build, "fetch") as fetch:
+            self.main("--only", "dxvk")
+            actions["dxvk"].assert_called_once_with()
+        self.assertEqual(fetch.call_args_list, [mock.call("dxvk-x32"), mock.call("dxvk-x64")])
 
     def test_full_pipeline_builds_session_before_bundling(self):
         with self.actions() as actions:
@@ -684,8 +806,10 @@ class BuildTests(unittest.TestCase):
                 mock.call.dependencies(),
                 mock.call.wine(),
                 mock.call.d9vk(),
+                mock.call.dxvk(),
                 mock.call.sidecar(),
                 mock.call.session(),
+                mock.call.connect_idle(),
                 mock.call.relocate(),
             ],
         )

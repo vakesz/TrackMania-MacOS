@@ -55,6 +55,7 @@ class CiAreaTests(unittest.TestCase):
     def test_c_helpers_and_their_flag_sources(self):
         for path in (
             "src/c/session.c",
+            "src/c/connect-idle.c",
             "src/python/trackmania_mac/build/runtime_builder.py",
             "src/python/trackmania_mac/session/monitor.py",
             "src/c/eswc-sse-particles/entry.s",
@@ -68,6 +69,16 @@ class CiAreaTests(unittest.TestCase):
         for path in (
             "src/python/trackmania_mac/build/tmo_version_call_builder.py",
             "config/exe-patches/tm-original/version-call.json",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(areas(path), {"scripts"})
+
+    def test_runtime_patches_run_the_scripts_check(self):
+        for path in (
+            "patches/wine/0013-wow64cpu-rosetta-far-call-return.patch",
+            "patches/dxvk-x32/0001-dxgi-copy-the-whole-adapter-description.patch",
+            "patches/dxvk-x64/0004-dxvk-fetch-descriptor-sets-in-batches.patch",
+            "patches/dxvk-x64/standin-shaders.c",
         ):
             with self.subTest(path=path):
                 self.assertEqual(areas(path), {"scripts"})

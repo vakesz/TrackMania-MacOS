@@ -67,6 +67,14 @@ def _actions(
     return actions
 
 
+_APPS_REPAIR = "Repair Game and Settings Apps"
+
+
+def _apps_broken(items: typing.Dict[str, state.Probe]) -> bool:
+    """Whether an installed app of the title cannot start (its launcher is incomplete)."""
+    return any(items[name].note == state.BROKEN_LAUNCHER for name in ("gameApp", "settingsApp"))
+
+
 def _base_actions(title: registry.Title, items: typing.Dict[str, state.Probe]) -> typing.List[dict]:
     def action(action_id: str, label: str, *, primary: bool = False, kind: str = "build") -> dict:
         return {"id": action_id, "label": label, "primary": primary, "kind": kind}
@@ -82,6 +90,10 @@ def _base_actions(title: registry.Title, items: typing.Dict[str, state.Probe]) -
         actions = [action("install", label, primary=True, kind="install")]
         if prefix and title.installer == "online":
             actions.append(action("update", "Check for Updates", kind="verify"))
+        # Installed apps that cannot start (see state.BROKEN_LAUNCHER) are
+        # repaired on their own, without running the whole install again.
+        if game and _apps_broken(items):
+            actions.append(action("install-apps", _APPS_REPAIR, kind="apps"))
         return actions
     if title.installer in ("steam-copy", "disk-image"):
         actions = []
@@ -97,7 +109,7 @@ def _base_actions(title: registry.Title, items: typing.Dict[str, state.Probe]) -
                 actions.append(
                     action(
                         "install-apps",
-                        "Install Game and Settings Apps",
+                        _APPS_REPAIR if _apps_broken(items) else "Install Game and Settings Apps",
                         primary=not actions,
                         kind="apps",
                     )

@@ -207,6 +207,11 @@ install_app() {
     # shellcheck disable=SC2064
     trap "$cleanup" EXIT
     stage_launcher_payload "$TRACKMANIA_MAC_PROJECT_DIR" "$staging"
+    # The wrappers run only the launcher's bundled Python and never another
+    # python3. A source checkout has none to copy, so its apps cannot start;
+    # the hub then offers to repair them.
+    test -x "${staging}/python/bin/python3" \
+      || warn "This copy has no bundled Python, so the Game and Settings apps it installs cannot start. Install the apps from the TrackMania Mac hub app instead."
     # printf %q keeps spaces, apostrophes and shell metacharacters literal.
     for setting in "${LAUNCHER_SETTINGS[@]}"; do
       value="$(launch_setting_value "$setting" "$previous")"

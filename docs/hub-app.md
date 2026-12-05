@@ -569,7 +569,7 @@ lists those devices with `ioreg`, without starting Wine. `vendorId`,
 than about a second, `devices` is empty and `error` says why. The hub lists
 these under **Game settings** and notes when macOS (the GameController
 framework) sees more controllers than Wine can open; without the list it shows
-the ones macOS sees. **Run checks** (`doctor`) prints the same list and warns
+the ones macOS sees. **Run Checks** (`doctor`) prints the same list and warns
 about prefix settings or a DirectInput DLL in the game folder that keep
 controllers from the game.
 

@@ -25,11 +25,11 @@ FAKE_LOADER="${FAKE_PREFIX}/drive_c/Program Files/TMLoader"
 FAKE_D9VK="${FAKE_RUNTIME}/lib/d9vk/d3d9.dll"
 FAKE_HELPER="${FAKE_RUNTIME}/libexec/trackmania-mac-session.exe"
 
-mkdir -p "$FAKE_HOME" "$FAKE_GAME" "$FAKE_BIN" "${FAKE_LOADER}/database/TmForever/products/Competition Patch/1.5.3"
+mkdir -p "$FAKE_HOME" "$FAKE_GAME" "$FAKE_BIN" "${FAKE_LOADER}/database/TmForever/products/Competition Patch/2.0.1"
 mkdir -p "${FAKE_PREFIX}/drive_c/windows/syswow64" "$(dirname "$FAKE_D9VK")"
 printf 'fake d9vk' >"$FAKE_D9VK"
 touch "${FAKE_GAME}/TmForever.exe" "${FAKE_GAME}/TmForeverLauncher.exe"
-touch "${FAKE_LOADER}/TMLoader.exe" "${FAKE_LOADER}/database/TmForever/products/Competition Patch/1.5.3/TMCompPatch.dll"
+touch "${FAKE_LOADER}/TMLoader.exe" "${FAKE_LOADER}/database/TmForever/products/Competition Patch/2.0.1/TMCompPatch.dll"
 touch "${FAKE_PREFIX}/.trackmania-mac-prefix" "${FAKE_PREFIX}/system.reg"
 
 cat >"${FAKE_BIN}/wine" <<'EOF'
@@ -118,19 +118,19 @@ export TRACKMANIA_MAC_TEST_LOG="$CALL_LOG"
 
 : >"$CALL_LOG"
 help_output="$("${PROJECT_DIR}/src/shell/cli/trackmania-mac" help)"
-printf '%s\n' "$help_output" | grep -q 'directx.*June 2010 DirectX runtime'
-printf '%s\n' "$help_output" | grep -q 'rename-apps.*Rename the game and settings apps'
+grep -q 'directx.*June 2010 DirectX runtime' <<<"$help_output"
+grep -q 'rename-apps.*Rename the game and settings apps' <<<"$help_output"
 
 doctor_status=0
 : >"$CALL_LOG"
 doctor_output="$("${PROJECT_DIR}/src/shell/cli/trackmania-mac" doctor 2>&1)" || doctor_status=$?
 test "$doctor_status" -ne 0
-printf '%s\n' "$doctor_output" | grep -q 'Wine: wine-test'
-printf '%s\n' "$doctor_output" | grep -q 'TMNF: installed executable'
-printf '%s\n' "$doctor_output" | grep -q 'Competition Patch is missing'
+grep -q 'Wine: wine-test' <<<"$doctor_output"
+grep -q 'TMNF: installed executable' <<<"$doctor_output"
+grep -q 'Competition Patch is missing' <<<"$doctor_output"
 # A direct doctor on an idle prefix takes the lock itself and runs deep checks.
-printf '%s\n' "$doctor_output" | grep -q 'WoW64: Microsoft Windows'
-if printf '%s\n' "$doctor_output" | grep -q 'A session owns the prefix'; then
+grep -q 'WoW64: Microsoft Windows' <<<"$doctor_output"
+if grep -q 'A session owns the prefix' <<<"$doctor_output"; then
   echo 'doctor reported a busy prefix on an idle one' >&2
   exit 1
 fi
@@ -151,12 +151,12 @@ for _ in $(seq 1 300); do
 done
 test -e "$HOLDER_READY" || { echo 'the lock holder never took the prefix lock' >&2; exit 1; }
 busy_output="$("${PROJECT_DIR}/src/shell/cli/trackmania-mac" doctor 2>&1)" || true
-printf '%s\n' "$busy_output" | grep -q 'A session owns the prefix right now'
-if printf '%s\n' "$busy_output" | grep -q 'WoW64:'; then
+grep -q 'A session owns the prefix right now' <<<"$busy_output"
+if grep -q 'WoW64:' <<<"$busy_output"; then
   echo 'doctor ran prefix probes while the prefix was busy' >&2
   exit 1
 fi
-printf '%s\n' "$busy_output" | grep -q 'Wine: wine-test'
+grep -q 'Wine: wine-test' <<<"$busy_output"
 pkill -P "$holder" 2>/dev/null || true
 kill "$holder" 2>/dev/null || true
 wait "$holder" 2>/dev/null || true
@@ -164,8 +164,8 @@ wait "$holder" 2>/dev/null || true
 # Any other lock failure is reported as itself, never as a busy session.
 chmod 666 "$OPERATION_LOCK"
 unsafe_output="$("${PROJECT_DIR}/src/shell/cli/trackmania-mac" doctor 2>&1)" || true
-printf '%s\n' "$unsafe_output" | grep -q 'Cannot check the prefix'
-if printf '%s\n' "$unsafe_output" | grep -q 'A session owns the prefix'; then
+grep -q 'Cannot check the prefix' <<<"$unsafe_output"
+if grep -q 'A session owns the prefix' <<<"$unsafe_output"; then
   echo 'doctor mislabelled an unsafe lock as a busy session' >&2
   exit 1
 fi
@@ -213,6 +213,37 @@ grep -Fxq "server=<-w> prefix=${FAKE_PREFIX}" "$CALL_LOG"
 if grep -Eq '<explorer>|<--desktop>' "$CALL_LOG"; then
   echo 'fullscreen must not wrap the game in an explorer desktop' >&2
   exit 1
+fi
+
+# The display presets at their defaults change nothing: no Retina mode write,
+# the project's own D9VK config, no derived config file.
+if grep -Fq 'Mac Driver' "$CALL_LOG"; then
+  echo 'the default resolution touched the Mac driver settings' >&2; exit 1
+fi
+test ! -e "${FAKE_PREFIX}/.trackmania-mac-dxvk.conf"
+# A frame rate preset launches with the derived config; Retina turns on the
+# Mac driver's Retina mode, records that the hub set it and waits for the
+# server before the launch. A
+# resolution that cannot be applied (no settings file here) only warns.
+: >"$CALL_LOG"
+TRACKMANIA_MAC_FRAME_RATE=60 TRACKMANIA_MAC_RESOLUTION=retina "${PROJECT_DIR}/src/shell/cli/trackmania-mac" play-vanilla >/dev/null 2>&1
+grep -Fq "dxvk_conf=${FAKE_PREFIX}/.trackmania-mac-dxvk.conf" "$CALL_LOG"
+grep -Fxq 'd3d9.maxFrameRate = 60' "${FAKE_PREFIX}/.trackmania-mac-dxvk.conf"
+grep -Fq '<reg><add><HKCU\Software\Wine\Mac Driver></v><RetinaMode></t><REG_SZ></d><y></f>' "$CALL_LOG"
+test "$(grep -c '^server=' "$CALL_LOG")" = 3
+test -f "${FAKE_PREFIX}/.trackmania-mac-retina"
+: >"$CALL_LOG"
+TRACKMANIA_MAC_WINDOW_SIZE=1280x720 TRACKMANIA_MAC_RESOLUTION=retina "${PROJECT_DIR}/src/shell/cli/trackmania-mac" play-vanilla >/dev/null 2>&1
+# Windowed is "off": the fake reg never stored the hub's value, so nothing is
+# deleted.
+if grep -Fq 'Mac Driver' "$CALL_LOG"; then
+  echo 'a windowed retina launch touched the Mac driver settings' >&2; exit 1
+fi
+DXVK_CONFIG_FILE=/custom.conf TRACKMANIA_MAC_FRAME_RATE=unlimited "${PROJECT_DIR}/src/shell/cli/trackmania-mac" play-vanilla >/dev/null 2>&1
+grep -Fq "dxvk_conf=/custom.conf" "$CALL_LOG"
+rm -f "${FAKE_PREFIX}/.trackmania-mac-dxvk.conf"
+if TRACKMANIA_MAC_FRAME_RATE=120 "${PROJECT_DIR}/src/shell/cli/trackmania-mac" play-vanilla >/dev/null 2>&1; then
+  echo 'play accepted an unknown frame rate' >&2; exit 1
 fi
 
 # The native helper creates the virtual desktop, not a host explorer command.
@@ -324,8 +355,8 @@ rm -rf "$ESWC_GAME" "$ESWC_SAVES"
 
 : >"$CALL_LOG"
 doctor_output="$("${PROJECT_DIR}/src/shell/cli/trackmania-mac" doctor 2>&1)" || true
-printf '%s\n' "$doctor_output" | grep -q 'Renderer: d9vk'
-printf '%s\n' "$doctor_output" | grep -q 'D9VK: installed in the prefix'
+grep -q 'Renderer: d9vk' <<<"$doctor_output"
+grep -q 'D9VK: installed in the prefix' <<<"$doctor_output"
 
 : >"$CALL_LOG"
 "${PROJECT_DIR}/src/shell/cli/trackmania-mac" configure
@@ -359,8 +390,8 @@ fi
 grep -Fq "$CONFIGURE_SESSION" "$CALL_LOG"
 grep -Fxq "server=<-k> prefix=${FAKE_PREFIX}" "$CALL_LOG"
 grep -Fxq "server=<-w> prefix=${FAKE_PREFIX}" "$CALL_LOG"
-printf '%s\n' "$redirect_output" | grep -Fq 'starting it as Play does'
-printf '%s\n' "$redirect_output" | grep -Fq 'Competition Patch is missing, outdated, or unconfigured'
+grep -Fq 'starting it as Play does' <<<"$redirect_output"
+grep -Fq 'Competition Patch is missing, outdated, or unconfigured' <<<"$redirect_output"
 
 : >"$CALL_LOG"
 if "${PROJECT_DIR}/src/shell/cli/trackmania-mac" nonsense >/dev/null 2>&1; then
@@ -410,8 +441,22 @@ grep -Fxq "$(config_setting TRACKMANIA_MAC_WINDOW_SIZE 1280x720)" "$LAUNCHER_CON
 grep -Fxq "$(config_setting TRACKMANIA_MAC_AUDIO off)" "$LAUNCHER_CONFIG"
 grep -Fxq "$(config_setting TRACKMANIA_MAC_X87 on)" "$LAUNCHER_CONFIG"
 test "$(wc -l <"$LAUNCHER_CONFIG")" = "$lines_before"
+defaults_output="$("${PROJECT_DIR}/src/shell/cli/trackmania-mac" defaults --resolution native --frame-rate 60)"
+grep -Fq 'Resolution for TrackMania Nations Forever: native' <<<"$defaults_output"
+grep -Fq 'Frame rate for TrackMania Nations Forever: 60' <<<"$defaults_output"
+grep -Fxq "$(config_setting TRACKMANIA_MAC_RESOLUTION native)" "$LAUNCHER_CONFIG"
+grep -Fxq "$(config_setting TRACKMANIA_MAC_FRAME_RATE 60)" "$LAUNCHER_CONFIG"
+# A launcher an earlier release installed records neither; the change adds it.
+grep -Fv -e TRACKMANIA_MAC_RESOLUTION -e TRACKMANIA_MAC_FRAME_RATE "$LAUNCHER_CONFIG" >"${TEST_ROOT}/installation.old"
+cat "${TEST_ROOT}/installation.old" >"$LAUNCHER_CONFIG"
+"${PROJECT_DIR}/src/shell/cli/trackmania-mac" defaults --frame-rate display >/dev/null
+grep -Fxq "$(config_setting TRACKMANIA_MAC_FRAME_RATE display)" "$LAUNCHER_CONFIG"
+if grep -Fq TRACKMANIA_MAC_RESOLUTION "$LAUNCHER_CONFIG"; then
+  echo 'defaults added a setting it was not given' >&2; exit 1
+fi
+"${PROJECT_DIR}/src/shell/cli/trackmania-mac" defaults --resolution game --frame-rate game >/dev/null
 cp "$LAUNCHER_CONFIG" "${TEST_ROOT}/installation.saved"
-for arguments in '--audio loud' '--window-size 0x720' '--x87' '--bogus on' '' '--audio on --audio off'; do
+for arguments in '--resolution 4k' '--frame-rate 120' '--resolution' '--audio loud' '--window-size 0x720' '--x87' '--bogus on' '' '--audio on --audio off'; do
   # shellcheck disable=SC2086 # Each case is a list of words.
   if "${PROJECT_DIR}/src/shell/cli/trackmania-mac" defaults $arguments >/dev/null 2>&1; then
     echo "defaults accepted: $arguments" >&2; exit 1

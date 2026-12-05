@@ -597,7 +597,14 @@ class TitleRegistryTests(unittest.TestCase):
             self.assertEqual(components[title_id], (), title_id)
         self.assertEqual(
             components["tm-original"],
-            ("nx-compat", "game-exe-patch", "game-saves", "game-system-config", "track-pack"),
+            (
+                "nx-compat",
+                "game-exe-patch",
+                "game-saves",
+                "game-system-config",
+                "track-pack",
+                "source-download",
+            ),
         )
         self.assertEqual(
             components["tm-sunrise-extreme"],
@@ -609,7 +616,7 @@ class TitleRegistryTests(unittest.TestCase):
                 "game-saves",
                 "game-system-config",
                 "track-pack",
-                "disc-download",
+                "source-download",
             ),
         )
 
@@ -1165,7 +1172,7 @@ class RegistryValidationTests(unittest.TestCase):
         name = self.registry.url_file_name
         self.assertEqual(name("https://example.com/a/update.exe"), "update.exe")
         self.assertEqual(
-            name("https://example.com/a%20b/Pack%20of%20tracks.rar"), "Pack-of-tracks.rar"
+            name("https://example.com/a%20b/Pack%20of%20tracks.zip"), "Pack-of-tracks.zip"
         )
         self.assertEqual(name("https://example.com/x/a%2Fb%20%20c.zip"), "a-b-c.zip")
         # The shell gets the derived names; it never derives them itself.
@@ -1396,11 +1403,35 @@ class RegistryValidationTests(unittest.TestCase):
         self.assertEqual(names["TRACKMANIA_MAC_TITLE_SOURCE_SIZE"], "11")
         self.assertNotIn("TRACKMANIA_MAC_TITLE_SOURCE_ARCHIVE", names)
 
-    def test_archive_titles_need_their_pins_and_no_url(self):
+    def test_archive_titles_may_pin_a_copy_of_their_archive_to_download(self):
+        url = "https://example.com/a/Game_Repack-1.zip"
+        title = self.archived(source_url=url)
+        self.assertEqual(title.components, ("nx-compat", "source-download"))
+        # It installs through import, but the hub counts the archive in its size.
+        self.assertFalse(title.downloads)
+        self.assertEqual(title.download_size, 11)
+        names = dict(self.registry.shell_assignments(title))
+        self.assertEqual(names["TRACKMANIA_MAC_TITLE_SOURCE_URL"], url)
+        self.assertIn("source-download", names["TRACKMANIA_MAC_TITLE_COMPONENTS"].split())
+        self.assertNotIn("source-download", self.archived().components)
+        for bad, message in (
+            ("http://example.com/a/Game.zip", "must be an https URL"),
+            # Cached under the raw last part of the URL, which must be plain.
+            ("https://example.com/a/Game%20Repack.zip", "must end in a plain file name"),
+            ("https://example.com/a/", "must end in a plain file name"),
+        ):
+            with (
+                self.subTest(url=bad),
+                self.assertRaisesRegex(self.registry.RegistryError, message),
+            ):
+                self.archived(source_url=bad)
+        with self.assertRaisesRegex(self.registry.RegistryError, "must end in a plain file name"):
+            self.retail(**dict(self.DISC, source_url="https://example.com/d/My%20Disc.iso"))
+
+    def test_archive_titles_need_their_pins(self):
         for changes, message in (
             ({"source_sha256": None}, "requires source_sha256 and source_size"),
             ({"source_size": None}, "requires source_sha256 and source_size"),
-            ({"source_url": "https://example.com/a.zip"}, "no source_url"),
             ({"game_exe_sha256": None, "game_version": None}, "archive requires game_exe_sha256"),
         ):
             with (
@@ -1487,8 +1518,15 @@ class RegistryValidationTests(unittest.TestCase):
     def test_the_shipped_archive_title_pins_its_repack(self):
         title = self.registry.get("tm-original")
         self.assertEqual(title.installer, "archive")
-        self.assertIsNone(title.source_url)
-        self.assertIsNone(title.download_size)
+        self.assertEqual(
+            title.source_url,
+            "https://archive.org/download/trackmania-original-win10-community-repack/"
+            "TrackMania_Win_EN_Win10-Community-Repack.zip",
+        )
+        self.assertIn("source-download", title.components)
+        # The hub downloads the repack; the track pack is offered apart.
+        self.assertEqual(title.download_size, 428723317)
+        self.assertEqual(title.installer_note, "")
         self.assertEqual(title.game_exe, "TMORIGINAL.EXE")
         skipped = {name.casefold() for name in title.source_archive.skip}
         # D9VK must render, and a previous owner's key and profile never install.
@@ -1518,7 +1556,7 @@ class RegistryValidationTests(unittest.TestCase):
 
     def test_retail_titles_may_pin_a_disc_image_to_download(self):
         title = self.retail(**self.DISC)
-        self.assertEqual(title.components, ("disc-download",))
+        self.assertEqual(title.components, ("source-download",))
         # It installs through import, but the hub counts the disc in its size.
         self.assertFalse(title.downloads)
         self.assertEqual(title.download_size, 11)
@@ -1528,10 +1566,10 @@ class RegistryValidationTests(unittest.TestCase):
         self.assertEqual(names["TRACKMANIA_MAC_TITLE_SOURCE_URL"], self.DISC["source_url"])
         self.assertEqual(names["TRACKMANIA_MAC_TITLE_SOURCE_SHA256"], "4" * 64)
         self.assertEqual(names["TRACKMANIA_MAC_TITLE_SOURCE_SIZE"], "11")
-        self.assertIn("disc-download", names["TRACKMANIA_MAC_TITLE_COMPONENTS"].split())
-        self.assertNotIn("disc-download", self.retail().components)
+        self.assertIn("source-download", names["TRACKMANIA_MAC_TITLE_COMPONENTS"].split())
+        self.assertNotIn("source-download", self.retail().components)
         # An online title's source_url is its installer, never a disc image.
-        self.assertNotIn("disc-download", self.validate().components)
+        self.assertNotIn("source-download", self.validate().components)
 
     def test_a_retail_disc_image_needs_all_three_pins_over_https(self):
         for key in self.DISC:

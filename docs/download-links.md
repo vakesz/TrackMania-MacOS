@@ -119,7 +119,7 @@ copy of it without its last page's option to start the game (the title's
   - SHA-1 `99E7BFC5474ABF5C00C24C34270EA781494FAAA1`
   - SHA-256 `0347B2CAAB9D77155D89E5AF278152B8F8349C17E92C5AD0B22B9DBC728AE667`
   - A third-party upload, downloaded only when you install the game from the
-    hub (or run `trackmania-mac import --download-disc`), and trusted only
+    hub (or run `trackmania-mac import --download`), and trusted only
     through its pinned hash. It holds the known retail `TmSunriseSetup.exe`
     above. The hub deletes it after a successful import. The game still needs
     a CD key.
@@ -182,19 +182,22 @@ copy of it without its last page's option to start the game (the title's
 ### TrackMania Original (TMO)
 
 Not a Stadium game, listed here because the hub pins its game archive and
-track pack. The hub downloads no game for it (the title's `source_url` is
-null): you download the zip yourself and pick it in the hub.
+track pack. The hub downloads the repack for you from archive.org (the
+title's `source_url`).
 
-- Game archive, "TrackMania Win10 Community Repack", linked from the hub (the
-  title's `link_url`), not downloaded by it:
-  https://www.myabandonware.com/game/trackmania-gcf
+- Game archive, "TrackMania Win10 Community Repack". The origin is
+  https://www.myabandonware.com/game/trackmania-gcf, which the hub links (the
+  title's `link_url`). The hub downloads it from a copy in the archive.org item
+  `trackmania-original-win10-community-repack`:
+  https://archive.org/download/trackmania-original-win10-community-repack/TrackMania_Win_EN_Win10-Community-Repack.zip
   - `TrackMania_Win_EN_Win10-Community-Repack.zip`, 428723317 bytes
   - SHA-256 `123d63fc4e68c631314c3782ec4e7b030e07dc4260f2e0ff5c73cbc874cf214a`
     (the title's `source_sha256` and `source_size`)
   - It is a zip of an already installed game folder, made by a community
-    repacker. It is unofficial and trusted only through its pinned hash. The
-    hub reads it in place, so it never lands in the cache.
-  - No archive.org copy of it exists.
+    repacker. It is unofficial, and the archive.org copy is a third-party
+    upload trusted only through its pinned hash. The hub deletes the zip after
+    a successful import and keeps it in the cache if the import fails. A copy
+    you downloaded yourself can be imported with `trackmania-mac import FILE`.
   - `TMORIGINAL.EXE` has only `.text`, `.rdata`, `.data` and `.rsrc` sections
     (no StarForce) and imports only system DLLs, `m4d.dll` and `d3d9.dll`. It
     is the "Online Patch v2" executable of 2023 (GreffMASTER), which points the
@@ -235,19 +238,19 @@ null): you download the zip yourself and pick it in the hub.
     four files is protected by StarForce, which Wine cannot run, and the 1.5.0
     update refuses to run unless TrackMania 1.2.5 is installed.
 - The track pack the import offers (the title's `track_pack`) is
-  `TrackMania Original Exchange tracks.rar` from another archive.org item:
-  https://archive.org/download/track-mania-original-exchange-tracks/TrackMania%20Original%20Exchange%20tracks.rar
-  - 98214129 bytes
-  - SHA-256 `4E8362C170CBCB60EE3D98B16A91D088D84CDCE36F26DE23D0FD158051F4FB84`
-  - A RAR4 archive that is not solid, with the root folder "TrackMania
-    Original Exchange tracks" and subfolders 0 and A to Z. It is unofficial
+  `TrackMania Original Exchange tracks.zip`, in the same archive.org item as
+  the repack:
+  https://archive.org/download/trackmania-original-win10-community-repack/TrackMania%20Original%20Exchange%20tracks.zip
+  - 100777607 bytes
+  - SHA-256 `d4ab3249425bf728aaefa933aeb3f11aa861eebd28d6d8ec7556e85f432ed33b`
+  - A faithful repack as a zip of the earlier RAR from the archive.org item
+    `track-mania-original-exchange-tracks`, with names stored as NFC UTF-8.
+    The root folder is "TrackMania Original Exchange tracks". It is unofficial
     and trusted only through its pinned hash. The hub keeps it as
-    `TrackMania-Original-Exchange-tracks.rar` in its cache.
-  - 25350 entries. The hub unpacks only the 24687 `.Challenge.Gbx` files, into
-    the saves folder's `GameData/Tracks/Challenges/Downloaded`. It skips the
-    rest: the `_001`-style duplicates, replays, web pages and files without an
-    extension. Unpacked it is about 129 MB (171 MB on disk).
-  - The hub reads RAR4 only; see "Community tracks" in `docs/runtime.md`.
+    `TrackMania-Original-Exchange-tracks.zip` in its cache.
+  - 25322 entries, 24698 of them `.Challenge.Gbx` files. The hub unpacks only
+    those, into the saves folder's `GameData/Tracks/Challenges/Downloaded`, and
+    skips the rest. The tracks it unpacks are about 129 MB.
 - See "TrackMania Original" in `docs/runtime.md` for what the import does.
 
 ### Other

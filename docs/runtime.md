@@ -736,16 +736,20 @@ The official TrackMania Original builds, including 1.5.2 from the retail disc,
 protect `TmOriginal.exe`, `tmo.dll` and `tmo.exe` with StarForce, which Wine
 cannot run, so the hub does not install from the disc. It installs from a
 community repack instead: the "TrackMania Win10 Community Repack", a zip of an
-already installed game folder that you download yourself (see
-`docs/download-links.md` for where it is offered and its size and hash). The
-registry's installer kind for it is `archive`.
+already installed game folder. The hub downloads it from a copy in the archive.org
+item `trackmania-original-win10-community-repack`, which it trusts only
+through the pinned size and SHA-256 (see `docs/download-links.md` for the
+links, size and hash; the repack comes from My Abandonware). The registry's
+installer kind for it is `archive`.
 
 How the import works:
 
-- You pick the zip in the hub, or pass it with `--source`. The hub reads it in
-  place and never copies it to the cache. It checks the file's size and SHA-256
-  against the registry (`source_size`, `source_sha256`) and refuses any other
-  file.
+- The hub's "Download and Install" downloads the zip to the cache. Or pass your
+  own copy with `trackmania-mac import FILE`, which is read in place and never
+  copied to the cache. Either way it checks the file's size and SHA-256 against
+  the registry (`source_size`, `source_sha256`) and refuses any other file. A
+  downloaded zip is deleted after a successful import and kept in the cache
+  when it fails; nothing is downloaded when the game is already installed.
 - It unpacks the folder named by `source_archive.root` into the game folder,
   with the same entry checks as the overlay tool (no symlinks, no encrypted
   entries, only stored or deflate compression). It skips the paths in
@@ -790,7 +794,7 @@ The save folders are the same list as for Sunrise eXtreme, kept under
 `saves/tm-original/TrackMania` (see "Saves in the game folder").
 
 The import can also add about 24,700 community tracks (the registry's
-`track_pack`, a RAR4 archive pinned by hash), into
+`track_pack`, a zip pinned by hash), into
 `GameData/Tracks/Challenges/Downloaded`. See "Community tracks" below for how
 it is unpacked.
 
@@ -876,12 +880,12 @@ about 110 to 160 fps in a 640x480 window.
 
 The imports of Sunrise eXtreme and TrackMania Original can also add community
 tracks (the registry's `track_pack`: about 9,000 for Sunrise eXtreme and about
-24,700 for TrackMania Original, a zip or a RAR4 archive pinned by hash, see
+24,700 for TrackMania Original, a zip pinned by hash, see
 `docs/download-links.md`).
 `trackmania_mac.install.track_pack` unpacks them after the save folders are
 linked, through the one link the title's `into` folder must be (the link
 `trackmania_mac.install.game_saves` made), into the saves folder. It reads the
-zip (or the RAR, see below) with the same entry checks as the overlay and
+zip with the same entry checks as the overlay and
 unpacks only the files under
 the pack's root folder whose names end with its suffix, in any case. It never
 replaces a file or a name that differs only in case, writes each file under a
@@ -892,17 +896,6 @@ warning instead of stopping the pack. When it is done it writes `.trackmania-mac
 SHA-256, in that folder, and an import that finds the marker neither downloads
 nor unpacks the pack again, so deleted tracks stay deleted. On an M1 Pro the
 pack unpacks in about 5 seconds to 88 MB.
-
-A RAR pack (TrackMania Original's) is recognised by its first bytes, which must
-be `Rar!\x1a\x07\x00` (RAR4); the size and SHA-256 are checked before that.
-`/usr/bin/bsdtar -c -f - --format pax -P @-` then reads the already-checked
-file and rewrites it as a tar in an unlinked temporary file, without changing
-names, and links stay links. That file is capped at 16 times the archive's size
-plus 2048 bytes for each of up to 100,000 entries. The tar then gets the same
-checks as a zip: only files and folders, no `..`, absolute paths or
-backslashes, never overwriting, each file written under a temporary name and
-renamed into place, and the marker file at the end. RAR5 is refused, and
-overlays stay zip or tar.
 
 The pinned hash fixes which bytes arrive, not what they contain. The tracks
 are files players made, which the 2005 game reads under Wine as your user:

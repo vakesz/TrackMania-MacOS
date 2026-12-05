@@ -159,6 +159,11 @@ DOWNLOAD_LABELS = {
     "overlay": "{} game files",
     "track-pack": "{} community tracks",
 }
+# How the pinned import source of a source-download title is named, by installer kind.
+SOURCE_LABELS = {
+    "disk-image": "{} disc image",
+    registry.ARCHIVE_INSTALLER: "{} game archive",
+}
 
 
 def _installer_label(entry: Entry, roles: typing.Dict[str, str], title: registry.Title) -> str:
@@ -167,9 +172,10 @@ def _installer_label(entry: Entry, roles: typing.Dict[str, str], title: registry
         return ""
     if name in roles:
         role = roles[name]
-        # A disk-image title's pinned "installer" is its disc image (disc-download).
-        if role == "installer" and "disc-download" in title.components:
-            return "{} disc image".format(title.name)
+        # An import title's pinned "installer" is its disc image or game archive
+        # (source-download).
+        if role == "installer" and "source-download" in title.components:
+            return SOURCE_LABELS[title.installer].format(title.name)
         return DOWNLOAD_LABELS[role].format(title.name)
     if PARTIAL.fullmatch(name):
         return UNFINISHED

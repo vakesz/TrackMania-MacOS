@@ -1,10 +1,8 @@
 """Track packs: community tracks unpacked into the saves folder a game folder links to.
 
-Every archive here is a small synthetic zip or RAR4 with made-up names, and
-every fixture lives in a temporary folder under /private/tmp; nothing here
-touches a real prefix, saves folder or the pinned download. The RAR archives are
-built here, stored without compression, and read with macOS's /usr/bin/bsdtar
-like the real pack.
+Every archive here is a small synthetic zip with made-up names, and every
+fixture lives in a temporary folder under /private/tmp; nothing here touches a
+real prefix, saves folder or the pinned download.
 """
 
 from __future__ import annotations
@@ -13,19 +11,18 @@ import hashlib
 import io
 import os
 import stat
-import struct
 import tarfile
 import tempfile
+import unicodedata
 import unittest
 import zipfile
-import zlib
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
 from trackmania_mac import markers
 from trackmania_mac.hub import registry
-from trackmania_mac.install import archives, game_saves, track_pack
+from trackmania_mac.install import game_saves, track_pack
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -50,48 +47,6 @@ def encrypted(raw):
         data[start + 8] |= 0x1
         start = data.find(b"PK\x01\x02", start + 4)
     return bytes(data)
-
-
-def _rar_block(kind, flags, body):
-    """One RAR4 block: CRC16 (the low half of a CRC32), type, flags, size, body."""
-    rest = struct.pack("<BHH", kind, flags, 7 + len(body)) + body
-    return struct.pack("<H", zlib.crc32(rest) & 0xFFFF) + rest
-
-
-def rar4(entries):
-    """A RAR4 archive of ENTRIES, (name, data, mode[, flags]) stored from a Unix host.
-
-    Flag 0x400 adds the 8-byte salt that an encrypted (0x04) entry carries. An
-    encrypted entry is marked as compressed: libarchive refuses encrypted data it
-    has to decompress, but passes stored encrypted bytes through unread."""
-    raw = archives.RAR4_MAGIC + _rar_block(0x73, 0, struct.pack("<HI", 0, 0))
-    for name, data, mode, *flags in entries:
-        encoded = name.encode("utf-8")
-        # 0x8000: the size of the data follows; 0xE0: a folder.
-        bits = 0x8000 | (0xE0 if stat.S_ISDIR(mode) else 0) | (flags[0] if flags else 0)
-        body = struct.pack(
-            "<IIBIIBBHI",
-            len(data),
-            len(data),
-            3,  # Unix: ATTR holds the mode
-            zlib.crc32(data),
-            0x21210000,  # 1996-09-01
-            20,
-            0x33 if bits & 0x04 else 0x30,  # normal compression, or stored
-            len(encoded),
-            mode,
-        )
-        salt = b"saltsalt" if bits & 0x400 else b""
-        raw += _rar_block(0x74, bits, body + encoded + salt) + data
-    return raw + _rar_block(0x7B, 0x4000, b"")
-
-
-def track(name, data=b"track"):
-    return (name, data, stat.S_IFREG | 0o644)
-
-
-def folder(name):
-    return (name, b"", stat.S_IFDIR | 0o755)
 
 
 def entry(name, data=b"track", info_class=zipfile.ZipInfo, **info):
@@ -185,6 +140,19 @@ class TrackPackTests(unittest.TestCase):
             (self.dest / markers.TRACK_PACK).read_text(), self.title.track_pack.sha256 + "\n"
         )
         self.assertTrue(track_pack.installed(str(self.saves), self.title))
+
+    def test_unpacks_utf8_names_as_they_are_spelled(self):
+        # TrackMania Original's pack stores NFC names with the UTF-8 flag.
+        name = unicodedata.normalize("NFC", "Snôw Tôp ÿ.Challenge.Gbx")
+        utf8 = entry("Downloaded/Ñ/" + name, b"snow")
+        self.pack([entry("Downloaded/Ñ/", b""), utf8])
+        with zipfile.ZipFile(self.archive) as written:
+            self.assertTrue(all(info.flag_bits & 0x800 for info in written.infolist()))
+        self.link()
+        self.assertEqual(self.apply(), track_pack.Result(1, 0, 0))
+        written = [path.name for path in (self.dest / "Ñ").iterdir()]
+        self.assertEqual([unicodedata.normalize("NFC", spelled) for spelled in written], [name])
+        self.assertEqual((self.game / INTO / "Ñ" / name).read_bytes(), b"snow")
 
     def test_never_overwrites_and_skips_names_in_any_case(self):
         self.pack(
@@ -291,71 +259,10 @@ class TrackPackTests(unittest.TestCase):
             archive.addfile(info, io.BytesIO(b""))
         self.pack([], raw=buffer.getvalue())
         self.link()
-        self.assertRefused("not a zip or RAR")
+        self.assertRefused("not a zip")
         self.pack([entry("Downloaded/a.Challenge.Gbx", b"x" * 4096)])
         with mock.patch.object(track_pack, "MAX_UNPACK_RATIO", 1):
             self.assertRefused("more than 1 times")
-
-    def rar_pack(self, entries):
-        self.pack([], raw=rar4(entries))
-
-    @unittest.skipUnless(os.path.exists(archives.BSDTAR), "needs macOS bsdtar")
-    def test_unpacks_only_tracks_under_the_root_from_a_rar(self):
-        self.rar_pack(
-            [
-                folder("Downloaded"),
-                folder("Downloaded/A"),
-                track("Downloaded/A/fast.Challenge.Gbx", b"a"),
-                track("Downloaded/Snôw Tôp.Challenge.Gbx", b"snow"),
-                track("Downloaded/A/fast.Challenge_001.Gbx"),
-                track("Downloaded/A/fast.Replay.Gbx"),
-                track("Downloaded/.hidden.Challenge.Gbx"),
-                track("other.Challenge.Gbx"),
-            ]
-        )
-        self.link()
-        self.assertEqual(self.apply(), track_pack.Result(2, 0, 4))
-        self.assertEqual(self.files(), ["A/fast.Challenge.Gbx", "Snôw Tôp.Challenge.Gbx"])
-        self.assertEqual((self.dest / "Snôw Tôp.Challenge.Gbx").read_bytes(), b"snow")
-        self.assertTrue(track_pack.installed(str(self.saves), self.title))
-
-    @unittest.skipUnless(os.path.exists(archives.BSDTAR), "needs macOS bsdtar")
-    def test_refuses_unsafe_rar_entries_before_writing_anything(self):
-        for bad, pattern in (
-            (("Downloaded/l.Challenge.Gbx", b"/etc", stat.S_IFLNK | 0o777), "files or folders"),
-            (track("Downloaded/../a.Challenge.Gbx"), "Unsafe track pack path"),
-            (track("/Downloaded/a.Challenge.Gbx"), "Unsafe track pack path"),
-        ):
-            with self.subTest(name=bad[0]):
-                self.rar_pack([track("Downloaded/first.Challenge.Gbx"), bad])
-                if not (self.game / INTO).is_symlink():
-                    self.link()
-                self.assertRefused(pattern)
-
-    @unittest.skipUnless(os.path.exists(archives.BSDTAR), "needs macOS bsdtar")
-    def test_refuses_a_rar_bsdtar_cannot_read(self):
-        raw = rar4([track("Downloaded/a.Challenge.Gbx", b"x" * 64)])
-        self.link()
-        for broken in (raw[:-30], raw[:7] + b"\0" * 32):
-            with self.subTest(size=len(broken)):
-                self.pack([], raw=broken)
-                self.assertRefused("Cannot read the track pack RAR archive")
-        # An encrypted entry (flag 0x04, with its salt) is not unpacked either.
-        self.rar_pack(
-            [("Downloaded/a.Challenge.Gbx", b"secret" * 4, stat.S_IFREG | 0o644, 0x04 | 0x400)]
-        )
-        self.assertRefused("Cannot read the track pack RAR archive")
-
-    @unittest.skipUnless(os.path.exists(archives.BSDTAR), "needs macOS bsdtar")
-    def test_a_rar_is_converted_within_a_size_limit(self):
-        self.rar_pack([track("Downloaded/a.Challenge.Gbx", b"x" * 4096)])
-        self.link()
-        with (
-            mock.patch.object(track_pack, "MAX_UNPACK_RATIO", 0),
-            mock.patch.object(archives, "TAR_ENTRY_OVERHEAD", 0),
-        ):
-            self.assertRefused("unpacks to more than it may")
-        self.assertEqual(self.apply(), track_pack.Result(1, 0, 0))
 
     def test_writes_only_through_the_save_link(self):
         self.pack([entry("Downloaded/a.Challenge.Gbx")])

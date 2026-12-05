@@ -113,10 +113,13 @@ def _base_actions(title: registry.Title, items: typing.Dict[str, state.Probe]) -
                     )
                 )
             return actions
-        if platform_ready and "disc-download" in title.components:
-            # Downloads the pinned disc image and everything after it; no picker.
+        if platform_ready and "source-download" in title.components:
+            # Downloads the pinned disc image or game archive and everything
+            # after it; no picker.
             actions.append(
-                action("install-disc", "Download and Install", primary=not actions, kind="install")
+                action(
+                    "install-download", "Download and Install", primary=not actions, kind="install"
+                )
             )
         elif platform_ready:
             label = {

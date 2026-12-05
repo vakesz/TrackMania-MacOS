@@ -31,8 +31,9 @@ Commands:
   setup        Install runtime, prefix and DirectX without the game
   titles       List supported TrackMania titles and their status
   hub          Native-hub backend (snapshot or run)
-  import       Run a retail setup or copy a Steam game folder (TRACKMANIA_MAC_TITLE);
-               --download-disc downloads a title's pinned disc image first
+  import       Run a retail setup, unpack a game archive or copy a Steam game folder
+               (TRACKMANIA_MAC_TITLE); --download downloads a title's pinned disc
+               image or game archive first
   uninstall    Remove one title's prefix, apps, launcher, cached installer and logs
                after confirmation; --include-saves also removes its saves folder
   migrate      Move every title's files from the folders of earlier releases

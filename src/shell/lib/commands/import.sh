@@ -44,15 +44,17 @@
 # unpack only warns. An import of an installed game with the pack on adds just
 # the pack, unless the saves folder records it already.
 #
-# A disk-image title that pins a copy of its disc image (title_has
-# disc-download: source_url on a disk-image title; Sunrise eXtreme) also
-# imports with `import --download-disc`, which the hub's install-disc action
-# runs. The disc image downloads into the cache and is verified before the
-# setup and before the other downloads, so a failed download costs no clicks,
-# and is then imported like a chosen one (import_disc_image). It is deleted
-# after a successful import and kept when the import fails, so a retry does not
-# download it again. When the import would skip the setup anyway (the game is
-# installed, import_skips_setup), nothing is downloaded for the disc.
+# A disk-image or archive title that pins a copy of its disc image or game
+# archive (title_has source-download: source_url on such a title; Sunrise
+# eXtreme, TrackMania Original) also imports with `import --download` (or its
+# older spelling `--download-disc`), which the hub's install-download action
+# runs. The copy downloads into the cache and is verified before the setup or
+# the unpack and before the other downloads, so a failed download costs no
+# clicks, and is then imported like a chosen one (import_disc_image,
+# import_game_archive). It is deleted after a successful import and kept when
+# the import fails, so a retry does not download it again. When the game is
+# already installed and the import would not read its source (the setup is
+# skipped, or the archive game is in the game folder), nothing is downloaded.
 
 # shellcheck source=src/shell/lib/apps/icons.sh
 . "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/lib/apps/icons.sh"
@@ -67,17 +69,19 @@ import_source() {
     on|off) ;;
     *) die "Unknown TRACKMANIA_MAC_TRACK_PACK: $TRACKMANIA_MAC_TRACK_PACK (use on or off)" ;;
   esac
-  test -n "${source:-}" || die "Usage: trackmania-mac import <.iso|.dmg|setup.exe|disc-folder|steam-game-folder|game-archive.zip|--download-disc>"
+  test -n "${source:-}" || die "Usage: trackmania-mac import <.iso|.dmg|setup.exe|disc-folder|steam-game-folder|game-archive.zip|--download>"
   case "$TRACKMANIA_MAC_TITLE_INSTALLER" in
     online|online-retail|online-trial)
       die "$TRACKMANIA_MAC_TITLE_NAME installs from its official download (src/shell/cli/install.sh); import is for Steam copies, retail discs and zip game archives." ;;
   esac
   require_owned_managed_layout
 
-  if test "$source" = --download-disc; then
-    import_downloaded_disc
-    return
-  fi
+  case "$source" in
+    --download|--download-disc)
+      import_downloaded_source
+      return
+      ;;
+  esac
   if test "$TRACKMANIA_MAC_TITLE_INSTALLER" = steam-copy; then
     test -d "$source" || die "$TRACKMANIA_MAC_TITLE imports from its Steam game folder: $source"
     import_steam_folder "$source"
@@ -118,31 +122,48 @@ find_disc_setup() {
   esac
 }
 
-# import_downloaded_disc — downloads the title's pinned disc image (or uses a
-# verified cached copy) and imports it; see the header for when it is kept.
-import_downloaded_disc() {
-  local image
-  if ! title_has disc-download; then
+# import_downloaded_source — downloads the title's pinned disc image or game
+# archive (or uses a verified cached copy) and imports it; see the header for
+# when it is kept.
+import_downloaded_source() {
+  local copy what
+  if ! title_has source-download; then
     case "$TRACKMANIA_MAC_TITLE_INSTALLER" in
-      archive) die "$TRACKMANIA_MAC_TITLE_NAME has no disc image to download; choose its game archive (a .zip file) instead." ;;
-      steam-copy) die "$TRACKMANIA_MAC_TITLE_NAME has no disc image to download; choose its Steam game folder instead." ;;
+      archive) die "$TRACKMANIA_MAC_TITLE_NAME has no game archive to download; choose its game archive (a .zip file) instead." ;;
+      steam-copy) die "$TRACKMANIA_MAC_TITLE_NAME has nothing to download; choose its Steam game folder instead." ;;
       *) die "$TRACKMANIA_MAC_TITLE_NAME has no disc image to download; import your own disc image instead." ;;
     esac
   fi
-  if import_skips_setup; then
-    say "$TRACKMANIA_MAC_TITLE_NAME is already installed at $GAME_DIR, so the disc image is not needed."
-    # The setup is skipped, so import_setup never reads its source.
-    import_setup ""
-    return
+  if test "$TRACKMANIA_MAC_TITLE_INSTALLER" = archive; then
+    what="game archive"
+    if test -f "$GAME_EXE"; then
+      say "$TRACKMANIA_MAC_TITLE_NAME is already in $GAME_DIR, so the game archive is not needed."
+      # An installed or unfinished game never reads the archive, and another
+      # build is refused.
+      import_game_archive ""
+      return
+    fi
+  else
+    what="disc image"
+    if import_skips_setup; then
+      say "$TRACKMANIA_MAC_TITLE_NAME is already installed at $GAME_DIR, so the disc image is not needed."
+      # The setup is skipped, so import_setup never reads its source.
+      import_setup ""
+      return
+    fi
   fi
   download_pinned_installer "$TRACKMANIA_MAC_TITLE"
-  image="$(_cache_installer_path "$TRACKMANIA_MAC_TITLE")"
-  # Every failure below exits, which keeps the image for a retry.
-  import_disc_image "$image"
-  if rm -f -- "$image"; then
-    say "Removed the downloaded disc image."
+  copy="$(_cache_installer_path "$TRACKMANIA_MAC_TITLE")"
+  # Every failure below exits, which keeps the copy for a retry.
+  if test "$what" = "game archive"; then
+    import_game_archive "$copy"
   else
-    warn "Could not remove the downloaded disc image: $image"
+    import_disc_image "$copy"
+  fi
+  if rm -f -- "$copy"; then
+    say "Removed the downloaded $what."
+  else
+    warn "Could not remove the downloaded $what: $copy"
   fi
 }
 

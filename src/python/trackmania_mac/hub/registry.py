@@ -13,10 +13,11 @@ Download integrity is guaranteed by the pinned SHA-256, not by the transport:
 an http:// source_url is accepted only because the installer is rejected when
 its digest differs from source_sha256. On a disk-image title, source_url,
 source_sha256 and source_size pin a copy of the disc image that import can
-download (the disc-download component); they go together and must be https.
-On an archive title they pin the zip the player supplies instead: there is no
-source_url, and the file is read in place and refused unless its size and
-SHA-256 match.
+download (the source-download component); they go together and must be https.
+On an archive title source_sha256 and source_size pin the game archive, a zip
+read in place and refused unless its size and SHA-256 match; an optional https
+source_url names a copy import can download (source-download) instead of the
+one the player chooses.
 """
 
 from __future__ import annotations
@@ -76,7 +77,7 @@ COMPONENTS = (
     "game-saves",
     "game-system-config",
     "track-pack",
-    "disc-download",
+    "source-download",
 )
 # Settings-file formats install can seed into a game folder
 # (trackmania_mac.install.system_config). text-2006: the text GBX that
@@ -389,7 +390,8 @@ class Title(typing.NamedTuple):
         game-saves: save folders in the game folder live in the saves folder (game_save_dirs).
         game-system-config: install seeds a settings file in the game folder (game_system_config).
         track-pack: import can unpack community tracks into a save folder (track_pack).
-        disc-download: import can download the disc image (source_url on disk-image).
+        source-download: import can download its source, the disc image or game
+        archive (source_url on a disk-image or archive title).
         """
         present = {
             "competition-patch": self.needs_tmloader,
@@ -403,7 +405,7 @@ class Title(typing.NamedTuple):
             "game-saves": bool(self.game_save_dirs),
             "game-system-config": self.game_system_config is not None,
             "track-pack": self.track_pack is not None,
-            "disc-download": self.installer == "disk-image" and bool(self.source_url),
+            "source-download": self.installer in IMPORT_INSTALLERS and bool(self.source_url),
         }
         return tuple(name for name in COMPONENTS if present[name])
 
@@ -419,7 +421,8 @@ class Title(typing.NamedTuple):
     def download_size(self) -> typing.Optional[int]:
         """Bytes of every pinned download, or None while the installer size is unknown
         or the title downloads nothing (a retail disc without updates, or a game
-        archive the player brings, whose source_size is not a download)."""
+        archive the player brings). Without a source_url, source_size pins a file
+        the player chooses, which is not a download."""
         if self.source_url and self.source_size is None:
             return None
         installer = (self.source_size or 0) if self.source_url else 0
@@ -430,8 +433,8 @@ class Title(typing.NamedTuple):
     def downloads(self) -> bool:
         """True when the title installs from its official download (install, not import).
 
-        A disk-image title may pin a disc image too (disc-download), but it still
-        installs through import."""
+        A disk-image or archive title may pin a copy of its source too
+        (source-download), but it still installs through import."""
         return self.installer in ONLINE_INSTALLERS
 
 
@@ -477,7 +480,7 @@ def _iso_date(value: str) -> bool:
 def url_file_name(url: str) -> str:
     """The cache file name of a download: the last component of its URL,
     percent-decoded, with each run of other characters than letters, digits,
-    `.`, `_` and `-` replaced by `-` (so `A%20B.rar` is cached as `A-B.rar`).
+    `.`, `_` and `-` replaced by `-` (so `A%20B.zip` is cached as `A-B.zip`).
 
     This is the only place the rule lives: the shell receives the names
     (TRACKMANIA_MAC_TITLE_*_FILE) instead of deriving them from the URLs."""
@@ -809,22 +812,30 @@ def _validate(data: object, path: pathlib.Path) -> Title:
                 f"{path}: online installer kinds require source_url and source_sha256"
             )
     elif values["installer"] == ARCHIVE_INSTALLER:
-        # The player brings the archive; only its hash and size are pinned.
-        if url or not sha or not size:
+        # The archive's hash and size are always pinned; a source_url is a copy
+        # of it that import can download (source-download).
+        if not sha or not size:
             raise RegistryError(
-                f"{path}: installer kind archive requires source_sha256 and source_size "
-                "and no source_url"
+                f"{path}: installer kind archive requires source_sha256 and source_size"
             )
     elif values["installer"] == "disk-image" and (url or sha or size):
-        # A copy of the disc image import can download (disc-download).
+        # A copy of the disc image import can download (source-download).
         if not (url and sha and size):
             raise RegistryError(
                 f"{path}: source_url, source_sha256 and source_size go together on a disk-image title"
             )
-        if not str(url).startswith("https://"):
-            raise RegistryError(f"{path}: a disk-image title's source_url must be an https URL")
     elif url or sha or size:
         raise RegistryError(f"{path}: installer kind {values['installer']} must not carry pins")
+    if url and values["installer"] in IMPORT_INSTALLERS:
+        if not str(url).startswith("https://"):
+            raise RegistryError(
+                f"{path}: a {values['installer']} title's source_url must be an https URL"
+            )
+        # Cached under the raw last part of the URL (titles.sh _cache_installer_path).
+        if not _FILE_NAME.fullmatch(str(url).rsplit("/", 1)[-1]):
+            raise RegistryError(
+                f"{path}: a {values['installer']} title's source_url must end in a plain file name"
+            )
     source_archive = typing.cast(typing.Optional[SourceArchive], values["source_archive"])
     if (source_archive is not None) != (values["installer"] == ARCHIVE_INSTALLER):
         raise RegistryError(f"{path}: source_archive goes with installer kind archive")

@@ -50,7 +50,7 @@ by you. They are not redistributed here.
    Choose **Download prebuilt (recommended)** when asked how to get the
    runtime. Downloading takes a few minutes; building it yourself takes hours.
    The other games ask for what they need: a retail installer, a disc image, a
-   Steam folder or a zip archive.
+   Steam folder or a zip archive (some download it for you).
 5. **Play.** When the setup checklist is all green, click **Play** in the hub,
    or open the game's app from your Applications folder.
 

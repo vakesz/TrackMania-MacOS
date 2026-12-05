@@ -19,7 +19,7 @@
   "user_subdir": "TrackMania",
   "save_dirs": ["TrackMania"],
   "needs_tmloader": false,
-  "source_url": null,
+  "source_url": "https://archive.org/download/trackmania-original-win10-community-repack/TrackMania_Win_EN_Win10-Community-Repack.zip",
   "source_sha256": "123d63fc4e68c631314c3782ec4e7b030e07dc4260f2e0ff5c73cbc874cf214a",
   "source_size": 428723317,
   "source_archive": {
@@ -94,9 +94,9 @@
     "GameData/Tracks/Replays/Downloaded"
   ],
   "track_pack": {
-    "url": "https://archive.org/download/track-mania-original-exchange-tracks/TrackMania%20Original%20Exchange%20tracks.rar",
-    "sha256": "4e8362c170cbcb60ee3d98b16a91d088d84cdce36f26de23d0fd158051f4fb84",
-    "size": 98214129,
+    "url": "https://archive.org/download/trackmania-original-win10-community-repack/TrackMania%20Original%20Exchange%20tracks.zip",
+    "sha256": "d4ab3249425bf728aaefa933aeb3f11aa861eebd28d6d8ec7556e85f432ed33b",
+    "size": 100777607,
     "root": "TrackMania Original Exchange tracks",
     "into": "GameData/Tracks/Challenges/Downloaded",
     "suffix": ".Challenge.Gbx",
@@ -109,6 +109,5 @@
   "cd_key_in_system_config": true,
   "link_url": "https://www.myabandonware.com/game/trackmania-gcf",
   "link_label": "TrackMania Original on My Abandonware",
-  "installer_note": "Choose TrackMania_Win_EN_Win10-Community-Repack.zip, the TrackMania Win10 Community Repack you downloaded. The hub checks that it is the exact file it knows before unpacking it.",
-  "notes": "Installs from the TrackMania Win10 Community Repack, a zip of the installed game you download yourself; the hub links to where it is offered. Its game files no longer use StarForce copy protection, and the hub leaves out the protection's leftover files, the bundled dgVoodoo graphics wrapper and the previous owner's profile and settings. Five game files are then marked as compatible with memory protection, and the game executable is patched to skip a broken call that the protection's removal left in, which stopped the game at start. The hub also offers about 24,700 community tracks. Enter your player key with Register Player Key; Play stays off until the game has it."
+  "notes": "Downloads the TrackMania Win10 Community Repack, a zip of the installed game, from a copy on archive.org; the hub links to where it is offered. Its game files no longer use StarForce copy protection, and the hub leaves out the protection's leftover files, the bundled dgVoodoo graphics wrapper and the previous owner's profile and settings. Five game files are then marked as compatible with memory protection, and the game executable is patched to skip a broken call that the protection's removal left in, which stopped the game at start. About 24,700 community tracks are added too. Enter your player key with Register Player Key; Play stays off until the game has it. To use a copy of the repack you downloaded yourself, import it with trackmania-mac import."
 }

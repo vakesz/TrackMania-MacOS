@@ -187,6 +187,21 @@ class StorageTests(unittest.TestCase):
         self.assertGreater(self.clean("downloads"), 0)
         self.assertFalse(folder.exists())
 
+    def test_the_downloaded_game_archive_of_an_archive_title_is_named(self):
+        folder = self.cache / "games/tm-original"
+        self.file(folder / "TrackMania_Win_EN_Win10-Community-Repack.zip", "12345")
+        self.file(folder / "TrackMania-Original-Exchange-tracks.zip", "123")
+        downloads = storage.preview()["downloads"]
+        self.assertEqual(
+            sorted((item["label"], item["bytes"]) for item in downloads["items"]),
+            [
+                ("TrackMania Original community tracks", 3),
+                ("TrackMania Original game archive", 5),
+            ],
+        )
+        self.assertGreater(self.clean("downloads"), 0)
+        self.assertFalse(folder.exists())
+
     def test_a_running_operation_blocks_downloads_and_runtimes(self):
         installer = self.file(self.cache / "directx_Jun2010_redist.exe")
         stale = self.runtime_folder("0.1.0")

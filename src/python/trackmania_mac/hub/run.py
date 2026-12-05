@@ -16,9 +16,10 @@ Only rename-apps accepts --app-name NAME or --reset-app-name, exactly one of
 them; it renames the title's installed apps (trackmania-mac rename-apps).
 Only import accepts --track-pack on|off, and only for a title with a track pack;
 it sets TRACKMANIA_MAC_TRACK_PACK, which is otherwise never inherited (off).
-install-disc, offered instead of import for a disk-image title that pins its
-disc image (disc-download), takes no flags: it runs `trackmania-mac import
---download-disc` with the track pack on, since it installs everything.
+install-download, offered instead of import for a disk-image or archive title
+that pins a copy of its disc image or game archive (source-download), takes no
+flags: it runs `trackmania-mac import --download` with the track pack on, since
+it installs everything.
 No action runs while files of an earlier release wait to move; `migrate` moves
 them (trackmania-mac migrate), and it and `clean` (trackmania-mac clean) are the
 only commands that are not per title.
@@ -216,8 +217,8 @@ def run(
         _exec(cli, ["app"], title_id)
     if action_id == "import":
         _exec(cli, ["import", source], title_id, track_pack=track_pack)  # type: ignore[list-item]  # validated non-empty above
-    if action_id == "install-disc":
-        _exec(cli, ["import", "--download-disc"], title_id, track_pack="on")
+    if action_id == "install-download":
+        _exec(cli, ["import", "--download"], title_id, track_pack="on")
     if action_id == "doctor":
         _exec(cli, ["doctor"], title_id)
     if action_id == "diagnostics":

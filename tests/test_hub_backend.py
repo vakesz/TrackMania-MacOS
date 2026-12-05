@@ -157,13 +157,12 @@ class HubBackendTests(unittest.TestCase):
             )
             self.assertEqual(titles["tm-sunrise-extreme"]["kind"], "disk-image")
             self.assertEqual(titles["tm-sunrise-extreme"]["status"], "supported")
-            # The player brings the game archive, so nothing is downloaded; the
-            # track pack is offered apart.
+            # The hub downloads the game archive; the track pack is counted apart.
             original = titles["tm-original"]
             self.assertEqual(original["kind"], "archive")
             self.assertEqual(original["status"], "supported")
-            self.assertIsNone(original["sourceSize"])
-            self.assertIn("Win10-Community-Repack.zip", original["installerNote"])
+            self.assertEqual(original["sourceSize"], 428723317)
+            self.assertIsNone(original["installerNote"])
             self.assertEqual(
                 original["link"],
                 {
@@ -680,7 +679,8 @@ class HubBackendTests(unittest.TestCase):
         self.assertTrue(actions[0]["primary"])
 
     def test_archive_titles_offer_the_archive_import(self):
-        title = registry.get("tm-original")
+        # Without a copy to download, an archive title asks for the player's zip.
+        title = registry.get("tm-original")._replace(source_url=None)
         items = {
             name: state.Probe(True, "") for name in ("runtime", "prefix", "directx", "renderer")
         }
@@ -1039,16 +1039,25 @@ class HubBackendTests(unittest.TestCase):
         )
         return items
 
-    def test_a_downloadable_disc_offers_install_disc_instead_of_import(self):
+    def test_a_downloadable_source_offers_install_download_instead_of_import(self):
         extreme, original = registry.get("tm-sunrise-extreme"), registry.get("tm-original")
-        self.assertIn("disc-download", extreme.components)
-        self.assertNotIn("disc-download", original.components)
+        self.assertIn("source-download", extreme.components)
+        self.assertIn("source-download", original.components)
+        expected = [
+            {
+                "id": "install-download",
+                "label": "Download and Install",
+                "primary": True,
+                "kind": "install",
+            }
+        ]
+        self.assertEqual(snapshot._base_actions(original, self.platform_items()), expected)
         base = snapshot._base_actions(extreme, self.platform_items())
         self.assertEqual(
             base,
             [
                 {
-                    "id": "install-disc",
+                    "id": "install-download",
                     "label": "Download and Install",
                     "primary": True,
                     "kind": "install",
@@ -1065,51 +1074,59 @@ class HubBackendTests(unittest.TestCase):
             [a["id"] for a in snapshot._base_actions(extreme, self.platform_items(game=True))],
             ["install-apps"],
         )
-        # A disk-image title without a pinned disc image keeps the file picker.
-        self.assertEqual(
-            [a["id"] for a in snapshot._base_actions(original, self.platform_items())], ["import"]
-        )
+        # A disk-image or archive title without a pinned copy keeps the file picker.
+        for title in (extreme, original):
+            plain = title._replace(source_url=None)
+            self.assertNotIn("source-download", plain.components)
+            self.assertEqual(
+                [a["id"] for a in snapshot._base_actions(plain, self.platform_items())],
+                ["import"],
+            )
 
-    def test_install_disc_runs_the_download_import_with_the_tracks(self):
-        with (
-            mock.patch.dict(os.environ, {"TRACKMANIA_MAC_TRACK_PACK": "off"}),
-            mock.patch.object(hub_run, "available_action_ids", return_value={"install-disc"}),
-            mock.patch.object(hub_run.os, "execve", side_effect=KeyboardInterrupt) as execve,
-            self.assertRaises(KeyboardInterrupt),
-        ):
-            hub_run.run("tm-sunrise-extreme", "install-disc", None)
-        command, env = execve.call_args.args[1], execve.call_args.args[2]
-        self.assertTrue(command[1].endswith("src/shell/cli/trackmania-mac"))
-        self.assertEqual(command[2:], ["import", "--download-disc"])
-        self.assertEqual(env["TRACKMANIA_MAC_TRACK_PACK"], "on")
-        self.assertEqual(env["TRACKMANIA_MAC_TITLE"], "tm-sunrise-extreme")
+    def test_install_download_runs_the_download_import_with_the_tracks(self):
+        for title_id in ("tm-sunrise-extreme", "tm-original"):
+            with (
+                self.subTest(title=title_id),
+                mock.patch.dict(os.environ, {"TRACKMANIA_MAC_TRACK_PACK": "off"}),
+                mock.patch.object(
+                    hub_run, "available_action_ids", return_value={"install-download"}
+                ),
+                mock.patch.object(hub_run.os, "execve", side_effect=KeyboardInterrupt) as execve,
+                self.assertRaises(KeyboardInterrupt),
+            ):
+                hub_run.run(title_id, "install-download", None)
+            command, env = execve.call_args.args[1], execve.call_args.args[2]
+            self.assertTrue(command[1].endswith("src/shell/cli/trackmania-mac"))
+            self.assertEqual(command[2:], ["import", "--download"])
+            self.assertEqual(env["TRACKMANIA_MAC_TRACK_PACK"], "on")
+            self.assertEqual(env["TRACKMANIA_MAC_TITLE"], title_id)
 
-    def test_install_disc_takes_no_flags_and_needs_the_offer(self):
+    def test_install_download_takes_no_flags_and_needs_the_offer(self):
         with tempfile.NamedTemporaryFile(suffix=".iso") as source:
             for title_id, action, kwargs, available, message in (
                 (
                     "tm-sunrise-extreme",
-                    "install-disc",
+                    "install-download",
                     {"source": source.name},
-                    {"install-disc"},
+                    {"install-download"},
                     "does not accept --source",
                 ),
                 (
                     "tm-sunrise-extreme",
-                    "install-disc",
+                    "install-download",
                     {"track_pack": "on"},
-                    {"install-disc"},
+                    {"install-download"},
                     "does not accept --track-pack",
                 ),
-                # The snapshot offers install-disc, not import, for a downloadable disc.
+                # The snapshot offers install-download, not import, for a downloadable source.
                 (
                     "tm-sunrise-extreme",
                     "import",
                     {"source": source.name},
-                    {"install-disc"},
+                    {"install-download"},
                     "not currently available",
                 ),
-                ("tm-original", "install-disc", {}, {"import"}, "not currently available"),
+                ("tm-turbo", "install-download", {}, {"import"}, "not currently available"),
             ):
                 stderr = io.StringIO()
                 with (
@@ -1145,7 +1162,7 @@ class HubBackendTests(unittest.TestCase):
                 {"tm-sunrise-extreme", "tm-original"},
             )
             self.assertEqual(
-                packs["tm-original"], {"label": "about 24,700 community tracks", "size": 98214129}
+                packs["tm-original"], {"label": "about 24,700 community tracks", "size": 100777607}
             )
 
     def test_action_labels_are_title_case(self):

@@ -6,21 +6,13 @@ symlinks or special files recorded in an entry's Unix attributes.
 `tar_entries` refuses tar entries other than regular files and folders.
 `member_name` refuses absolute, `..`, backslash and control-character paths.
 `label` starts each error message, so each module keeps its own wording.
-
-`rar_as_tar` reads a RAR4 archive (only track packs use it) with macOS's own
-`/usr/bin/bsdtar` (libarchive), which rewrites every entry, unchanged, as a pax
-tar in an unlinked temporary file: no name is altered (`-P`), and symlinks or
-links stay links, so `tar_entries` and `member_name` refuse them as for any tar.
 """
 
 from __future__ import annotations
 
 import functools
-import os
 import stat
-import subprocess
 import tarfile
-import tempfile
 import typing
 import unicodedata
 import zipfile
@@ -28,12 +20,6 @@ import zipfile
 FILE_MODE = 0o644
 DIR_MODE = 0o755
 ZIP_MAGIC = b"PK\x03\x04"
-RAR4_MAGIC = b"Rar!\x1a\x07\x00"
-# Shipped with macOS; an absolute path, so PATH never picks another program.
-BSDTAR = "/usr/bin/bsdtar"
-# The most a pax tar adds to each entry: its headers and the padding of its data.
-TAR_ENTRY_OVERHEAD = 2048
-CHUNK = 1024 * 1024
 # Zip compression methods accepted.
 ZIP_METHODS = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
 # ZipInfo.create_system of an entry whose external attributes hold a Unix mode.
@@ -86,53 +72,6 @@ def tar_entries(tar: tarfile.TarFile, label: str = "Overlay") -> typing.Iterator
             member.mode,
             functools.partial(tar.extractfile, member),
         )
-
-
-def rar_as_tar(stream: typing.BinaryIO, limit: int, label: str) -> typing.BinaryIO:
-    """The RAR archive STREAM (a file, read from its start) as a pax tar.
-
-    bsdtar reads the archive from STREAM's own descriptor, the one that was
-    hashed, and writes into an unlinked temporary file, which the caller
-    closes. ValueError when bsdtar fails or writes more than LIMIT bytes."""
-    # bsdtar reads the descriptor itself, so its own offset must be the start:
-    # a buffered seek back into what was already read leaves it elsewhere.
-    descriptor = stream.fileno()
-    os.lseek(descriptor, 0, os.SEEK_SET)
-    output = tempfile.TemporaryFile()
-    errors = tempfile.TemporaryFile()
-    try:
-        process = subprocess.Popen(
-            [BSDTAR, "-c", "-f", "-", "--format", "pax", "-P", "@-"],
-            stdin=descriptor,
-            stdout=subprocess.PIPE,
-            stderr=errors,
-            env={"LC_ALL": "C", "PATH": "/usr/bin:/bin"},
-        )
-        pipe = typing.cast(typing.IO[bytes], process.stdout)
-        with pipe:
-            written = 0
-            for chunk in iter(lambda: pipe.read(CHUNK), b""):
-                written += len(chunk)
-                if written > limit:
-                    process.kill()
-                    process.wait()
-                    raise ValueError("The {} unpacks to more than it may".format(label.lower()))
-                output.write(chunk)
-        if process.wait() != 0:
-            errors.seek(0)
-            detail = errors.read(4096).decode("utf-8", "replace").strip().splitlines()
-            raise ValueError(
-                "Cannot read the {} RAR archive{}".format(
-                    label.lower(), ": " + detail[0] if detail else ""
-                )
-            )
-        output.seek(0)
-        return output
-    except BaseException:
-        output.close()
-        raise
-    finally:
-        errors.close()
 
 
 def member_name(name: str, label: str = "overlay") -> str:

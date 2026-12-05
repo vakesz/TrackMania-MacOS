@@ -215,6 +215,29 @@ if grep -Eq '<explorer>|<--desktop>' "$CALL_LOG"; then
   exit 1
 fi
 
+# The display presets at their defaults change nothing: no Retina mode write,
+# the project's own D9VK config, no derived config file.
+if grep -Fq 'Mac Driver' "$CALL_LOG"; then
+  echo 'the default resolution touched the Mac driver settings' >&2; exit 1
+fi
+test ! -e "${FAKE_PREFIX}/.trackmania-mac-dxvk.conf"
+# A frame rate preset launches with the derived config; Retina turns on the
+# Mac driver's Retina mode and waits for the server before the launch. A
+# resolution that cannot be applied (no settings file here) only warns.
+: >"$CALL_LOG"
+TRACKMANIA_MAC_FRAME_RATE=60 TRACKMANIA_MAC_RESOLUTION=retina "${PROJECT_DIR}/src/shell/cli/trackmania-mac" play-vanilla >/dev/null 2>&1
+grep -Fq "dxvk_conf=${FAKE_PREFIX}/.trackmania-mac-dxvk.conf" "$CALL_LOG"
+grep -Fxq 'd3d9.maxFrameRate = 60' "${FAKE_PREFIX}/.trackmania-mac-dxvk.conf"
+grep -Fq '<reg><add><HKCU\Software\Wine\Mac Driver></v><RetinaMode></t><REG_SZ></d><y></f>' "$CALL_LOG"
+test "$(grep -c '^server=' "$CALL_LOG")" = 3
+TRACKMANIA_MAC_WINDOW_SIZE=1280x720 TRACKMANIA_MAC_RESOLUTION=retina "${PROJECT_DIR}/src/shell/cli/trackmania-mac" play-vanilla >/dev/null 2>&1
+DXVK_CONFIG_FILE=/custom.conf TRACKMANIA_MAC_FRAME_RATE=unlimited "${PROJECT_DIR}/src/shell/cli/trackmania-mac" play-vanilla >/dev/null 2>&1
+grep -Fq "dxvk_conf=/custom.conf" "$CALL_LOG"
+rm -f "${FAKE_PREFIX}/.trackmania-mac-dxvk.conf"
+if TRACKMANIA_MAC_FRAME_RATE=120 "${PROJECT_DIR}/src/shell/cli/trackmania-mac" play-vanilla >/dev/null 2>&1; then
+  echo 'play accepted an unknown frame rate' >&2; exit 1
+fi
+
 # The native helper creates the virtual desktop, not a host explorer command.
 : >"$CALL_LOG"
 TRACKMANIA_MAC_WINDOW_SIZE=1280x720 "${PROJECT_DIR}/src/shell/cli/trackmania-mac" play-vanilla /test-argument
@@ -410,8 +433,22 @@ grep -Fxq "$(config_setting TRACKMANIA_MAC_WINDOW_SIZE 1280x720)" "$LAUNCHER_CON
 grep -Fxq "$(config_setting TRACKMANIA_MAC_AUDIO off)" "$LAUNCHER_CONFIG"
 grep -Fxq "$(config_setting TRACKMANIA_MAC_X87 on)" "$LAUNCHER_CONFIG"
 test "$(wc -l <"$LAUNCHER_CONFIG")" = "$lines_before"
+defaults_output="$("${PROJECT_DIR}/src/shell/cli/trackmania-mac" defaults --resolution native --frame-rate 60)"
+grep -Fq 'Resolution for TrackMania Nations Forever: native' <<<"$defaults_output"
+grep -Fq 'Frame rate for TrackMania Nations Forever: 60' <<<"$defaults_output"
+grep -Fxq "$(config_setting TRACKMANIA_MAC_RESOLUTION native)" "$LAUNCHER_CONFIG"
+grep -Fxq "$(config_setting TRACKMANIA_MAC_FRAME_RATE 60)" "$LAUNCHER_CONFIG"
+# A launcher an earlier release installed records neither; the change adds it.
+grep -Fv -e TRACKMANIA_MAC_RESOLUTION -e TRACKMANIA_MAC_FRAME_RATE "$LAUNCHER_CONFIG" >"${TEST_ROOT}/installation.old"
+cat "${TEST_ROOT}/installation.old" >"$LAUNCHER_CONFIG"
+"${PROJECT_DIR}/src/shell/cli/trackmania-mac" defaults --frame-rate display >/dev/null
+grep -Fxq "$(config_setting TRACKMANIA_MAC_FRAME_RATE display)" "$LAUNCHER_CONFIG"
+if grep -Fq TRACKMANIA_MAC_RESOLUTION "$LAUNCHER_CONFIG"; then
+  echo 'defaults added a setting it was not given' >&2; exit 1
+fi
+"${PROJECT_DIR}/src/shell/cli/trackmania-mac" defaults --resolution game --frame-rate game >/dev/null
 cp "$LAUNCHER_CONFIG" "${TEST_ROOT}/installation.saved"
-for arguments in '--audio loud' '--window-size 0x720' '--x87' '--bogus on' '' '--audio on --audio off'; do
+for arguments in '--resolution 4k' '--frame-rate 120' '--resolution' '--audio loud' '--window-size 0x720' '--x87' '--bogus on' '' '--audio on --audio off'; do
   # shellcheck disable=SC2086 # Each case is a list of words.
   if "${PROJECT_DIR}/src/shell/cli/trackmania-mac" defaults $arguments >/dev/null 2>&1; then
     echo "defaults accepted: $arguments" >&2; exit 1

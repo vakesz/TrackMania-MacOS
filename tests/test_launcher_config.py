@@ -143,6 +143,8 @@ class LaunchOptionTests(unittest.TestCase):
             "AUDIO": ("on", "off", "On", ""),
             "X87": ("on", "off", "yes"),
             "RENDERER": ("d9vk", "wined3d-vulkan", "wined3d-gl", "metal"),
+            "RESOLUTION": ("game", "native", "retina", "4k", "Native", ""),
+            "FRAME_RATE": ("game", "display", "60", "unlimited", "120", "vsync", ""),
         }
         for key, values in cases.items():
             for value in values:

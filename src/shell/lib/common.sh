@@ -57,7 +57,8 @@ readonly TRACKMANIA_MAC_EXPLICIT_APPS
 # environment (or this launcher's own config) is the user's choice; for the others
 # install_app keeps what the launcher it replaces recorded, so reinstalling the
 # apps never resets the game defaults chosen in the hub.
-readonly TRACKMANIA_MAC_LAUNCH_SETTINGS=(TRACKMANIA_MAC_WINDOW_SIZE TRACKMANIA_MAC_AUDIO TRACKMANIA_MAC_X87 TRACKMANIA_MAC_RENDERER)
+readonly TRACKMANIA_MAC_LAUNCH_SETTINGS=(TRACKMANIA_MAC_WINDOW_SIZE TRACKMANIA_MAC_AUDIO TRACKMANIA_MAC_X87 TRACKMANIA_MAC_RENDERER
+  TRACKMANIA_MAC_RESOLUTION TRACKMANIA_MAC_FRAME_RATE)
 TRACKMANIA_MAC_EXPLICIT_LAUNCH_OPTIONS=" "
 for _trackmania_mac_name in "${TRACKMANIA_MAC_LAUNCH_SETTINGS[@]}"; do
   if test -n "${!_trackmania_mac_name:-}"; then
@@ -203,6 +204,14 @@ unset _trackmania_mac_app_file _trackmania_mac_settings_app_file
 # and clips the game's fixed-size menu, so use it only when a fixed window is
 # wanted.
 : "${TRACKMANIA_MAC_WINDOW_SIZE:=fullscreen}"
+# The display presets (issue #33), applied by play_target. "game" leaves the
+# game's own full-screen size, the Mac driver's Retina mode and the D9VK frame
+# pacing as they are. With fullscreen, "native" and "retina" set the game's
+# full-screen size to the main display's, in points or (with Wine's Retina mode)
+# pixels: trackmania_mac.install.display_config. The frame rate overrides the
+# game's VSync and can cap it with D9VK: trackmania_mac.session.dxvk_config.
+: "${TRACKMANIA_MAC_RESOLUTION:=game}"
+: "${TRACKMANIA_MAC_FRAME_RATE:=game}"
 : "${TRACKMANIA_MAC_AUDIO:=on}"
 # Session diagnostics for make diag: game state, frame rate and CPU in the play log
 : "${TRACKMANIA_MAC_DIAG:=off}"
@@ -450,6 +459,8 @@ launch_option_valid() {
   case "$1" in
     TRACKMANIA_MAC_AUDIO|TRACKMANIA_MAC_X87) case "$2" in on|off) return 0 ;; esac ;;
     TRACKMANIA_MAC_RENDERER) case "$2" in d9vk|wined3d-vulkan|wined3d-gl) return 0 ;; esac ;;
+    TRACKMANIA_MAC_RESOLUTION) case "$2" in game|native|retina) return 0 ;; esac ;;
+    TRACKMANIA_MAC_FRAME_RATE) case "$2" in game|display|60|unlimited) return 0 ;; esac ;;
     TRACKMANIA_MAC_WINDOW_SIZE)
       test "$2" = fullscreen && return 0
       [[ "$2" =~ ^[1-9][0-9]{0,4}x[1-9][0-9]{0,4}$ ]] && test "${2%x*}" -le 65535 && test "${2#*x}" -le 65535 && return 0
@@ -469,6 +480,10 @@ validate_launch_options() {
     || die "Unknown TRACKMANIA_MAC_RENDERER: $TRACKMANIA_MAC_RENDERER (use d9vk, wined3d-vulkan or wined3d-gl)"
   launch_option_valid TRACKMANIA_MAC_WINDOW_SIZE "$TRACKMANIA_MAC_WINDOW_SIZE" \
     || die "Invalid TRACKMANIA_MAC_WINDOW_SIZE: use fullscreen or WIDTHxHEIGHT, with dimensions 1..65535."
+  launch_option_valid TRACKMANIA_MAC_RESOLUTION "$TRACKMANIA_MAC_RESOLUTION" \
+    || die "Unknown TRACKMANIA_MAC_RESOLUTION: $TRACKMANIA_MAC_RESOLUTION (use game, native or retina)"
+  launch_option_valid TRACKMANIA_MAC_FRAME_RATE "$TRACKMANIA_MAC_FRAME_RATE" \
+    || die "Unknown TRACKMANIA_MAC_FRAME_RATE: $TRACKMANIA_MAC_FRAME_RATE (use game, display, 60 or unlimited)"
 }
 
 download_verified() (

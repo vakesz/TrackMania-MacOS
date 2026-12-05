@@ -1258,14 +1258,23 @@ class Upstream:
         (self.root / "logs").mkdir()
         for name in ("install.log", "connect.log", "start.log", "session.tsv"):
             (self.root / "logs" / name).write_text("log\n")
-        (self.support / "runtime/0.3.0/bin").mkdir(parents=True)
-        (self.support / "runtime/0.3.0/bin/wine").write_text("wine")
+        # What its tools/build-runtime.sh installs (and its release archive holds).
+        runtime = self.support / "runtime/0.3.0"
+        for folder in ("bin", "lib/wine", "lib/dxvk/x64", "share/wine", "libexec", "licenses"):
+            (runtime / folder).mkdir(parents=True)
+        (runtime / "bin/wine").write_text("wine")
+        (runtime / "build-info.txt").write_text("Trackmania2020-MacOS runtime 0.3.0\n")
+        (runtime / "sources.json").write_text("{}")
         (self.support / "runtime/0.4.0.partial/bin").mkdir(parents=True)
         (self.support / "launcher/bin").mkdir(parents=True)
         (self.support / "launcher/bin/tm2020").write_text("#!/bin/bash\n")
         (self.support / "launcher/config").mkdir()
+        (self.support / "launcher/config/dxvk.conf").write_text("dxgi.customVendorId = 1002\n")
         (self.support / "launcher/VERSION").write_text("0.3.0\n")
         self.cache.mkdir(parents=True)
+        # Left by its install.sh run from GitHub when the run was cut short.
+        (self.cache / "source-v0.3.0/bin").mkdir(parents=True)
+        (self.cache / "source-v0.3.0/install.sh").write_text("#!/bin/bash\n")
         (self.cache / "UbisoftConnectInstaller.exe").write_bytes(b"MZ")
         (self.cache / "trackmania2020-macos-0.3.0-runtime.tar.xz").write_bytes(b"xz")
         documents = self.home / "Documents"
@@ -1349,8 +1358,10 @@ class PortTests(Base):
             os.readlink(profile / "OpenplanetNext"), str(port.saves / "OpenplanetNext")
         )
         self.assertEqual((port.new_prefix / "Trackmania.dxvk-cache").read_bytes(), b"state")
-        for gone in (port.app, port.root, self.home / "Games", port.support, port.cache):
+        for gone in (port.app, port.root, port.support, port.cache):
             self.assertFalse(os.path.lexists(gone), gone)
+        # ~/Games is the user's folder: it stays, even empty.
+        self.assertEqual(list((self.home / "Games").iterdir()), [])
         self.assertEqual(relocate.status(self.home)["state"], "none")
         self.assertFalse(any(line.startswith("Kept") for line in self.messages), self.messages)
         self.assertFalse(any("warning" in line for line in self.messages), self.messages)
@@ -1387,6 +1398,47 @@ class PortTests(Base):
         self.assertFalse(os.path.lexists(port.support / "runtime/0.3.0"))
         self.assertFalse(os.path.lexists(port.cache / "UbisoftConnectInstaller.exe"))
         self.assertTrue((port.app / "Contents/MacOS/tm2020").is_file())
+
+    def test_folders_with_names_its_project_never_writes_are_kept_whole(self):
+        port = self.port
+        strays = {
+            # A runtime folder with bin/wine but something else beside it.
+            port.support / "runtime/0.3.0/notes.txt": port.support / "runtime/0.3.0",
+            # An unfinished runtime holding something no runtime has.
+            port.support / "runtime/0.4.0.partial/Documents/mine.txt": (
+                port.support / "runtime/0.4.0.partial"
+            ),
+            # The launcher's config folder with more than the upstream file.
+            port.support / "launcher/config/secrets.txt": port.support / "launcher",
+            port.support / "launcher.partial/config/other.conf": port.support / "launcher.partial",
+            # A source-v folder that is not a copy of the repository.
+            port.cache / "source-v0.3.0/photos/me.jpg": port.cache / "source-v0.3.0",
+        }
+        for path in strays:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("mine")
+        self.migrate()
+        self.assert_moved()
+        kept = "\n".join(line for line in self.messages if line.startswith("Kept"))
+        for path, folder in strays.items():
+            self.assertTrue(path.is_file(), path)
+            self.assertIn(f"Kept {folder} (", kept)
+        self.assertTrue((port.support / "launcher/bin/tm2020").is_file())
+        self.assertTrue((port.support / "runtime/0.3.0/bin/wine").is_file())
+        self.assertTrue((self.home / "Games").is_dir())
+
+    def test_a_launcher_whose_config_is_a_link_is_kept(self):
+        port = self.port
+        outside = self.home / "Elsewhere"
+        outside.mkdir()
+        (outside / "dxvk.conf").write_text("mine")
+        (port.support / "launcher/config/dxvk.conf").unlink()
+        (port.support / "launcher/config").rmdir()
+        (port.support / "launcher/config").symlink_to(outside, target_is_directory=True)
+        self.migrate()
+        self.assert_moved()
+        self.assertTrue((port.support / "launcher/bin/tm2020").is_file())
+        self.assertEqual((outside / "dxvk.conf").read_text(), "mine")
 
     def test_an_app_of_another_install_stays(self):
         port = self.port

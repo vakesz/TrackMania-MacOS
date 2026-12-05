@@ -1,13 +1,15 @@
 """Downloads that cannot be pinned to a hash: Ubisoft Connect's and Openplanet's installers.
 
 Both vendors publish only their latest build, so there is no fixed file to pin in
-config/titles. Instead every download here must come over https from a host in
-ALLOWED_HOSTS (checked again after redirects), start like a Windows program, and,
-where the vendor signs it, carry a valid Authenticode signature from the expected
-publisher (install/authenticode.py). Openplanet's installer is not signed, so it is
-trusted on https and the host allow-list alone; tests/test_supply_chain.py labels
-that exception. openplanet.dev serves only the version page, which is parsed for a
-version number and never run.
+config/titles. Instead every download here must come over https from the one host
+its source allows (checked again after redirects), start like a Windows program,
+and, where the vendor signs it, carry a valid Authenticode signature from the
+expected publisher (install/authenticode.py). Openplanet's installer is not signed,
+so it is trusted on https and the host allow-list alone; tests/test_supply_chain.py
+labels that exception. openplanet.dev serves only the version page, which is parsed
+for a version number and never run. Every transfer has an overall time limit and
+fails when it stalls (below 1 KB/s for a minute), so a hung server cannot hold
+Install or Play.
 
 Usage: python -m trackmania_mac.install.unpinned fetch KIND DEST [VERSION]
        python -m trackmania_mac.install.unpinned openplanet-plan PREFIX GAME_DIR GAME_EXE [--force]
@@ -28,7 +30,8 @@ import urllib.parse
 
 from trackmania_mac.install import authenticode, connect
 
-ALLOWED_HOSTS = frozenset({"static3.cdn.ubi.com", "cdn.openplanet.dev", "openplanet.dev"})
+# By absolute path, so a curl earlier in PATH is never run.
+CURL = "/usr/bin/curl"
 CONNECT_INSTALLER_FILE = "UbisoftConnectInstaller.exe"
 OPENPLANET_INSTALLER_FILE = "OpenplanetNext.exe"
 _VERSION = re.compile(r"[0-9]{1,4}(?:\.[0-9]{1,6}){1,3}")
@@ -38,6 +41,8 @@ _VERSION_HEADING = re.compile(
 )
 _PAGE_MAX_BYTES = 2 << 20
 _PAGE_SECONDS = 5
+# A transfer slower than this many bytes a second for this many seconds fails.
+_SPEED_LIMIT = ("--speed-limit", "1024", "--speed-time", "60")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -47,7 +52,10 @@ class Source:
     # Allowed Authenticode signers (subject O=); None for an unsigned vendor.
     publishers: frozenset[str] | None
     max_bytes: int
+    max_seconds: int  # the whole download, retries included
+    host: str  # the only host the installer may come from
     version_page: str | None = None
+    version_host: str | None = None  # the only host the version page may come from
 
 
 SOURCES = {
@@ -56,15 +64,24 @@ SOURCES = {
         url="https://static3.cdn.ubi.com/orbit/launcher_installer/UbisoftConnectInstaller.exe",
         publishers=frozenset({"UBISOFT ENTERTAINMENT INC."}),
         max_bytes=512 << 20,
+        max_seconds=30 * 60,
+        host="static3.cdn.ubi.com",
     ),
     "openplanet": Source(
         label="Openplanet installer",
         url="https://cdn.openplanet.dev/builds/next/OpenplanetNext_{version}.exe",
         publishers=None,
         max_bytes=128 << 20,
+        max_seconds=120,
+        host="cdn.openplanet.dev",
         version_page="https://openplanet.dev/download/next",
+        version_host="openplanet.dev",
     ),
 }
+# Every host any source may use (tests/test_supply_chain.py keeps this exact).
+ALLOWED_HOSTS = frozenset(
+    host for source in SOURCES.values() for host in (source.host, source.version_host) if host
+)
 
 
 class DownloadError(Exception):
@@ -75,24 +92,27 @@ class SignatureError(DownloadError):
     """The file arrived but its signature could not be verified; it is kept."""
 
 
-def _check_url(url: str) -> None:
+def _check_url(url: str, host: str) -> None:
     parsed = urllib.parse.urlsplit(url)
-    if parsed.scheme != "https" or parsed.hostname not in ALLOWED_HOSTS:
+    if parsed.scheme != "https" or parsed.hostname != host:
         raise DownloadError(f"refused a download from {parsed.hostname or url}")
 
 
-def _curl(url: str, output: pathlib.Path, max_bytes: int, extra: list[str]) -> None:
-    _check_url(url)
+def _curl(
+    url: str, host: str, output: pathlib.Path, max_bytes: int, max_seconds: int, extra: list[str]
+) -> None:
+    _check_url(url, host)
     command = [
-        "curl", "-q", "--fail", "--location", "--proto", "=https", "--proto-redir", "=https",
-        "--max-redirs", "3", "--max-filesize", str(max_bytes), *extra,
+        CURL, "-q", "--fail", "--location", "--proto", "=https", "--proto-redir",
+        "=https", "--max-redirs", "3", "--max-filesize", str(max_bytes),
+        "--max-time", str(max_seconds), *_SPEED_LIMIT, *extra,
         "--write-out", "%{url_effective}", "--output", str(output), url,
     ]  # fmt: skip
     result = subprocess.run(command, stdout=subprocess.PIPE, text=True, check=False)
     if result.returncode != 0:
         raise DownloadError(f"the download failed (curl exit {result.returncode}): {url}")
-    # Redirects stay on https (--proto-redir); the final host must be allowed too.
-    _check_url(result.stdout.strip())
+    # Redirects stay on https (--proto-redir); the final host must be the same one.
+    _check_url(result.stdout.strip(), host)
     if output.stat().st_size > max_bytes:
         raise DownloadError(f"the download is larger than {max_bytes} bytes: {url}")
 
@@ -135,7 +155,7 @@ def _partial(destination: pathlib.Path) -> pathlib.Path:
         return partial
 
 
-def fetch(kind: str, destination: pathlib.Path, version: str | None = None, *, max_time=None):
+def fetch(kind: str, destination: pathlib.Path, version: str | None = None):
     """Download KIND to DESTINATION and check it; return a sentence about its trust.
 
     A cached DESTINATION that still passes the check is used as it is. A file whose
@@ -154,9 +174,7 @@ def fetch(kind: str, destination: pathlib.Path, version: str | None = None, *, m
     partial = _partial(destination)
     try:
         extra = ["--retry", "2", "--connect-timeout", "20", "--progress-bar"]
-        if max_time:
-            extra += ["--max-time", str(int(max_time))]
-        _curl(url, partial, source.max_bytes, extra)
+        _curl(url, source.host, partial, source.max_bytes, source.max_seconds, extra)
         try:
             trust = verify(kind, partial)
         except SignatureError:
@@ -181,17 +199,19 @@ def latest_version(page: str) -> str | None:
 
 def fetch_latest_version(kind: str = "openplanet") -> str | None:
     """Read the latest version from the vendor's page; None on any failure."""
-    page_url = SOURCES[kind].version_page
-    if page_url is None:
+    page_url, host = SOURCES[kind].version_page, SOURCES[kind].version_host
+    if page_url is None or host is None:
         return None
     with tempfile.TemporaryDirectory(prefix="trackmania-mac-version.") as folder:
         output = pathlib.Path(folder) / "page.html"
         try:
             _curl(
                 page_url,
+                host,
                 output,
                 _PAGE_MAX_BYTES,
-                ["--silent", "--show-error", "--max-time", str(_PAGE_SECONDS)],
+                _PAGE_SECONDS,
+                ["--silent", "--show-error", "--connect-timeout", str(_PAGE_SECONDS)],
             )
             page = output.read_bytes()[:_PAGE_MAX_BYTES].decode("utf-8", "replace")
         except (OSError, DownloadError):

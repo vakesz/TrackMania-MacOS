@@ -64,6 +64,10 @@ EOF
 . "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/lib/commands/connect.sh"
 
 command="${1:-help}"
+# The Openplanet choice in the environment is install's input only (--openplanet
+# sets it). Every other command reads the recorded choice, so a stray export can
+# never make Play, openplanet or the doctor install what the player turned off.
+test "$command" = install || unset TRACKMANIA_MAC_OPENPLANET
 case "$command" in
   hub|titles|diagnostics|help|-h|--help|migrate|relink-apps|clean) ;;
   *)

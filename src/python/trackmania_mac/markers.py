@@ -48,6 +48,7 @@ OPENPLANET = ".trackmania-mac-openplanet"
 # In a title root: whether the player chose Openplanet at install (text on/off).
 OPENPLANET_CHOICE = ".trackmania-mac-openplanet-choice"
 # In a title root: the pid of the shell holding the lock for a Connect session.
+# The session is alive while that shell holds `<this>.lock` (operation_guard.keep).
 CONNECT_SESSION = ".trackmania-mac-connect-session"
 # In a title root: the migration copied ~/Documents folders once.
 DOCUMENTS_IMPORTED = ".trackmania-mac-documents-imported"

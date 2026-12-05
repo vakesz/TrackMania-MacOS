@@ -82,8 +82,9 @@ play_connect() {
 }
 
 # connect_session MODE — the session keeper: the only process holding the lock
-# (and the Connect log's lock, so `clean logs` keeps the log) while Connect
-# runs. Every Wine process it starts has both closed (without_operation_lock).
+# (and the Connect log's lock, so `clean logs` keeps the log, and the session
+# record's lock, which tells a second Play the session is alive) while Connect
+# runs. Every Wine process it starts has all three closed (without_operation_lock).
 connect_session() {
   local mode="$1" wine_bin idle url environment=() line
   case "$mode" in launch|open) ;; *) die "Unknown Connect session mode: $mode" ;; esac

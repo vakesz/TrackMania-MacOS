@@ -128,7 +128,17 @@ PORT_CACHE_FILES = (
     r"UbisoftConnectInstaller\.exe(?:\.partial)?|trackmania2020-macos-[0-9.]+-runtime\.tar\.xz"
 )
 PORT_CACHE_FOLDERS = r"source-v[0-9.]+"
-# runtime/<version> (with bin/wine) or an unfinished runtime/<version>.partial.
+# What its install.sh unpacks into source-v<version>: the top of its repository.
+PORT_SOURCE_CHILDREN = (
+    ".github", ".gitignore", "bin", "config", "docs", "install.sh", "LICENSE", "licenses",
+    "Makefile", "patches", "README.md", "tests", "tools", "VERSION",
+)  # fmt: skip
+# runtime/<version> (with bin/wine) or an unfinished runtime/<version>.partial,
+# holding only what its tools/build-runtime.sh (and so its release archive) puts there.
 PORT_RUNTIME_FOLDERS = r"[0-9]+(?:\.[0-9]+)*(?:\.partial)?"
+PORT_RUNTIME_CHILDREN = (
+    "bin", "lib", "share", "libexec", "licenses", "build-info.txt", "sources.json",
+)  # fmt: skip
 PORT_LAUNCHER_FOLDERS = r"launcher(?:\.partial)?"
 PORT_LAUNCHER_CHILDREN = ("bin", "config", "tools", "VERSION", "LICENSE")
+PORT_LAUNCHER_CONFIG = ("dxvk.conf",)

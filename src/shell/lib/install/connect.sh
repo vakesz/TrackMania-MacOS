@@ -184,7 +184,8 @@ install_ubisoft_connect() {
 }
 
 # openplanet_choice — on or off: TRACKMANIA_MAC_OPENPLANET when install was
-# given --openplanet, else the recorded choice, else on.
+# given --openplanet, else the recorded choice, else on. trackmania-mac unsets
+# the variable for every command but install, so only install sees it.
 openplanet_choice() {
   local file="${TRACKMANIA_MAC_ROOT}/.trackmania-mac-openplanet-choice"
   case "${TRACKMANIA_MAC_OPENPLANET:-}" in

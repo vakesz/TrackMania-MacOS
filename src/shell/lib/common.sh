@@ -815,12 +815,18 @@ without_operation_lock() (
     eval "exec ${TRACKMANIA_MAC_OPERATION_FD}>&-"
   fi
   unset TRACKMANIA_MAC_OPERATION_FD
-  # A Connect session keeper also holds its log's lock (operation_guard keep).
+  # A Connect session keeper also holds its log's lock (operation_guard keep)...
   if test "${TRACKMANIA_MAC_LOG_LOCK_FD+x}" = x; then
     case "$TRACKMANIA_MAC_LOG_LOCK_FD" in ''|*[!0-9]*) die "Invalid log lock descriptor." ;; esac
     eval "exec ${TRACKMANIA_MAC_LOG_LOCK_FD}>&-"
   fi
   unset TRACKMANIA_MAC_LOG_LOCK_FD
+  # ... and the session record's lock, which marks the session alive.
+  if test "${TRACKMANIA_MAC_SESSION_LOCK_FD+x}" = x; then
+    case "$TRACKMANIA_MAC_SESSION_LOCK_FD" in ''|*[!0-9]*) die "Invalid session lock descriptor." ;; esac
+    eval "exec ${TRACKMANIA_MAC_SESSION_LOCK_FD}>&-"
+  fi
+  unset TRACKMANIA_MAC_SESSION_LOCK_FD
   # No exec here: "$@" may be a shell function (exec only replaces external
   # commands). The descriptor above is already closed in this subshell.
   "$@"

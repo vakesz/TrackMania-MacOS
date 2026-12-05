@@ -11,7 +11,9 @@ SOURCES = [
     and p.suffix not in (".pyc", ".png", ".svg")
 ]
 SHELL_CURL = re.compile(r"(?<![\w./-])curl\s+(?![\s]|-q\s)")
-PYTHON_CURL = re.compile(r"""['"]curl['"]\s*,\s*(?!\s|['"]-q['"])""")
+# A Python command list starts with "curl", "/usr/bin/curl" or a CURL constant.
+PYTHON_CURL_START = r"""(?:['"](?:/usr/bin/)?curl['"]|\bCURL)\s*,"""
+PYTHON_CURL = re.compile(PYTHON_CURL_START + r"""\s*(?!\s|['"]-q['"])""")
 
 
 class CurlIgnoresUserConfig(unittest.TestCase):
@@ -29,7 +31,7 @@ class CurlIgnoresUserConfig(unittest.TestCase):
                 if line.lstrip().startswith("#"):
                     continue
                 if path.suffix == ".py":
-                    invocations += len(re.findall(r"""['"]curl['"]\s*,""", line))
+                    invocations += len(re.findall(PYTHON_CURL_START, line))
                     bad = PYTHON_CURL.search(line)
                 else:
                     invocations += len(re.findall(r"(?<![\w./-])curl\s+-", line))
@@ -63,6 +65,14 @@ class UnpinnedDownloads(unittest.TestCase):
         self.assertEqual(
             unpinned.ALLOWED_HOSTS, {"static3.cdn.ubi.com", "cdn.openplanet.dev", "openplanet.dev"}
         )
+        # Each download may come from its own host only.
+        self.assertEqual(
+            {kind: (source.host, source.version_host) for kind, source in unpinned.SOURCES.items()},
+            {
+                "ubisoft-connect": ("static3.cdn.ubi.com", None),
+                "openplanet": ("cdn.openplanet.dev", "openplanet.dev"),
+            },
+        )
         self.assertEqual(
             unpinned.SOURCES["ubisoft-connect"].publishers, {"UBISOFT ENTERTAINMENT INC."}
         )
@@ -72,11 +82,21 @@ class UnpinnedDownloads(unittest.TestCase):
             for url in filter(None, (source.url, source.version_page)):
                 with self.subTest(url=url):
                     self.assertTrue(url.startswith("https://"))
-                    self.assertIn(url.split("/")[2], unpinned.ALLOWED_HOSTS)
+                    self.assertIn(url.split("/")[2], (source.host, source.version_host))
         # openplanet.dev serves only the version page, which is parsed, never run.
         self.assertTrue(
             unpinned.SOURCES["openplanet"].url.startswith("https://cdn.openplanet.dev/")
         )
+
+    def test_the_python_downloads_run_the_system_curl(self):
+        # By absolute path: a curl earlier in PATH is never run.
+        self.assertEqual(self.unpinned.CURL, "/usr/bin/curl")
+        self.assertEqual(self.connect.CURL, "/usr/bin/curl")
+        for module in (self.unpinned, self.connect):
+            text = Path(module.__file__).read_text()
+            with self.subTest(module=module.__name__):
+                self.assertNotRegex(text, r"""['"]curl['"]\s*,""")
+                self.assertRegex(text, r"""\[\s*CURL\s*,\s*['"]-q['"]""")
 
     def test_only_the_connect_flows_fetch_unpinned_files(self):
         allowed = {

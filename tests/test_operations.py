@@ -1015,11 +1015,14 @@ KEEPER = r"""
 import json, os, pathlib, stat, sys, time
 lock = os.environ.get("TRACKMANIA_MAC_OPERATION_FD")
 log_lock = os.environ.get("TRACKMANIA_MAC_LOG_LOCK_FD")
+session_lock = os.environ.get("TRACKMANIA_MAC_SESSION_LOCK_FD")
 info = {
     "pid": os.getpid(),
     "sid": os.getsid(0),
     "lock_open": lock is not None and stat.S_ISREG(os.fstat(int(lock)).st_mode),
     "log_lock_open": log_lock is not None and stat.S_ISREG(os.fstat(int(log_lock)).st_mode),
+    "session_lock_open": session_lock is not None
+    and stat.S_ISREG(os.fstat(int(session_lock)).st_mode),
     "stdin_null": os.fstat(0).st_rdev == os.stat("/dev/null").st_rdev,
 }
 staging = pathlib.Path(sys.argv[1] + ".tmp")
@@ -1128,7 +1131,7 @@ class SessionKeeper(unittest.TestCase):
         # this scratch prefix has no server).
         self.assertEqual(self.cli("wine-active", self.prefix).returncode, guard.EXIT_NO)
 
-    def test_keep_hands_both_locks_to_a_detached_keeper_and_returns(self):
+    def test_keep_hands_its_locks_to_a_detached_keeper_and_returns(self):
         self.prefix.mkdir()
         old = b"x" * launch.ROTATE_BYTES
         self.log.write_bytes(old)
@@ -1143,8 +1146,16 @@ class SessionKeeper(unittest.TestCase):
         self.assertEqual(info["sid"], info["pid"])  # its own session
         self.assertTrue(info["lock_open"])
         self.assertTrue(info["log_lock_open"])
+        self.assertTrue(info["session_lock_open"])
         self.assertTrue(info["stdin_null"])
         self.assertTrue(guard.busy(self.prefix))
+        # The session is alive because the keeper holds the record's lock.
+        self.assertTrue(guard.session_lock_held(self.record))
+        # The record was staged under a fresh name; nothing of it is left beside it.
+        self.assertEqual(
+            sorted(path.name for path in self.root.iterdir() if "session" in path.name),
+            ["session", "session.lock"],
+        )
         self.assertFalse(self.log_lock_free())
         # The full log was rotated before the keeper wrote to a fresh one.
         self.assertEqual(Path(f"{self.log}.1").read_bytes(), old)
@@ -1158,9 +1169,30 @@ class SessionKeeper(unittest.TestCase):
         self.release.touch()
         self.wait_until(lambda: not guard.busy(self.prefix), "the keeper to let the lock go")
         self.assertTrue(self.log_lock_free())
+        self.wait_until(lambda: not guard.session_lock_held(self.record), "the session lock")
         storage.clean_logs(self.logs, reports.append)
         self.assertFalse(self.log.exists())
         self.assertFalse(Path(f"{self.log}.1").exists())
+
+    def test_the_record_is_staged_exclusively_and_never_through_a_link(self):
+        target = self.root / "elsewhere"
+        target.write_text("theirs")
+        # A link at the record itself is replaced, not written through.
+        self.record.symlink_to(target)
+        guard._write_record(self.record, "123\n")
+        self.assertFalse(self.record.is_symlink())
+        self.assertEqual(self.record.read_text(), "123\n")
+        self.assertEqual(target.read_text(), "theirs")
+        # A staging name that is taken (even by a link) is skipped, never opened.
+        planted = self.root / ".session.0000000000000000"
+        planted.symlink_to(target)
+        tokens = iter(["0000000000000000", "1111111111111111"])
+        with mock.patch.object(guard.secrets, "token_hex", lambda _: next(tokens)):
+            guard._write_record(self.record, "456\n")
+        self.assertEqual(self.record.read_text(), "456\n")
+        self.assertEqual(target.read_text(), "theirs")
+        self.assertTrue(planted.is_symlink())
+        self.assertFalse((self.root / ".session.1111111111111111").exists())
 
     def test_keep_needs_the_inherited_lock_and_a_safe_log_folder(self):
         self.prefix.mkdir()

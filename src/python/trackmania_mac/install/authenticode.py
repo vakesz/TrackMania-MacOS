@@ -3,11 +3,13 @@
 Vendors that publish only their latest build (no fixed hash to pin) are trusted through https,
 a host allow-list and this check. Only the standard library and /usr/bin/security are used:
 
-1. The PE security directory holds one WIN_CERTIFICATE with a PKCS#7 SignedData whose content
-   is SpcIndirectDataContent.
+1. The PE security directory holds exactly one WIN_CERTIFICATE (its size is that certificate's,
+   padded with zeros to 8 bytes) with a PKCS#7 SignedData whose content is SpcIndirectDataContent
+   for a PE image. The signer may carry no unsigned attribute but the RFC 3161 timestamp.
 2. The Authenticode image hash (SHA-256 or stronger; SHA-1 is refused) matches its digest, the
    signed messageDigest matches the content, and the RSA PKCS#1 v1.5 signature over the signed
-   attributes is valid for the signer certificate.
+   attributes is valid for the signer certificate (the whole encoded message is compared;
+   keys over 8192 bits or with an exponent other than 65537 are refused).
 3. The signer has the codeSigning EKU and its subject O= is one of the expected publishers.
 4. Code-signing certificates now live for days, so the time that matters is the RFC 3161
    timestamp: its token must be signed by a certificate with the timeStamping EKU, carry the
@@ -45,6 +47,7 @@ DEFAULT_ROOT = (
 
 _OID_SIGNED_DATA = "1.2.840.113549.1.7.2"
 _OID_SPC_INDIRECT_DATA = "1.3.6.1.4.1.311.2.1.4"
+_OID_SPC_PE_IMAGE_DATA = "1.3.6.1.4.1.311.2.1.15"
 _OID_TST_INFO = "1.2.840.113549.1.9.16.1.4"
 _OID_CONTENT_TYPE = "1.2.840.113549.1.9.3"
 _OID_MESSAGE_DIGEST = "1.2.840.113549.1.9.4"
@@ -68,6 +71,9 @@ _RSA_WITH = {
     "1.2.840.113549.1.1.13": "sha512",
 }
 _MAX_SIGNATURE = 1 << 20
+# RSA keys past this size only cost time (pow() on attacker-chosen numbers); real ones are smaller.
+_MAX_RSA_BITS = 8192
+_RSA_EXPONENT = 65537
 
 
 class VerificationError(Exception):
@@ -141,6 +147,8 @@ def _oid(node: _Node) -> str:
     value = node.value
     if not value:
         raise VerificationError("malformed signature (empty object identifier)")
+    if value[-1] & 0x80:
+        raise VerificationError("malformed signature (unterminated object identifier)")
     parts, number = [], 0
     for byte in value:
         number = (number << 7) | (byte & 0x7F)
@@ -358,25 +366,44 @@ def _check_signer(signer: _SignerInfo, content_type: str, content: bytes) -> Non
 def _check_rsa(certificate: _Certificate, signature: bytes, digest: str, message: bytes) -> None:
     if certificate.key_algorithm != _OID_RSA:
         raise VerificationError("the signing key is not RSA")
+    if certificate.modulus.bit_length() > _MAX_RSA_BITS or certificate.exponent != _RSA_EXPONENT:
+        raise VerificationError("the signing key is not a supported RSA key")
     size = (certificate.modulus.bit_length() + 7) // 8
     if size < 256 or len(signature) != size:
         raise VerificationError("the signature has the wrong size")
     encoded = pow(int.from_bytes(signature, "big"), certificate.exponent, certificate.modulus)
-    block = encoded.to_bytes(size, "big")
-    separator = block.find(b"\x00", 2)
-    if (
-        block[:2] != b"\x00\x01"
-        or separator < 10
-        or block[2:separator] != b"\xff" * (separator - 2)
-    ):
+    if encoded.to_bytes(size, "big") != _pkcs1_v15(digest, message, size):
         raise VerificationError("the signature is not valid")
-    info = _parse_one(block[separator + 1 :]).children()
-    if (
-        len(info) != 2
-        or _DIGESTS.get(_oid(info[0].children()[0])) != digest
-        or _expect(info[1], 0x04, "digest expected").value != hashlib.new(digest, message).digest()
-    ):
-        raise VerificationError("the signature is not valid")
+
+
+def _der(tag: int, value: bytes) -> bytes:
+    if len(value) < 0x80:
+        return bytes([tag, len(value)]) + value
+    length = len(value).to_bytes((len(value).bit_length() + 7) // 8, "big")
+    return bytes([tag, 0x80 | len(length)]) + length + value
+
+
+def _oid_der(text: str) -> bytes:
+    parts = [int(part) for part in text.split(".")]
+    body = bytearray([40 * parts[0] + parts[1]])
+    for number in parts[2:]:
+        chunk = [number & 0x7F]
+        number >>= 7
+        while number:
+            chunk.append(0x80 | (number & 0x7F))
+            number >>= 7
+        body += bytes(reversed(chunk))
+    return _der(0x06, bytes(body))
+
+
+def _pkcs1_v15(digest: str, message: bytes, size: int) -> bytes:
+    """The whole EMSA-PKCS1-v1_5 encoded message (RFC 8017 9.2), to compare byte for byte."""
+    oid = next(key for key, name in _DIGESTS.items() if name == digest)
+    algorithm = _der(0x30, _oid_der(oid) + b"\x05\x00")
+    info = _der(0x30, algorithm + _der(0x04, hashlib.new(digest, message).digest()))
+    if size < len(info) + 11:
+        raise VerificationError("the signature has the wrong size")
+    return b"\x00\x01" + b"\xff" * (size - len(info) - 3) + b"\x00" + info
 
 
 # --- PE ----------------------------------------------------------------------------------------
@@ -408,6 +435,10 @@ def _pe_signature(data: bytes) -> tuple[bytes, list[tuple[int, int]]]:
         raise VerificationError("the signature is not where it belongs in the file")
     length, revision, kind = struct.unpack_from("<IHH", data, offset)
     if revision != 0x0200 or kind != 0x0002 or length < 8 or offset + length > len(data):
+        raise VerificationError("the file has an unsupported signature")
+    # The directory holds exactly one WIN_CERTIFICATE, padded with zeros to a multiple
+    # of 8 bytes; anything more would be unsigned data appended to a signed file.
+    if size != (length + 7) & ~7 or data[offset + length : offset + size].strip(b"\0"):
         raise VerificationError("the file has an unsupported signature")
     # WIN_CERTIFICATE pads its PKCS#7 blob with zeros to a multiple of 8 bytes.
     blob, end = _parse(data[offset + 8 : offset + length])
@@ -501,6 +532,8 @@ def _verify(
     if signed.content_type != _OID_SPC_INDIRECT_DATA:
         raise VerificationError("the signature is not an Authenticode signature")
     spc = _expect(signed.content.children()[0], 0x30, "SpcIndirectDataContent expected")
+    if _oid(spc.children()[0].children()[0]) != _OID_SPC_PE_IMAGE_DATA:
+        raise VerificationError("the signature is not for a Windows program")
     digest_info = spc.children()[1].children()
     image_digest = _digest_name(digest_info[0])
     image_hash = hashlib.new(image_digest)
@@ -510,6 +543,9 @@ def _verify(
         raise VerificationError("the file does not match its signature (it was changed)")
 
     signer = _signer_info(signed)
+    # Unsigned attributes are not covered by the signature; only the timestamp may be there.
+    if set(signer.unsigned) - {_OID_TIMESTAMP_TOKEN}:
+        raise VerificationError("the signature carries unsigned data other than a timestamp")
     # Authenticode signs the SpcIndirectDataContent value without its own tag and length.
     _check_signer(signer, _OID_SPC_INDIRECT_DATA, spc.value)
     leaf = signer.certificate

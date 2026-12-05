@@ -34,7 +34,7 @@ import sys
 import typing
 
 from trackmania_mac import markers
-from trackmania_mac.guard import managed_paths
+from trackmania_mac.guard import managed_paths, operation_guard
 
 CONNECT_DIR = "drive_c/Program Files (x86)/Ubisoft/Ubisoft Game Launcher"
 CONNECT_EXE_WIN = r"C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\UbisoftConnect.exe"
@@ -42,6 +42,8 @@ CONNECT_EXE = "UbisoftConnect.exe"
 WEB_CORE_EXE = "UplayWebCore.exe"
 # Only its status line is read; the body is discarded.
 DOWNLOAD_CHECK_URL = "http://uplaypc-s-ubisoft.cdn.ubi.com/"
+# By absolute path, so a curl earlier in PATH is never run.
+CURL = "/usr/bin/curl"
 # The section Connect writes per installed game (HKLM, 32-bit view), and its value.
 _INSTALLS_KEY = "software\\wow6432node\\ubisoft\\launcher\\installs\\"
 _INSTALL_DIR = "installdir"
@@ -412,7 +414,7 @@ def software_compositing(prefix: pathlib.Path, report: Report = _stderr) -> bool
             if not isinstance(loaded, dict):
                 raise ValueError("not an object")
             state = loaded
-        except (ValueError, UnicodeDecodeError):
+        except (ValueError, UnicodeDecodeError, RecursionError):
             report(f"warning: {path} was not valid JSON; it now holds only the compositing setting")
     if state.get("hardware_acceleration_mode") == {"enabled": False}:
         return False
@@ -440,7 +442,9 @@ def _download_status(response: str) -> tuple[str, str]:
     if re.search(r"^server: *akamai", headers, re.IGNORECASE | re.MULTILINE):
         return "OPEN", "Ubisoft's download server answered directly. Try Install in Connect."
     server = re.search(r"^server: *([^\r\n]{1,80})", headers, re.IGNORECASE | re.MULTILINE)
-    detail = f" (server: {server.group(1).strip()})" if server else ""
+    # Whoever answered chose this text; no control characters reach the terminal.
+    name = re.sub(r"[\x00-\x1f\x7f-\x9f]", "", server.group(1)).strip() if server else ""
+    detail = f" (server: {name})" if name else ""
     return "UNKNOWN", f"something else answered, possibly another network's filter{detail}."
 
 
@@ -449,7 +453,7 @@ def check_download() -> tuple[str, str]:
     NO ANSWER | UNKNOWN, a sentence). Only the response headers are kept."""
     try:
         result = subprocess.run(
-            ["curl", "-q", "--silent", "--include", "--max-time", "10",
+            [CURL, "-q", "--silent", "--include", "--max-time", "10",
              "--max-filesize", "1M", DOWNLOAD_CHECK_URL],
             capture_output=True,
             check=False,
@@ -462,23 +466,10 @@ def check_download() -> tuple[str, str]:
 
 
 def session_alive(root: pathlib.Path) -> bool:
-    """Whether the Connect session record in the title root names a live process."""
-    record = root / markers.CONNECT_SESSION
-    try:
-        if record.is_symlink():
-            return False
-        text = record.read_text().strip()
-    except (OSError, UnicodeDecodeError):
-        return False
-    if not text.isdigit() or int(text) <= 1:
-        return False
-    try:
-        os.kill(int(text), 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
+    """Whether a Connect session keeper is running for the title root: it holds the
+    session record's lock for its whole life (operation_guard.keep). The pid in the
+    record is not trusted, since a pid can be reused once its process is gone."""
+    return operation_guard.session_lock_held(root / markers.CONNECT_SESSION)
 
 
 def main(argv: list[str] | None = None) -> int:

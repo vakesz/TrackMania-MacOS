@@ -738,14 +738,19 @@ CONNECT_LOG="${FAKE_DATA}/logs/tm-2020-connect.log"
 CONNECT_INSTALLER="${TRACKMANIA_MAC_CACHE}/games/tm-2020/UbisoftConnectInstaller.exe"
 CONNECT_TEST_DIR="${TEST_ROOT}/connect"
 mkdir -p "$CONNECT_TEST_DIR" "${TEST_ROOT}/no-network"
-# Nothing here may reach the network: every curl fails at once.
+# Nothing here may reach the network: every curl on PATH fails at once.
 printf '#!/bin/sh\nexit 7\n' >"${TEST_ROOT}/no-network/curl"
 chmod +x "${TEST_ROOT}/no-network/curl"
-# The installer download is the one step that cannot run offline; this
-# interpreter stands in for it and runs everything else with the real one.
+# The installer download and the download-server check run /usr/bin/curl
+# itself, so they cannot run offline; this interpreter stands in for both and
+# runs everything else with the real one.
 FETCH_STUB="${TEST_ROOT}/fetch-python"
 cat >"$FETCH_STUB" <<EOF
 #!/bin/bash
+if test "\${1:-}" = -m && test "\${2:-}" = trackmania_mac.install.connect && test "\${3:-}" = check-download; then
+  echo 'NO ANSWER: the tests never reach the network.'
+  exit 1
+fi
 if test "\${1:-}" = -m && test "\${2:-}" = trackmania_mac.install.unpinned && test "\${3:-}" = fetch; then
   mkdir -p "\$(dirname "\$5")"
   printf 'MZ fake installer' >"\$5"
@@ -822,7 +827,7 @@ tm2020() {
     TRACKMANIA_MAC_TEST_HELD="${TEST_ROOT}/held.py" \
     TRACKMANIA_MAC_TEST_HOLDER="${TEST_ROOT}/holder.py" \
     TRACKMANIA_MAC_TEST_CONNECT="$CONNECT_TEST_DIR" \
-    TRACKMANIA_MAC_TEST_LOCKS="${CONNECT_LOCK}:${CONNECT_LOG}.lock" \
+    TRACKMANIA_MAC_TEST_LOCKS="${CONNECT_LOCK}:${CONNECT_LOG}.lock:${CONNECT_ROOT}/.trackmania-mac-connect-session.lock" \
     "$@"
 }
 
@@ -991,14 +996,25 @@ fi
 if grep -vFxq 'fastpaths=,,,' < <(grep '^fastpaths=' "$CALL_LOG"); then
   echo 'a Connect title ran with the older titles Wine off-switches' >&2; exit 1
 fi
-# With the session over, Play starts a new one instead of forwarding.
+# With the session over, Play starts a new one instead of forwarding. The
+# Openplanet choice in the environment is install's alone: with the recorded
+# choice off, Play does not touch Openplanet even when it says on.
+printf 'off\n' >"${CONNECT_ROOT}/.trackmania-mac-openplanet-choice"
 rm -f "${CONNECT_TEST_DIR}/release"
-grep -Fq 'Started Ubisoft Connect' <<<"$(tm2020 "$cli" play 2>&1)"
+play_output="$(TRACKMANIA_MAC_OPENPLANET=on tm2020 "$cli" play 2>&1)"
+grep -Fq 'Started Ubisoft Connect' <<<"$play_output"
+# (With the choice on, this Play says "Openplanet was not updated: the game is
+# not installed yet", as the first Play above checks.)
+if grep -Eq 'Openplanet was not updated|Downloading Openplanet|Openplanet [0-9.]+ is current|Could not check for Openplanet|without the Openplanet update' <<<"$play_output"; then
+  printf 'Play acted on Openplanet with the recorded choice off:\n%s\n' "$play_output" >&2; exit 1
+fi
 touch "${CONNECT_TEST_DIR}/release"
 for _ in $(seq 1 200); do
   test -e "${CONNECT_ROOT}/.trackmania-mac-connect-session" || break
   sleep 0.05
 done
 test ! -e "${CONNECT_ROOT}/.trackmania-mac-connect-session"
+openplanet_said_on() { TRACKMANIA_MAC_OPENPLANET=on tm2020 "$cli" openplanet; }
+expect_refusal 'Openplanet is off. Choose Install or Repair and tick Openplanet to turn it on.' openplanet_said_on
 
 echo "CLI tests passed"

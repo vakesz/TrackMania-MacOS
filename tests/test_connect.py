@@ -7,6 +7,7 @@ import errno
 import json
 import os
 import pwd
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -317,6 +318,19 @@ class SoftwareCompositingTests(unittest.TestCase):
         )
         self.assertEqual(len(self.lines), 1)
 
+    def test_deeply_nested_json_is_malformed_not_a_crash(self):
+        self.state.parent.mkdir(parents=True)
+        for text in ("[" * 200_000 + "]" * 200_000, '{"a": ' * 200_000 + "1" + "}" * 200_000):
+            self.state.write_text(text)
+            self.lines.clear()
+            with self.subTest(text=text[:4]):
+                self.assertTrue(self.run_edit())
+                self.assertEqual(
+                    json.loads(self.state.read_text()),
+                    {"hardware_acceleration_mode": {"enabled": False}},
+                )
+                self.assertEqual(len(self.lines), 1)
+
     def test_links_are_never_followed(self):
         outside = self.prefix.parent / "outside"
         outside.mkdir()
@@ -371,26 +385,61 @@ class CheckDownloadTests(unittest.TestCase):
         )
 
     def test_a_missing_curl_reads_as_no_answer(self):
-        with mock.patch.dict(os.environ, {"PATH": "/nonexistent"}):
+        with mock.patch.object(connect, "CURL", "/nonexistent/curl"):
             status, _ = connect.check_download()
         self.assertEqual(status, "NO ANSWER")
 
+    def test_control_characters_in_the_server_name_are_dropped(self):
+        response = "HTTP/1.1 200 OK\r\nServer: evil\x1b[2J\x07\x9bname\r\n\r\n"
+        status, text = connect._download_status(response)
+        self.assertEqual(status, "UNKNOWN")
+        self.assertIn("(server: evil[2Jname)", text)
+        self.assertFalse(any(ord(char) < 32 or 0x7F <= ord(char) <= 0x9F for char in text))
+        # Nothing but control characters: no server detail at all.
+        self.assertNotIn(
+            "server:", connect._download_status("HTTP/1.1 200 OK\r\nServer: \x1b\x07\r\n\r\n")[1]
+        )
+
 
 class SessionTests(unittest.TestCase):
-    def test_only_a_live_pid_counts(self):
+    def hold(self, path):
+        """A separate process holding an exclusive flock on PATH until stdin closes."""
+        holder = subprocess.Popen(
+            [sys.executable, "-c",
+             "import fcntl, os, sys; fd = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT, 0o600);"
+             "fcntl.flock(fd, fcntl.LOCK_EX); print('held', flush=True); sys.stdin.read()",
+             str(path)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+        )  # fmt: skip
+        self.addCleanup(holder.wait)
+        self.addCleanup(holder.stdin.close)
+        self.assertEqual(holder.stdout.readline(), "held\n")
+        return holder
+
+    def test_only_a_held_session_lock_counts(self):
         with tempfile.TemporaryDirectory(dir="/private/tmp") as folder:
             root = Path(folder)
             record = root / markers.CONNECT_SESSION
+            lock = root / (markers.CONNECT_SESSION + ".lock")
             self.assertFalse(connect.session_alive(root))
+            # A stale record naming a live, unrelated process (a reused pid) is not a session.
             record.write_text(f"{os.getpid()}\n")
+            self.assertFalse(connect.session_alive(root))
+            lock.touch()
+            self.assertFalse(connect.session_alive(root))
+            holder = self.hold(lock)
             self.assertTrue(connect.session_alive(root))
-            for text in ("1", "0", "abc", "", "99999999"):
-                record.write_text(text)
-                with self.subTest(text=text):
-                    self.assertFalse(connect.session_alive(root))
-            record.unlink()
-            (root / "pid").write_text(str(os.getpid()))
-            record.symlink_to(root / "pid")
+            # The pid in the record does not matter, only the lock.
+            record.write_text("abc")
+            self.assertTrue(connect.session_alive(root))
+            holder.stdin.close()
+            holder.wait()
+            self.assertFalse(connect.session_alive(root))
+            # A link in place of the lock is never followed.
+            lock.unlink()
+            other = root / "other.lock"
+            self.hold(other)
+            lock.symlink_to(other)
             self.assertFalse(connect.session_alive(root))
 
 

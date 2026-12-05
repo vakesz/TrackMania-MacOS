@@ -27,8 +27,9 @@ moves the same way: its prefix is renamed into the title root after it gains thi
 title's ownership marker. Once it has moved, its Documents and Openplanet folders
 are carried into the saves folder, and that project's app, runtime, launcher,
 downloads and logs are deleted file by file, only where they hold exactly what
-it leaves; anything else is kept and listed. A problem with such an install keeps
-it where it is and never blocks the move of anything else.
+it leaves (see _finish_port); anything else is kept and listed, and ~/Games is
+left in place. A problem with such an install keeps it where it is and never
+blocks the move of anything else.
 """
 
 from __future__ import annotations
@@ -1071,18 +1072,32 @@ def _prune(folder: Path, kept: list[str]) -> None:
 
 
 def _runtime_folder(path: Path) -> bool:
+    """A runtime the port's project built or unpacked: only its top-level names, and
+    bin/wine unless it is an unfinished `.partial`."""
+    if not _only(path, legacy.PORT_RUNTIME_CHILDREN):
+        return False
     wine = path / "bin" / "wine"
     return path.name.endswith(".partial") or (wine.is_file() and not wine.is_symlink())
 
 
+def _source_folder(path: Path) -> bool:
+    """A copy of the port's repository its installer unpacked into the cache."""
+    return _only(path, legacy.PORT_SOURCE_CHILDREN)
+
+
 def _launcher_folder(port: legacy.Port) -> typing.Callable[[Path], bool]:
     def check(path: Path) -> bool:
+        if not _only(path, legacy.PORT_LAUNCHER_CHILDREN):
+            return False
+        config = path / "config"
+        if os.path.lexists(config) and (
+            config.is_symlink()
+            or not config.is_dir()
+            or not _only(config, legacy.PORT_LAUNCHER_CONFIG)
+        ):
+            return False
         script = path / "bin" / port.app_executable
-        return (
-            _only(path, legacy.PORT_LAUNCHER_CHILDREN)
-            and script.is_file()
-            and not script.is_symlink()
-        ) or path.name.endswith(".partial")
+        return path.name.endswith(".partial") or (script.is_file() and not script.is_symlink())
 
     return check
 
@@ -1102,6 +1117,12 @@ def _finish_port(
     report: typing.Callable[[str], None],
 ) -> None:
     """After a port's prefix moved: carry its saves over, then delete what its project left.
+
+    Only what that project writes is deleted, and a folder only when every top-level
+    name in it is one the project puts there: runtime/<version> (with bin/wine) and
+    runtime/<version>.partial hold only its runtime's names, launcher and
+    launcher.partial only its launcher's (config/ only its dxvk.conf), and the
+    cache's source-v<version> only its repository's. ~/Games itself is never removed.
 
     Best effort: each step that fails is reported and the next one still runs.
     Every step can run again, for a move resumed after a crash.
@@ -1176,13 +1197,11 @@ def _finish_port(
             )
             _prune(support, kept)
         cache = home.joinpath(*port.cache)
-        _delete_expected(cache, legacy.PORT_CACHE_FILES, kept, report, legacy.PORT_CACHE_FOLDERS)
+        _delete_expected(
+            cache, legacy.PORT_CACHE_FILES, kept, report, legacy.PORT_CACHE_FOLDERS, _source_folder
+        )
         _prune(cache, kept)
-        # The folders above the old root (~/Games) go when nothing else is in them.
-        for parent in old_root.parents:
-            if parent == home or home not in parent.parents:
-                break
-            _remove_if_empty(parent, [])
+        # The folder above the old root (~/Games) stays even when empty: it is the user's.
 
     step("relink the profile folders in " + str(prefix), profile)
     step("check the Windows user of " + str(prefix), lambda: _check_profile_user(prefix, report))

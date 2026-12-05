@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import stat
 import sys
@@ -118,18 +119,16 @@ class Fetch(unittest.TestCase):
         curl.chmod(curl.stat().st_mode | stat.S_IXUSR)
         self.log = self.folder / "curl.log"
         self.env = {
-            "PATH": f"{tools}:/usr/bin:/bin",
             "FAKE_CURL_LOG": str(self.log),
             "FAKE_CURL_FILE": str(FIXTURES / "good.bin"),
         }
         self.dest = self.folder / "cache/games/tm-2020" / unpinned.CONNECT_INSTALLER_FILE
         # The synthetic signer stands in for Ubisoft, and its root for the pinned one.
         source = unpinned.SOURCES["ubisoft-connect"]
-        test_source = unpinned.Source(
-            source.label, source.url, frozenset({"Example Publisher Ltd"}), source.max_bytes
-        )
+        test_source = dataclasses.replace(source, publishers=frozenset({"Example Publisher Ltd"}))
         patches = [
             mock.patch.dict(os.environ, self.env),
+            mock.patch.object(unpinned, "CURL", str(curl)),
             mock.patch.dict(unpinned.SOURCES, {"ubisoft-connect": test_source}),
             mock.patch.object(authenticode, "DEFAULT_ROOT", FIXTURES / "root.cer"),
             mock.patch.object(
@@ -185,6 +184,53 @@ class Fetch(unittest.TestCase):
             unpinned.fetch("ubisoft-connect", self.dest)
         self.assertFalse(self.dest.exists())
         self.assertEqual(self.leftovers(), [])
+
+    def test_each_source_takes_only_its_own_host(self):
+        cases = {
+            # The Openplanet installer never comes from the version page's host, nor
+            # Connect from Openplanet's CDN, even though both are allowed elsewhere.
+            "openplanet": "https://openplanet.dev/OpenplanetNext_1.29.14.exe",
+            "ubisoft-connect": "https://cdn.openplanet.dev/UbisoftConnectInstaller.exe",
+        }
+        for kind, effective in cases.items():
+            os.environ["FAKE_CURL_EFFECTIVE"] = effective
+            dest = self.dest.with_name(f"{kind}.exe")
+            with self.subTest(kind), self.assertRaisesRegex(unpinned.DownloadError, "refused"):
+                unpinned.fetch(kind, dest, "1.29.14" if kind == "openplanet" else None)
+            self.assertFalse(dest.exists())
+        os.environ["FAKE_CURL_EFFECTIVE"] = "https://cdn.openplanet.dev/download/next"
+        os.environ["FAKE_CURL_FILE"] = str(self.folder / "page.html")
+        (self.folder / "page.html").write_text(VERSION_PAGE)
+        self.assertIsNone(unpinned.fetch_latest_version())
+        os.environ["FAKE_CURL_EFFECTIVE"] = "https://openplanet.dev/download/next"
+        self.assertEqual(unpinned.fetch_latest_version(), "1.29.14")
+        self.assertEqual(
+            {(kind, source.host, source.version_host) for kind, source in unpinned.SOURCES.items()},
+            {
+                ("ubisoft-connect", "static3.cdn.ubi.com", None),
+                ("openplanet", "cdn.openplanet.dev", "openplanet.dev"),
+            },
+        )
+
+    def test_every_download_has_a_time_limit_and_fails_when_it_stalls(self):
+        os.environ["FAKE_CURL_FILE"] = str(self.folder / "page.html")
+        (self.folder / "page.html").write_text(VERSION_PAGE)
+        unpinned.fetch_latest_version()
+        page = self.log.read_text().split()
+        self.log.unlink()
+        os.environ["FAKE_CURL_FILE"] = str(FIXTURES / "good.bin")
+        unpinned.fetch("openplanet", self.dest.with_name("op.exe"), "1.29.14")
+        openplanet = self.log.read_text().split()
+        self.log.unlink()
+        with mock.patch.object(unpinned, "verify", lambda kind, path: "checked"):
+            unpinned.fetch("ubisoft-connect", self.dest)
+        ubisoft = self.log.read_text().split()
+        for arguments, seconds in ((page, "5"), (openplanet, "120"), (ubisoft, "1800")):
+            with self.subTest(seconds=seconds):
+                self.assertEqual(arguments[0], "-q")
+                self.assertEqual(arguments[arguments.index("--max-time") + 1], seconds)
+                self.assertEqual(arguments[arguments.index("--speed-limit") + 1], "1024")
+                self.assertEqual(arguments[arguments.index("--speed-time") + 1], "60")
 
     def test_a_curl_failure_leaves_nothing(self):
         os.environ["FAKE_CURL_STATUS"] = "22"

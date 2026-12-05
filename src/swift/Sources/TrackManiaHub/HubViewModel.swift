@@ -360,7 +360,7 @@ extension HubViewModel {
         let alert = NSAlert()
         alert.messageText = String(localized: "Install \(title.name)")
         alert.informativeText = note
-        alert.addButton(withTitle: String(localized: "Choose installer…"))
+        alert.addButton(withTitle: String(localized: "Choose Installer…"))
         alert.addButton(withTitle: String(localized: "Cancel"))
         return alert.runModal() == .alertFirstButtonReturn
     }

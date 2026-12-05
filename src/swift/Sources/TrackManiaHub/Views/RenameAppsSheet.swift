@@ -47,7 +47,7 @@ struct RenameAppsSheet: View {
                 .onSubmit(apply)
             Text(draft.preview).font(.callout).foregroundStyle(.secondary)
             HStack {
-                Button("Reset to default") { onApply(nil); dismiss() }
+                Button("Reset to Default") { onApply(nil); dismiss() }
                     .disabled(!draft.canReset)
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }

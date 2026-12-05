@@ -229,6 +229,24 @@ def _track_pack(title: registry.Title) -> typing.Optional[dict]:
     return {"label": title.track_pack.label, "size": title.track_pack.size}
 
 
+def _includes(title: registry.Title) -> typing.List[str]:
+    """Short names of what an install adds to the base game, shown as badges by the hub."""
+    components = title.components
+    includes = []
+    if "competition-patch" in components:
+        pin = registry.pins()
+        includes.append(f"Competition Patch {pin['tmcomp_version']}")
+        includes.append(f"CoreMod {pin['coremod_version']}")
+    if "updates" in components:
+        includes.append(
+            f"Official patch {title.game_version}" if title.game_version else "Official updates"
+        )
+    if title.track_pack is not None:
+        label = title.track_pack.label
+        includes.append(label[:1].upper() + label[1:])
+    return includes
+
+
 def title_payload(
     title: registry.Title, paths: typing.Optional[hub_paths.TitlePaths] = None
 ) -> dict:
@@ -254,6 +272,7 @@ def title_payload(
         "requiresSerial": title.requires_serial,
         "sourceSize": title.download_size,
         "trackPack": _track_pack(title),
+        "includes": _includes(title),
         "locations": _locations(resolved),
         "sessionActive": active,
         "error": None,

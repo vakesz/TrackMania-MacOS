@@ -191,8 +191,8 @@ final class HubUITests: XCTestCase {
         XCTAssertTrue(message.contains("/g/UserData"))
         XCTAssertTrue(message.contains("shared with other games are kept"))
         XCTAssertEqual(UninstallChoice.choices(for: title), [.keepSaves, .everything])
-        XCTAssertEqual(UninstallChoice.keepSaves.label, "Remove game, keep saves")
-        XCTAssertEqual(UninstallChoice.everything.label, "Remove everything including saves")
+        XCTAssertEqual(UninstallChoice.keepSaves.label, "Remove Game, Keep Saves")
+        XCTAssertEqual(UninstallChoice.everything.label, "Remove Everything Including Saves")
         XCTAssertFalse(UninstallChoice.keepSaves.includesSaves)
         XCTAssertTrue(UninstallChoice.everything.includesSaves)
     }
@@ -215,7 +215,7 @@ final class HubUITests: XCTestCase {
                              apps: HubApps(game: "/g.app", settings: "/s.app"))
         XCTAssertTrue(title.showsRegisterKey)
         XCTAssertEqual(title.registerKeyTarget, "/s.app")
-        XCTAssertEqual(HubUIText.registerKeyButton, "Register player key")
+        XCTAssertEqual(HubUIText.registerKeyButton, "Register Player Key")
         XCTAssertEqual(HubUIText.registerKeyNote,
                        "First time? Register your player key, then press Play. Play can't ask for the key itself.")
     }

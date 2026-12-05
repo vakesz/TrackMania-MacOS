@@ -24,6 +24,7 @@ struct TrackManiaHubApp: App {
                 .onAppear { appDelegate.model = model }
         }
         .commands {
+            SidebarCommands()
             HubCommands(model: model) {
                 showWelcome = true
                 appDelegate.showMainWindow()
@@ -81,4 +82,6 @@ enum HubDefaults {
     static let dismissedUpdate = "dismissedUpdateVersion"
     /// The title selected in the sidebar, restored at the next launch.
     static let selectedTitle = "selectedTitleID"
+    /// The tab the Settings window shows.
+    static let settingsTab = "settingsTab"
 }

@@ -261,6 +261,8 @@ struct HubTitle: Decodable, Equatable, Identifiable {
     let sourceSize: Int64?
     /// Community tracks import can add; nil when the title has none.
     let trackPack: HubTrackPack?
+    /// Short names of what the install adds to the base game, such as "CoreMod 1.0.12".
+    let includes: [String]
     let locations: HubLocations?
     let sessionActive: Bool
     let state: HubInstallationState
@@ -275,7 +277,7 @@ struct HubTitle: Decodable, Equatable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, name, shortName, status, releaseDate, notes, link, cdKeyHelp, installerNote, engine, kind, icon, iconSource, error
-        case requiresSerial, sourceSize, trackPack, locations, sessionActive, state, apps, removal, actions, launchOptions, appNames
+        case requiresSerial, sourceSize, trackPack, includes, locations, sessionActive, state, apps, removal, actions, launchOptions, appNames
     }
 
     init(from decoder: Decoder) throws {
@@ -299,6 +301,7 @@ struct HubTitle: Decodable, Equatable, Identifiable {
         requiresSerial = try? c.decodeIfPresent(Bool.self, forKey: .requiresSerial)
         sourceSize = try? c.decodeIfPresent(Int64.self, forKey: .sourceSize)
         trackPack = (try? c.decodeIfPresent(HubTrackPack.self, forKey: .trackPack)) ?? nil
+        includes = ((try? c.decodeIfPresent([String].self, forKey: .includes)) ?? nil) ?? []
         locations = try? c.decodeIfPresent(HubLocations.self, forKey: .locations)
         sessionActive = (try? c.decodeIfPresent(Bool.self, forKey: .sessionActive)) ?? false
         state = (try? c.decodeIfPresent(HubInstallationState.self, forKey: .state)) ?? .empty
@@ -313,7 +316,8 @@ struct HubTitle: Decodable, Equatable, Identifiable {
          releaseDate: String? = nil, notes: String = "", link: HubLink? = nil, cdKeyHelp: URL? = nil,
          installerNote: String? = nil, engine: String? = nil, kind: InstallerKind? = nil, icon: String? = nil,
          iconSource: IconSource? = nil, error: String? = nil, requiresSerial: Bool? = nil,
-         sourceSize: Int64? = nil, trackPack: HubTrackPack? = nil, locations: HubLocations? = nil,
+         sourceSize: Int64? = nil, trackPack: HubTrackPack? = nil, includes: [String] = [],
+         locations: HubLocations? = nil,
          sessionActive: Bool = false,
          state: HubInstallationState = .empty, apps: HubApps = HubApps(game: "", settings: ""),
          removal: HubRemoval? = nil, actions: [HubAction] = [], launchOptions: HubLaunchOptions? = nil,
@@ -321,7 +325,7 @@ struct HubTitle: Decodable, Equatable, Identifiable {
         self.id = id; self.name = name; self.shortName = shortName; self.status = status
         self.releaseDate = releaseDate; self.notes = notes; self.link = link; self.cdKeyHelp = cdKeyHelp; self.installerNote = installerNote; self.engine = engine; self.kind = kind; self.icon = icon
         self.iconSource = iconSource; self.error = error; self.requiresSerial = requiresSerial
-        self.sourceSize = sourceSize; self.trackPack = trackPack; self.locations = locations; self.sessionActive = sessionActive
+        self.sourceSize = sourceSize; self.trackPack = trackPack; self.includes = includes; self.locations = locations; self.sessionActive = sessionActive
         self.state = state; self.apps = apps; self.removal = removal; self.actions = actions
         self.launchOptions = launchOptions
         self.appNames = appNames

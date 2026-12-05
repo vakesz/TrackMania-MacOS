@@ -151,8 +151,8 @@ when needed. **Remove old runtimes** removes Wine runtimes of earlier releases
 that no installed game uses. **Clear logs** removes the logs no game is
 writing. They wait until no game or install is running.
 
-**How do I play in a window or without sound?** In the hub's Settings, choose
-the game under **Game defaults**, then its display mode (full screen or a
+**How do I play in a window or without sound?** In the hub's Settings, open
+**Games**, choose the game, then its display mode (full screen or a
 window size), sound and x87 acceleration. Quit the game first; the change
 applies the next time it starts and stays when you update the apps.
 

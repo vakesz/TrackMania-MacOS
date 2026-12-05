@@ -88,7 +88,7 @@ struct ActionBar: View {
             }
             if title.appNames != nil {
                 let lock = title.renameAppsLock
-                Button("Rename apps…") { renameApps() }
+                Button("Rename Apps…") { renameApps() }
                     .disabled(busy || lock != nil)
                     .help(lock ?? "")
             }

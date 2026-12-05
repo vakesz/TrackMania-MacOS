@@ -7,6 +7,7 @@ struct SetupChecklistCard: View {
 
     /// The user's choice for this title; nil follows the default.
     @State private var userExpanded: Bool?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let items = title.summary
@@ -19,10 +20,9 @@ struct SetupChecklistCard: View {
             VStack(alignment: .leading, spacing: HubSpacing.small) {
                 if collapsible {
                     Button {
-                        withAnimation(.easeInOut(duration: 0.2)) { userExpanded = !expanded }
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { userExpanded = !expanded }
                     } label: {
-                        summaryRow(summary, complete: complete,
-                                   chevron: expanded ? "chevron.up" : "chevron.down")
+                        summaryRow(summary, complete: complete, expanded: expanded)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -30,7 +30,7 @@ struct SetupChecklistCard: View {
                     .accessibilityValue(expanded ? "\(summary), expanded" : "\(summary), collapsed")
                     .help(expanded ? "Hide the setup steps" : "Show the setup steps")
                 } else {
-                    summaryRow(summary, complete: complete, chevron: nil)
+                    summaryRow(summary, complete: complete, expanded: nil)
                 }
                 if expanded {
                     checklist(items, ready: ready)
@@ -46,15 +46,17 @@ struct SetupChecklistCard: View {
             : String(localized: "\(ready) of \(total) ready")
     }
 
-    private func summaryRow(_ summary: String, complete: Bool, chevron: String?) -> some View {
+    /// `expanded` is nil when the steps cannot collapse, which hides the disclosure chevron.
+    private func summaryRow(_ summary: String, complete: Bool, expanded: Bool?) -> some View {
         HStack(spacing: HubSpacing.xSmall) {
             if complete {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityHidden(true)
             }
             Text(summary).foregroundStyle(complete ? .primary : .secondary)
             Spacer()
-            if let chevron {
-                Image(systemName: chevron)
+            if let expanded {
+                Image(systemName: "chevron.right")
+                    .rotationEffect(.degrees(expanded ? 90 : 0))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)

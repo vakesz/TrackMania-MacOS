@@ -3,8 +3,6 @@ import SwiftUI
 struct TitleDetailView: View {
     let title: HubTitle
     @ObservedObject var model: HubViewModel
-    @ObservedObject var updates: UpdateChecker
-    @AppStorage(HubDefaults.dismissedUpdate) private var dismissedUpdate = ""
     @State private var runtimeChoiceAction: HubAction?
     @State private var uninstallAction: HubAction?
     @State private var renameTarget: HubAppNames?
@@ -12,9 +10,6 @@ struct TitleDetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: HubSpacing.large) {
-                if let info = updates.available, info.tag != dismissedUpdate {
-                    UpdateBanner(info: info) { dismissedUpdate = info.tag }
-                }
                 HeroHeaderView(title: title) {
                     ActionBar(title: title, model: model, perform: perform) { renameTarget = title.appNames }
                 }
@@ -30,6 +25,9 @@ struct TitleDetailView: View {
                 }
                 if title.showsNotesFirst { about }
                 SetupChecklistCard(title: title, isInstalling: model.isRunning(title)).id(title.id)
+                if let options = title.launchOptions {
+                    GameSettingsCard(options: options)
+                }
                 DetailsCard(title: title, model: model)
                 if !title.showsNotesFirst { about }
             }
@@ -47,10 +45,10 @@ struct TitleDetailView: View {
             titleVisibility: .visible,
             presenting: runtimeChoiceAction
         ) { action in
-            Button("Download prebuilt (recommended)") {
+            Button("Download Prebuilt (Recommended)") {
                 model.run(action, for: title, runtime: .download)
             }
-            Button("Build from source…") {
+            Button("Build from Source…") {
                 model.run(action, for: title, runtime: .build)
             }
             Button("Cancel", role: .cancel) {}
@@ -129,10 +127,10 @@ enum UninstallChoice: Hashable {
 
     var label: String {
         switch self {
-        case .keepSaves: String(localized: "Remove game, keep saves")
-        case .everything: String(localized: "Remove everything including saves")
-        case .gameOnly: String(localized: "Remove game")
-        case .savesOnly: String(localized: "Remove saves")
+        case .keepSaves: String(localized: "Remove Game, Keep Saves")
+        case .everything: String(localized: "Remove Everything Including Saves")
+        case .gameOnly: String(localized: "Remove Game")
+        case .savesOnly: String(localized: "Remove Saves")
         }
     }
 
@@ -149,7 +147,7 @@ enum UninstallChoice: Hashable {
 }
 
 enum HubUIText {
-    static let registerKeyButton = String(localized: "Register player key")
+    static let registerKeyButton = String(localized: "Register Player Key")
     static let registerKeyNote = String(localized: "First time? Register your player key, then press Play. Play can't ask for the key itself.")
     static let cdKeyRequired = String(localized: "CD key required")
     static let cdKeyHelpLink = String(localized: "How to get your CD key")
@@ -170,7 +168,7 @@ enum HubUIText {
         if let saves = removal.saves.map(display) {
             parts.append(removal.items.isEmpty
                 ? String(localized: "Only your saved data is left, in \(saves). Removing it deletes this game's saves, replays, tracks and settings. This cannot be undone.")
-                : String(localized: "Your saves, replays, tracks and settings are in \(saves). \"Remove everything including saves\" deletes that folder too. This cannot be undone."))
+                : String(localized: "Your saves, replays, tracks and settings are in \(saves). \"Remove Everything Including Saves\" deletes that folder too. This cannot be undone."))
         } else {
             parts.append(String(localized: "No saved data was found for this game."))
         }

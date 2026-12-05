@@ -191,7 +191,7 @@ def _game_ready(title: registry.Title, paths: hub_paths.TitlePaths, prefix: path
     if "competition-patch" in title.components:
         return _competition_patch_ready(prefix)
     if title.requires_serial:
-        return Probe(True, "Installed; register your key with Register player key")
+        return Probe(True, "Installed; register your key with Register Player Key")
     return Probe(True, "Installed")
 
 

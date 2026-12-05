@@ -18,7 +18,7 @@ named after the game. For Nations Forever they are:
 
 The hub opens those app wrappers through macOS; it does not replace them.
 For titles that need a serial (`requiresSerial`), the hub replaces the Settings button
-with "Register player key", which opens the same Settings app, and notes that the key is
+with "Register Player Key", which opens the same Settings app, and notes that the key is
 entered there before pressing Play. Once a title's `cdKey` item (below) is ready, the
 key is registered and the plain Settings button comes back.
 
@@ -36,7 +36,7 @@ Sunrise eXtreme has none, so it shows the label alone.
 The hub refreshes by itself, so pressing Refresh is not needed after
 registering a key: it reloads the snapshot whenever the app becomes active
 (not while an action or move is running, and at most every couple of seconds),
-and after "Register player key" opens the Settings app it also polls every few
+and after "Register Player Key" opens the Settings app it also polls every few
 seconds, for up to 15 minutes, until the key is ready. Titles without the item,
 such as Nations Forever, are never gated. The gate is
 in the hub only; the Game app and `trackmania-mac play` don't check the key.
@@ -301,6 +301,13 @@ tracks (for example `about 9,000 community tracks`) and `size` is the
 download's size in bytes; neither is part of `sourceSize`, because the pack is
 optional.
 
+Each title entry's `includes` lists short names of what an install adds to the
+base game, derived from the registry and `config/pins.json`: the pinned
+Competition Patch and CoreMod versions for a title that runs through ModLoader,
+`Official patch <game_version>` (or `Official updates`) for a title with
+`updates`, and the track pack's label. It is `[]` when there are none. The hub
+shows them as badges under the title's status line.
+
 `config/titles/*.json` is the sole authority for title paths, app names and
 bundle identifiers; each title's prefix marker is derived from its id. The shell
 reads the registry; Swift only renders the machine-readable snapshot.
@@ -429,8 +436,11 @@ without opening the form.
 
 ## Settings
 
-The hub's Settings window (the gear at the bottom left of the sidebar, or
-Cmd-comma) shows the space the hub can free and each game's launch defaults.
+The hub's Settings window (TrackMania Mac › Settings, or Cmd-comma) has three
+tabs: **General** (update checks), **Storage** (the space the hub can free and
+the logs) and **Games** (each game's launch defaults). A title's page sums up its
+launch defaults and the controllers macOS sees under **Game settings**, whose
+**Change in Settings…** opens the Games tab.
 
 ### Storage
 

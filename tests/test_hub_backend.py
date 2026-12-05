@@ -1031,6 +1031,23 @@ class HubBackendTests(unittest.TestCase):
                 {"tm-sunrise-extreme"},
             )
 
+    def test_includes_names_what_the_install_adds(self):
+        pin = registry.pins()
+        self.assertEqual(
+            snapshot._includes(registry.get("tmu")),
+            [f"Competition Patch {pin['tmcomp_version']}", f"CoreMod {pin['coremod_version']}"],
+        )
+        self.assertEqual(
+            snapshot._includes(registry.get("tm-sunrise-extreme")),
+            ["Official patch 1.5.1", "About 9,000 community tracks"],
+        )
+        self.assertEqual(snapshot._includes(registry.get("tm-original")), [])
+        with tempfile.TemporaryDirectory() as directory:
+            result = self.run_hub("snapshot", home=directory)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            includes = {t["id"]: t["includes"] for t in json.loads(result.stdout)["titles"]}
+            self.assertEqual(includes["tmu"], snapshot._includes(registry.get("tmu")))
+
     def test_cli_parses_include_saves(self):
         from trackmania_mac.hub import __main__ as hub_main
 

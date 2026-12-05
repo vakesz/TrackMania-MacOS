@@ -41,7 +41,7 @@ never runs the step that writes it.
 ## Enter the key
 
 1. In the hub, select TrackMania United Forever.
-2. Click **Register player key** and enter the key in the game's launcher.
+2. Click **Register Player Key** and enter the key in the game's launcher.
 3. Back in the hub, choose **View › Refresh** (⌘R). **Play** turns on once the
    key is found.
 
@@ -62,7 +62,7 @@ The key for Sunrise eXtreme is the one that came with your Sunrise disc,
 usually on the case or its manual.
 
 1. In the hub, select TrackMania Sunrise eXtreme.
-2. Click **Register player key** and enter the key in the game's launcher.
+2. Click **Register Player Key** and enter the key in the game's launcher.
 3. Back in the hub, choose **View › Refresh** (⌘R). **Play** turns on once the
    key is found.
 

@@ -15,7 +15,8 @@ readonly WRAPPER_EXECUTABLE=TrackManiaMac
 readonly LAUNCHER_MARKER=.trackmania-mac-launcher
 # Settings an installed launcher records in config/installation.sh, in order.
 readonly LAUNCHER_SETTINGS=(TRACKMANIA_MAC_TITLE TRACKMANIA_MAC_ROOT TRACKMANIA_MAC_PREFIX TRACKMANIA_MAC_USERDATA TRACKMANIA_MAC_SUPPORT TRACKMANIA_MAC_RUNTIME
-  TRACKMANIA_MAC_LAUNCHER TRACKMANIA_MAC_APP TRACKMANIA_MAC_SETTINGS_APP TRACKMANIA_MAC_WINDOW_SIZE TRACKMANIA_MAC_AUDIO TRACKMANIA_MAC_X87 TRACKMANIA_MAC_RENDERER)
+  TRACKMANIA_MAC_LAUNCHER TRACKMANIA_MAC_APP TRACKMANIA_MAC_SETTINGS_APP TRACKMANIA_MAC_WINDOW_SIZE TRACKMANIA_MAC_AUDIO TRACKMANIA_MAC_X87 TRACKMANIA_MAC_RENDERER
+  TRACKMANIA_MAC_RESOLUTION TRACKMANIA_MAC_FRAME_RATE)
 
 # publish_file TEMP DEST — atomic rename of a file staged next to DEST.
 publish_file() {
@@ -603,6 +604,7 @@ relink_apps() {
 
 # --- Game defaults -------------------------------------------------------------
 # trackmania-mac defaults [--window-size fullscreen|WxH] [--audio on|off] [--x87 on|off]
+#   [--resolution game|native|retina] [--frame-rate game|display|60|unlimited]
 # records new launch options in this title's installed launcher. The hub's
 # Settings window runs it through `hub run TITLE set-defaults`.
 
@@ -618,7 +620,9 @@ parse_launcher_defaults() {
       --window-size) key=WINDOW_SIZE ;;
       --audio) key=AUDIO ;;
       --x87) key=X87 ;;
-      *) die "Unknown option: $flag (use --window-size, --audio and --x87)" ;;
+      --resolution) key=RESOLUTION ;;
+      --frame-rate) key=FRAME_RATE ;;
+      *) die "Unknown option: $flag (use --window-size, --audio, --x87, --resolution and --frame-rate)" ;;
     esac
     test "$#" -ge 2 || die "$flag needs a value."
     case "$seen" in *" $key "*) die "Give $flag only once." ;; esac
@@ -627,7 +631,7 @@ parse_launcher_defaults() {
     LAUNCHER_DEFAULTS+=("$key" "$2")
     shift 2
   done
-  test "${#LAUNCHER_DEFAULTS[@]}" -gt 0 || die "Choose at least one of --window-size, --audio and --x87."
+  test "${#LAUNCHER_DEFAULTS[@]}" -gt 0 || die "Choose at least one of --window-size, --audio, --x87, --resolution and --frame-rate."
 }
 
 # launcher_defaults ARGS — the defaults command, holding the prefix lock (so a
@@ -656,6 +660,8 @@ launcher_defaults() {
     case "${LAUNCHER_DEFAULTS[index]}" in
       WINDOW_SIZE) label=Display ;;
       AUDIO) label=Sound ;;
+      RESOLUTION) label=Resolution ;;
+      FRAME_RATE) label="Frame rate" ;;
       *) label="x87 acceleration" ;;
     esac
     say "$label for $TRACKMANIA_MAC_TITLE_NAME: ${LAUNCHER_DEFAULTS[index + 1]}"

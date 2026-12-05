@@ -21,6 +21,9 @@ struct HeroHeaderView<Actions: View>: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 statusRow
+                if !title.includes.isEmpty {
+                    IncludesRow(items: title.includes)
+                }
                 actions
                     .padding(.top, HubSpacing.xxSmall)
             }
@@ -49,6 +52,34 @@ struct HeroHeaderView<Actions: View>: View {
         case .supported: String(localized: "Installs and plays; changes are checked against this title")
         case .provisional: String(localized: "Installs, but graphics, DRM and online play are not yet qualified under Wine")
         case .unsupported, .unknown: String(localized: "Listed for completeness; not expected to run yet")
+        }
+    }
+}
+
+/// What the install adds to the base game, as quiet badges under the status line.
+struct IncludesRow: View {
+    let items: [String]
+
+    var body: some View {
+        // In a narrow window the badges stack rather than cut their text.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: HubSpacing.xxSmall + 2) { badges }
+            VStack(alignment: .leading, spacing: HubSpacing.xxSmall) { badges }
+        }
+        .help(String(localized: "Installed with the game"))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(String(localized: "Includes \(items.formatted(.list(type: .and)))"))
+    }
+
+    private var badges: some View {
+        ForEach(items, id: \.self) { item in
+            Text(item)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .padding(.horizontal, HubSpacing.xSmall)
+                .padding(.vertical, 3)
+                .background(.quaternary.opacity(0.6), in: Capsule())
         }
     }
 }

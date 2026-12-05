@@ -72,6 +72,8 @@ final class HubViewModel: ObservableObject {
     @Published private(set) var migrationFailure: String?
     /// How the last Settings operation ended; cleared when the next one starts.
     @Published private(set) var settingsStatus: SettingsStatus?
+    /// A title action waiting for the player's answer (HubTitleCommands.swift).
+    @Published var pendingRequest: TitleRequest?
 
     /// Not published by the view model: only views that show output observe it.
     let activity = InstallerActivity()
@@ -242,8 +244,8 @@ final class HubViewModel: ObservableObject {
         commandHandle = nil
         cancelling = false
         switch outcome {
-        case .succeeded: Notifier.notify(title: title.name, body: String(localized: "\(label) finished."))
-        case .failed: Notifier.notify(title: title.name, body: String(localized: "\(label) failed."))
+        case .succeeded: Notifier.notify(title: title.name, body: String(localized: "Finished: \(label)"))
+        case .failed: Notifier.notify(title: title.name, body: String(localized: "Failed: \(label)"))
         case .cancelled: break
         }
         reload(clearMessage: false)
@@ -360,7 +362,7 @@ extension HubViewModel {
         let alert = NSAlert()
         alert.messageText = String(localized: "Install \(title.name)")
         alert.informativeText = note
-        alert.addButton(withTitle: String(localized: "Choose installer…"))
+        alert.addButton(withTitle: String(localized: "Choose Installer…"))
         alert.addButton(withTitle: String(localized: "Cancel"))
         return alert.runModal() == .alertFirstButtonReturn
     }
@@ -440,7 +442,7 @@ extension HubViewModel {
     /// Runs diagnostics for `title`; the form opens when it finishes.
     func reportProblem(for title: HubTitle) {
         guard let action = title.diagnosticsAction else { return }
-        run(action, for: title, label: String(localized: "Report a problem"), opensReportForm: true)
+        run(action, for: title, label: String(localized: "Report a Problem"), opensReportForm: true)
     }
 
     /// Help menu entry: reports for the selected title, else opens the blank form.
@@ -482,7 +484,7 @@ extension HubViewModel {
     /// Renames the installed apps of `title`; `nil` restores the default name. The result shows in
     /// the title's activity card, and the backend validates the name.
     func renameApps(title: HubTitle, to name: String?) {
-        let action = HubAction(id: "rename-apps", label: String(localized: "Rename apps"), kind: .apps)
+        let action = HubAction(id: "rename-apps", label: String(localized: "Rename Apps"), kind: .apps)
         run(action, for: title, appName: name, resetAppName: name == nil)
     }
 }
@@ -507,22 +509,24 @@ extension HubViewModel {
     func clean(_ kind: HubCleanKind) {
         let label: String
         switch kind {
-        case .downloads: label = String(localized: "Clear downloads")
-        case .runtimes: label = String(localized: "Remove old runtimes")
-        case .logs: label = String(localized: "Clear logs")
+        case .downloads: label = String(localized: "Clear Downloads")
+        case .runtimes: label = String(localized: "Remove Old Runtimes")
+        case .logs: label = String(localized: "Clear Logs")
         }
-        performSettingsOperation(label: label, done: String(localized: "\(label) finished.")) { backend, handle in
+        performSettingsOperation(label: label, done: String(localized: "Finished: \(label)")) { backend, handle in
             try await backend.clean(kind, handle: handle)
         }
     }
 
     /// Sends only the changed defaults through `hub run TITLE set-defaults`.
-    func setDefaults(title: String, windowSize: String? = nil, audio: Bool? = nil, x87: Bool? = nil) {
-        guard windowSize != nil || audio != nil || x87 != nil else { return }
-        let label = String(localized: "Apply game defaults")
+    func setDefaults(title: String, windowSize: String? = nil, audio: Bool? = nil, x87: Bool? = nil,
+                     resolution: String? = nil, frameRate: String? = nil) {
+        guard windowSize != nil || audio != nil || x87 != nil || resolution != nil || frameRate != nil else { return }
+        let label = String(localized: "Apply Game Defaults")
         performSettingsOperation(label: label, done: String(localized: "Game defaults saved.")) { backend, handle in
             try await backend.run(titleID: title, actionID: "set-defaults", windowSize: windowSize,
-                                  audio: audio, x87: x87, handle: handle)
+                                  audio: audio, x87: x87, resolution: resolution, frameRate: frameRate,
+                                  handle: handle)
         }
     }
 

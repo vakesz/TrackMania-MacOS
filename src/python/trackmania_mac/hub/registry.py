@@ -220,8 +220,9 @@ class Download(typing.NamedTuple):
 class Overlay(typing.NamedTuple):
     """An archive unpacked over the game folder, and the files it makes obsolete.
 
-    root is the archive folder the game files are in ("" for the top), and skip
-    the files in it, relative to root, that are never unpacked."""
+    root is the archive folder the game files are in ("" for the top), skip
+    the files in it, relative to root, that are never unpacked, and label an
+    optional badge the hub shows for what the overlay adds."""
 
     url: str
     sha256: str
@@ -229,6 +230,7 @@ class Overlay(typing.NamedTuple):
     remove: typing.Tuple[str, ...]
     root: str = ""
     skip: typing.Tuple[str, ...] = ()
+    label: str = ""
 
 
 class TrackPack(typing.NamedTuple):
@@ -525,6 +527,19 @@ def _check_source_patch(value: object, name: str, path: pathlib.Path) -> SourceP
     )
 
 
+def _check_label(value: object, name: str, path: pathlib.Path) -> str:
+    """A non-empty one-line label of at most _LABEL_MAX characters."""
+    if (
+        not isinstance(value, str)
+        or not value
+        or len(value) > _LABEL_MAX
+        or value != value.strip()
+        or any(ord(char) < 32 or ord(char) == 127 for char in value)
+    ):
+        raise RegistryError(f"{path}: {name} must be one line of at most {_LABEL_MAX} characters")
+    return value
+
+
 def _check_track_pack(value: object, name: str, path: pathlib.Path) -> TrackPack:
     """A download with a root folder, a target save folder, a suffix and a label."""
     item = _check_download(value, name, path, _TRACK_PACK_KEYS)
@@ -540,17 +555,7 @@ def _check_track_pack(value: object, name: str, path: pathlib.Path) -> TrackPack
     suffix = item["suffix"]
     if not isinstance(suffix, str) or not _SUFFIX.fullmatch(suffix):
         raise RegistryError(f"{path}: {name} suffix must be a file-name ending like .Challenge.Gbx")
-    label = item["label"]
-    if (
-        not isinstance(label, str)
-        or not label
-        or len(label) > _LABEL_MAX
-        or label != label.strip()
-        or any(ord(char) < 32 or ord(char) == 127 for char in label)
-    ):
-        raise RegistryError(
-            f"{path}: {name} label must be one line of at most {_LABEL_MAX} characters"
-        )
+    label = _check_label(item["label"], f"{name} label", path)
     return TrackPack(
         item["url"], item["sha256"], item["size"], item["root"], item["into"], suffix, label
     )
@@ -567,7 +572,7 @@ def _check_value(field: _Field, value: object, path: pathlib.Path) -> object:
             for item in (_check_download(entry, name, path) for entry in value)
         )
     if kind == "overlay":
-        item = _check_download(value, name, path, frozenset({"remove", "root", "skip"}))
+        item = _check_download(value, name, path, frozenset({"remove", "root", "skip", "label"}))
         remove = item.get("remove", [])
         if not isinstance(remove, list) or not all(
             isinstance(entry, str) and _FILE_NAME.fullmatch(entry) for entry in remove
@@ -589,7 +594,10 @@ def _check_value(field: _Field, value: object, path: pathlib.Path) -> object:
             raise RegistryError(f"{path}: {name} skip must be a list of relative file paths")
         if len({entry.casefold() for entry in skip}) != len(skip):
             raise RegistryError(f"{path}: {name} skip lists a file twice")
-        return Overlay(item["url"], item["sha256"], item["size"], tuple(remove), root, tuple(skip))
+        label = _check_label(item["label"], f"{name} label", path) if "label" in item else ""
+        return Overlay(
+            item["url"], item["sha256"], item["size"], tuple(remove), root, tuple(skip), label
+        )
     if kind == "track_pack":
         return _check_track_pack(value, name, path)
     if kind == "file_names":

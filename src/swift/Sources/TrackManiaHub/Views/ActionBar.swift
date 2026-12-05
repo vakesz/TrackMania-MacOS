@@ -3,8 +3,6 @@ import SwiftUI
 struct ActionBar: View {
     let title: HubTitle
     @ObservedObject var model: HubViewModel
-    let perform: (HubAction) -> Void
-    var renameApps: () -> Void = {}
 
     var body: some View {
         VStack(alignment: .leading, spacing: HubSpacing.xSmall) {
@@ -19,45 +17,45 @@ struct ActionBar: View {
 
     @ViewBuilder
     private var controls: some View {
-        let busy = model.runningAction != nil
         HStack(spacing: HubSpacing.xSmall) {
             switch title.primaryControl {
             case .play:
                 Button {
-                    model.openApp(at: title.apps.game, for: title)
+                    model.perform(.play, for: title)
                 } label: {
                     Label("Play", systemImage: "play.fill")
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
-                .keyboardShortcut(.return, modifiers: .command)
-                .disabled(busy || !title.playEnabled || model.pendingOpens.contains(title.apps.game))
-                .help(title.needsCDKey ? HubUIText.cdKeyRequired : "")
+                .disabled(!model.isEnabled(.play, for: title))
+                .help(HubViewModel.help(.play, for: title) ?? "")
             case let .action(action):
                 Button {
-                    perform(action)
+                    model.perform(.action(action), for: title)
                 } label: {
                     Label(action.label, systemImage: Self.icon(for: action))
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
-                .disabled(busy || title.error != nil)
+                .disabled(!model.isEnabled(.action(action), for: title))
             case nil:
                 EmptyView()
             }
 
-            if let target = title.registerKeyTarget {
-                // Same app as Settings; for these titles the label says what to do with it.
-                Button(HubUIText.registerKeyButton) { model.openApp(at: target, for: title) }
-                    .controlSize(.large)
-                    .disabled(busy || model.pendingOpens.contains(target))
-            } else if title.state.settingsApp?.ready == true {
-                Button("Settings") { model.openApp(at: title.apps.settings, for: title) }
-                    .controlSize(.large)
-                    .disabled(busy || model.pendingOpens.contains(title.apps.settings))
+            if let command = title.settingsCommand {
+                // Same app either way; while the key is missing the label says what to do with it.
+                Group {
+                    if command == .registerKey {
+                        Button(HubUIText.registerKeyButton) { model.perform(command, for: title) }
+                    } else {
+                        Button("Settings") { model.perform(command, for: title) }
+                    }
+                }
+                .controlSize(.large)
+                .disabled(!model.isEnabled(command, for: title))
             }
 
-            moreMenu(busy: busy)
+            moreMenu
             Spacer(minLength: 0)
         }
     }
@@ -73,35 +71,9 @@ struct ActionBar: View {
         .font(.callout)
     }
 
-    private func moreMenu(busy: Bool) -> some View {
-        let groups = title.moreActionGroups
-        let location = title.installLocationPath.flatMap {
-            FileManager.default.fileExists(atPath: $0) ? $0 : nil
-        }
-        return Menu {
-            ForEach(groups.setup) { action in
-                Button(action.label) { perform(action) }.disabled(busy)
-            }
-            if !groups.setup.isEmpty { Divider() }
-            ForEach(groups.maintenance) { action in
-                Button(action.label) { perform(action) }.disabled(busy)
-            }
-            if title.appNames != nil {
-                let lock = title.renameAppsLock
-                Button("Rename apps…") { renameApps() }
-                    .disabled(busy || lock != nil)
-                    .help(lock ?? "")
-            }
-            if let location {
-                Button("Show in Finder") { model.reveal(path: location) }
-            }
-            Button("Open Logs Folder") { model.openLogsFolder() }
-            if !groups.destructive.isEmpty { Divider() }
-            // Uninstall waits until the game has stopped; the backend refuses it too.
-            ForEach(groups.destructive) { action in
-                Button(action.label, role: .destructive) { perform(action) }
-                    .disabled(busy || title.sessionActive)
-            }
+    private var moreMenu: some View {
+        Menu {
+            TitleCommandItems(title: title, groups: model.menu(for: title).moreGroups, model: model)
         } label: {
             Image(systemName: "ellipsis")
         }

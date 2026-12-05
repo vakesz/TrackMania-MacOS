@@ -184,10 +184,13 @@ struct HubSnapshot: Decodable, Equatable {
     let skippedTitles: [String]
     /// Disk use of downloads, runtimes and logs; absent from older backends.
     let storage: HubStorage?
+    /// The connected controllers Wine can pass to the games; absent from older backends.
+    let controllers: HubControllers?
 
     init(schema: Int, titles: [HubTitle], error: String?, hubVersion: String? = nil, skippedTitles: [String] = [],
-         migration: HubMigration? = nil, storage: HubStorage? = nil) {
+         migration: HubMigration? = nil, storage: HubStorage? = nil, controllers: HubControllers? = nil) {
         self.storage = storage
+        self.controllers = controllers
         self.migration = migration
         self.hubVersion = hubVersion
         self.schema = schema
@@ -196,7 +199,9 @@ struct HubSnapshot: Decodable, Equatable {
         self.skippedTitles = skippedTitles
     }
 
-    private enum CodingKeys: String, CodingKey { case schema, titles, error, hubVersion, migration, storage }
+    private enum CodingKeys: String, CodingKey {
+        case schema, titles, error, hubVersion, migration, storage, controllers
+    }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -205,11 +210,51 @@ struct HubSnapshot: Decodable, Equatable {
         hubVersion = try? container.decodeIfPresent(String.self, forKey: .hubVersion)
         migration = (try? container.decodeIfPresent(HubMigration.self, forKey: .migration)) ?? nil
         storage = (try? container.decodeIfPresent(HubStorage.self, forKey: .storage)) ?? nil
+        controllers = (try? container.decodeIfPresent(HubControllers.self, forKey: .controllers)) ?? nil
         let entries = (try? container.decodeIfPresent([Lossy<HubTitle>].self, forKey: .titles)) ?? nil
         titles = (entries ?? []).compactMap(\.value)
         skippedTitles = (entries ?? []).enumerated().compactMap { index, entry in
             entry.error.map { "entry \(index): \($0)" }
         }
+    }
+}
+
+/// The connected controllers Wine's HID driver opens, as the backend lists them (`ioreg`, no Wine).
+/// `error` says why the list could not be made; then `devices` is empty.
+struct HubControllers: Decodable, Equatable {
+    let devices: [HubController]
+    let error: String?
+
+    init(devices: [HubController], error: String? = nil) {
+        self.devices = devices
+        self.error = error
+    }
+
+    private enum CodingKeys: String, CodingKey { case devices, error }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let entries = (try? c.decodeIfPresent([Lossy<HubController>].self, forKey: .devices)) ?? nil
+        devices = (entries ?? []).compactMap(\.value)
+        error = (try? c.decodeIfPresent(String.self, forKey: .error)) ?? nil
+    }
+}
+
+struct HubController: Decodable, Equatable {
+    let name: String
+    let transport: String?
+
+    init(name: String, transport: String? = nil) {
+        self.name = name
+        self.transport = transport
+    }
+
+    private enum CodingKeys: String, CodingKey { case name, transport }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decode(String.self, forKey: .name)
+        transport = (try? c.decodeIfPresent(String.self, forKey: .transport)) ?? nil
     }
 }
 
@@ -261,6 +306,8 @@ struct HubTitle: Decodable, Equatable, Identifiable {
     let sourceSize: Int64?
     /// Community tracks import can add; nil when the title has none.
     let trackPack: HubTrackPack?
+    /// Short names of what the install adds to the base game, such as "CoreMod 1.0.12".
+    let includes: [String]
     let locations: HubLocations?
     let sessionActive: Bool
     let state: HubInstallationState
@@ -275,7 +322,7 @@ struct HubTitle: Decodable, Equatable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, name, shortName, status, releaseDate, notes, link, cdKeyHelp, installerNote, engine, kind, icon, iconSource, error
-        case requiresSerial, sourceSize, trackPack, locations, sessionActive, state, apps, removal, actions, launchOptions, appNames
+        case requiresSerial, sourceSize, trackPack, includes, locations, sessionActive, state, apps, removal, actions, launchOptions, appNames
     }
 
     init(from decoder: Decoder) throws {
@@ -299,6 +346,7 @@ struct HubTitle: Decodable, Equatable, Identifiable {
         requiresSerial = try? c.decodeIfPresent(Bool.self, forKey: .requiresSerial)
         sourceSize = try? c.decodeIfPresent(Int64.self, forKey: .sourceSize)
         trackPack = (try? c.decodeIfPresent(HubTrackPack.self, forKey: .trackPack)) ?? nil
+        includes = ((try? c.decodeIfPresent([String].self, forKey: .includes)) ?? nil) ?? []
         locations = try? c.decodeIfPresent(HubLocations.self, forKey: .locations)
         sessionActive = (try? c.decodeIfPresent(Bool.self, forKey: .sessionActive)) ?? false
         state = (try? c.decodeIfPresent(HubInstallationState.self, forKey: .state)) ?? .empty
@@ -313,7 +361,8 @@ struct HubTitle: Decodable, Equatable, Identifiable {
          releaseDate: String? = nil, notes: String = "", link: HubLink? = nil, cdKeyHelp: URL? = nil,
          installerNote: String? = nil, engine: String? = nil, kind: InstallerKind? = nil, icon: String? = nil,
          iconSource: IconSource? = nil, error: String? = nil, requiresSerial: Bool? = nil,
-         sourceSize: Int64? = nil, trackPack: HubTrackPack? = nil, locations: HubLocations? = nil,
+         sourceSize: Int64? = nil, trackPack: HubTrackPack? = nil, includes: [String] = [],
+         locations: HubLocations? = nil,
          sessionActive: Bool = false,
          state: HubInstallationState = .empty, apps: HubApps = HubApps(game: "", settings: ""),
          removal: HubRemoval? = nil, actions: [HubAction] = [], launchOptions: HubLaunchOptions? = nil,
@@ -321,7 +370,7 @@ struct HubTitle: Decodable, Equatable, Identifiable {
         self.id = id; self.name = name; self.shortName = shortName; self.status = status
         self.releaseDate = releaseDate; self.notes = notes; self.link = link; self.cdKeyHelp = cdKeyHelp; self.installerNote = installerNote; self.engine = engine; self.kind = kind; self.icon = icon
         self.iconSource = iconSource; self.error = error; self.requiresSerial = requiresSerial
-        self.sourceSize = sourceSize; self.trackPack = trackPack; self.locations = locations; self.sessionActive = sessionActive
+        self.sourceSize = sourceSize; self.trackPack = trackPack; self.includes = includes; self.locations = locations; self.sessionActive = sessionActive
         self.state = state; self.apps = apps; self.removal = removal; self.actions = actions
         self.launchOptions = launchOptions
         self.appNames = appNames

@@ -151,7 +151,7 @@ class HubBackendTests(unittest.TestCase):
             self.assertEqual(titles["tm-original"]["sourceSize"], None)
             self.assertEqual(
                 [(action["id"], action["label"]) for action in eswc["actions"]],
-                [("install", "Install or repair")],
+                [("install", "Install or Repair")],
             )
 
     def test_retail_game_is_not_ready_until_its_updates_are_recorded(self):
@@ -935,7 +935,7 @@ class HubBackendTests(unittest.TestCase):
             [
                 {
                     "id": "install-disc",
-                    "label": "Download and install",
+                    "label": "Download and Install",
                     "primary": True,
                     "kind": "install",
                 }
@@ -1030,6 +1030,52 @@ class HubBackendTests(unittest.TestCase):
                 {title_id for title_id, pack in packs.items() if pack is not None},
                 {"tm-sunrise-extreme"},
             )
+
+    def test_action_labels_are_title_case(self):
+        small = {"a", "an", "and", "for", "from", "of", "or", "the", "to"}
+        labels = set()
+        for title in registry.load_all():
+            for ready in (False, True):
+                items = {
+                    name: state.Probe(ready, "")
+                    for name in (
+                        "runtime",
+                        "prefix",
+                        "directx",
+                        "renderer",
+                        "game",
+                        "gameApp",
+                        "settingsApp",
+                    )
+                }
+                for removable in (False, True):
+                    for active in (False, True):
+                        for action in snapshot._actions(title, items, active, removable):
+                            labels.add(action["label"])
+        self.assertIn("Install or Repair", labels)
+        for label in labels:
+            words = label.rstrip("…").split()
+            for index, word in enumerate(words):
+                if index and word in small:
+                    continue
+                self.assertTrue(word[:1].isupper(), f"{label!r}: {word!r}")
+
+    def test_includes_names_what_the_install_adds(self):
+        pin = registry.pins()
+        self.assertEqual(
+            snapshot._includes(registry.get("tmu")),
+            [f"Competition Patch {pin['tmcomp_version']}", f"CoreMod {pin['coremod_version']}"],
+        )
+        self.assertEqual(
+            snapshot._includes(registry.get("tm-sunrise-extreme")),
+            ["Official patch 1.5.1", "Build without StarForce", "About 9,000 community tracks"],
+        )
+        self.assertEqual(snapshot._includes(registry.get("tm-original")), [])
+        with tempfile.TemporaryDirectory() as directory:
+            result = self.run_hub("snapshot", home=directory)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            includes = {t["id"]: t["includes"] for t in json.loads(result.stdout)["titles"]}
+            self.assertEqual(includes["tmu"], snapshot._includes(registry.get("tmu")))
 
     def test_cli_parses_include_saves(self):
         from trackmania_mac.hub import __main__ as hub_main
@@ -1129,8 +1175,12 @@ class HubBackendTests(unittest.TestCase):
                 "audio": "off",
                 "x87": "on",
                 "renderer": "d9vk",
+                "resolution": "game",
+                "frameRate": "game",
                 "editable": True,
                 "reason": None,
+                "resolutionSupported": True,
+                "presetsReady": False,
             },
         )
         config = launcher / "config/installation.sh"
@@ -1146,6 +1196,48 @@ class HubBackendTests(unittest.TestCase):
         (launcher / ".trackmania-mac-launcher").unlink()
         config.write_text(config.read_text().replace("echo surprise\n", ""))
         self.assertFalse(snapshot.title_payload(tmnf)["launchOptions"]["editable"])
+
+    def test_display_presets_follow_the_launcher_and_the_settings_file(self):
+        tmnf = registry.get("tmnf")
+        launcher = self.write_launcher("tmnf", {"RESOLUTION": "retina", "FRAME_RATE": "60"})
+        options = snapshot.title_payload(tmnf)["launchOptions"]
+        self.assertEqual((options["resolution"], options["frameRate"]), ("retina", "60"))
+        self.assertEqual((options["resolutionSupported"], options["presetsReady"]), (True, False))
+        module = launcher / snapshot.PRESETS_MODULE
+        module.parent.mkdir(parents=True)
+        module.touch()
+        self.assertTrue(snapshot.title_payload(tmnf)["launchOptions"]["presetsReady"])
+        # A settings file the game wrote compressed cannot be changed.
+        paths = hub_paths.compute(tmnf)
+        config = paths.userdata / tmnf.user_subdir / "Config" / "Default.SystemConfig.Gbx"
+        config.parent.mkdir(parents=True)
+        config.write_bytes(b"GBX\x06\x00BUCR" + bytes(16))
+        self.assertFalse(snapshot.title_payload(tmnf)["launchOptions"]["resolutionSupported"])
+        config.write_bytes(b"GBX\x06\x00BUUR" + bytes(16))
+        self.assertTrue(snapshot.title_payload(tmnf)["launchOptions"]["resolutionSupported"])
+        (launcher / "config/installation.sh").write_text(
+            (launcher / "config/installation.sh").read_text().replace("=60;", "=120;")
+        )
+        options = snapshot.title_payload(tmnf)["launchOptions"]
+        self.assertEqual(options["frameRate"], "game")
+        self.assertIn("frameRate", options["reason"])
+        self.write_launcher("tm-2020", {})
+        options = snapshot.title_payload(registry.get("tm-2020"))["launchOptions"]
+        self.assertFalse(options["resolutionSupported"])
+
+    def test_the_snapshot_lists_controllers_and_survives_their_failure(self):
+        devices = {
+            "devices": [{"name": "Pad", "vendorId": 1, "productId": 2, "transport": "USB"}],
+            "error": None,
+        }
+        with mock.patch.object(snapshot.controllers, "payload", return_value=devices):
+            self.assertEqual(snapshot.snapshot()["controllers"], devices)
+        with mock.patch.object(
+            snapshot.controllers.subprocess, "run", side_effect=OSError("no ioreg")
+        ):
+            self.assertEqual(
+                snapshot.snapshot()["controllers"], {"devices": [], "error": "no ioreg"}
+            )
 
     def write_apps(self, title_id, base=None):
         """Our two wrappers of TITLE_ID in the apps folder, named after BASE if given."""
@@ -1332,6 +1424,51 @@ class HubBackendTests(unittest.TestCase):
             self.assertEqual(raised.exception.code, 1)
             self.assertTrue(stderr.getvalue().startswith("error: "), stderr.getvalue())
 
+    def test_display_presets_need_a_launcher_that_applies_them(self):
+        launcher = self.write_launcher("tmnf", {})
+        self.write_launcher("tm-2020", {})
+        refused = [
+            ("tmnf", {"--frame-rate": "60"}, "Update the"),
+            ("tmnf", {"--resolution": "native"}, "Update the"),
+        ]
+        for title_id, options, message in refused:
+            with (
+                self.subTest(title=title_id, options=options),
+                mock.patch.object(hub_run.os, "execve") as execve,
+                mock.patch("sys.stderr", new_callable=io.StringIO) as stderr,
+                self.assertRaises(SystemExit),
+            ):
+                hub_run.run(title_id, "set-defaults", None, launch_options=options)
+            execve.assert_not_called()
+            self.assertIn(message, stderr.getvalue())
+        for title_id in ("tmnf", "tm-2020"):
+            module = Path(os.environ["HOME"]) / "Library/TrackManiaMacOS/launchers" / title_id
+            (module / snapshot.PRESETS_MODULE).parent.mkdir(parents=True)
+            (module / snapshot.PRESETS_MODULE).touch()
+        with (
+            mock.patch.object(hub_run.os, "execve") as execve,
+            mock.patch("sys.stderr", new_callable=io.StringIO) as stderr,
+            self.assertRaises(SystemExit),
+        ):
+            hub_run.run("tm-2020", "set-defaults", None, launch_options={"--resolution": "native"})
+        execve.assert_not_called()
+        self.assertIn("cannot change the resolution", stderr.getvalue())
+        with (
+            mock.patch.object(hub_run.os, "execve", side_effect=KeyboardInterrupt) as execve,
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            hub_run.run(
+                "tmnf",
+                "set-defaults",
+                None,
+                launch_options={"--resolution": "retina", "--frame-rate": "display"},
+            )
+        self.assertEqual(
+            execve.call_args.args[1][2:],
+            ["defaults", "--resolution", "retina", "--frame-rate", "display"],
+        )
+        self.assertTrue(launcher.is_dir())
+
     def test_launch_flags_only_reach_set_defaults(self):
         for action in ("install", "doctor", "uninstall"):
             with (
@@ -1351,8 +1488,21 @@ class HubBackendTests(unittest.TestCase):
                 hub_main.main(["run", "tmu", "set-defaults", "--window-size", "800x600"])
         self.assertEqual(
             run.call_args.kwargs["launch_options"],
-            {"--window-size": "800x600", "--audio": None, "--x87": None},
+            {
+                "--window-size": "800x600",
+                "--audio": None,
+                "--x87": None,
+                "--resolution": None,
+                "--frame-rate": None,
+            },
         )
+        with mock.patch.object(hub_main.hub_run, "run", side_effect=SystemExit(0)) as run:
+            with self.assertRaises(SystemExit):
+                hub_main.main(
+                    ["run", "tmu", "set-defaults", "--resolution", "retina", "--frame-rate", "60"]
+                )
+        options = run.call_args.kwargs["launch_options"]
+        self.assertEqual((options["--resolution"], options["--frame-rate"]), ("retina", "60"))
         with mock.patch.object(hub_main.hub_run, "clean", side_effect=SystemExit(0)) as clean:
             with self.assertRaises(SystemExit):
                 hub_main.main(["clean", "logs"])

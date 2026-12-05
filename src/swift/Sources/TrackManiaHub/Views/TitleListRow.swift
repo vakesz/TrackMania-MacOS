@@ -80,6 +80,7 @@ struct TitleListRow: View {
     var accessibilityLabel: String {
         var parts = [title.name, title.availability]
         if !title.isSupported { parts.append(title.supportLabel) }
+        if title.error != nil { parts.append(String(localized: "Needs attention")) }
         if isRunning { parts.append(String(localized: "Working")) }
         return parts.joined(separator: ", ")
     }

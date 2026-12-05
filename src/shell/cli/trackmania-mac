@@ -24,7 +24,8 @@ Commands:
   stop         Stop the Wine processes of the game's prefix
   app          Install the game and settings apps in Applications
   defaults     Change the game's launch defaults in its installed apps:
-               --window-size fullscreen|WIDTHxHEIGHT, --audio on|off, --x87 on|off
+               --window-size fullscreen|WIDTHxHEIGHT, --audio on|off, --x87 on|off,
+               --resolution game|native|retina, --frame-rate game|display|60|unlimited
   rename-apps  Rename the game and settings apps to NAME and "NAME Settings":
                rename-apps NAME, or --reset for the default names
   setup        Install runtime, prefix and DirectX without the game

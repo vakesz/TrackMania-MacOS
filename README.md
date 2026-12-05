@@ -44,7 +44,7 @@ by you. They are not redistributed here.
    **System Settings > Privacy & Security**, scroll down and click
    **Open Anyway**. You only have to do this once.
 4. **Pick a game** in the sidebar. If you're not sure, choose TrackMania
-   Nations Forever, which is free, and click **Install or repair**. United
+   Nations Forever, which is free, and click **Install or Repair**. United
    Forever, Nations ESWC and Sunrise eXtreme are supported too; United Forever
    and Sunrise eXtreme need your CD key.
    Choose **Download prebuilt (recommended)** when asked how to get the
@@ -137,28 +137,29 @@ the first time it sees a track, and later visits are smoother. See
 **Go > Go to Folder** in Finder and paste the path. See
 [where files go](#where-files-go) for the layout and everything else.
 
-**How do I uninstall?** In the hub, select the game, click the **⋯** button and
-choose **Uninstall…**. The dialog lists what it removes for that game: its Wine
-prefix, its Game and Settings apps, its launcher files, its downloaded
-installer and its logs. Choose **Remove game, keep saves** to keep your saves,
-or **Remove everything including saves** to also delete the game's saves
-folder. The runtime and the downloads other games share are always kept.
+**How do I uninstall?** In the hub, select the game, click the **⋯** button
+(or open the **Game** menu) and choose **Uninstall…**. The dialog lists what
+it removes for that game: its Wine prefix, its Game and Settings apps, its
+launcher files, its downloaded installer and its logs. Choose **Remove Game,
+Keep Saves** to keep your saves, or **Remove Everything Including Saves** to
+also delete the game's saves folder. The runtime and the downloads other games share are always kept.
 
-**How do I free disk space?** Open the hub's Settings (the gear at the bottom
-left of the sidebar, or **TrackMania Mac > Settings**). **Clear downloads**
+**How do I free disk space?** Open the hub's Settings (**TrackMania Mac >
+Settings**, or Cmd-comma) and its **Storage** tab. **Clear Downloads**
 removes the downloaded installers and archives, which are downloaded again
-when needed. **Remove old runtimes** removes Wine runtimes of earlier releases
-that no installed game uses. **Clear logs** removes the logs no game is
+when needed. **Remove Old Runtimes** removes Wine runtimes of earlier releases
+that no installed game uses. **Clear Logs** removes the logs no game is
 writing. They wait until no game or install is running.
 
-**How do I play in a window or without sound?** In the hub's Settings, choose
-the game under **Game defaults**, then its display mode (full screen or a
+**How do I play in a window or without sound?** In the hub's Settings, open
+**Games**, choose the game, then its display mode (full screen or a
 window size), sound and x87 acceleration. Quit the game first; the change
 applies the next time it starts and stays when you update the apps.
 
 **Something went wrong.** In the hub, select the game, click **⋯ > Create
-diagnostics report** and attach the zip, which is written to the logs folder
-(**⋯ > Open Logs Folder**), when you
+diagnostics report** (also in the **Game** menu) and attach the zip, which is
+written to the logs folder (**⋯ > Open Logs Folder**, or **Game > Open Logs
+Folder**), when you
 [open an issue](https://github.com/vakesz/TrackMania-MacOS/issues). It holds
 the checks, your setup state and recent logs for that game, with your home
 folder and user name removed. The report is offered once the game's prefix

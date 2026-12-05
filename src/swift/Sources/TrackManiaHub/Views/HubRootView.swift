@@ -18,16 +18,16 @@ struct HubRootView: View {
                     } description: {
                         Text(snapshot.error ?? String(localized: "The title registry did not provide any games."))
                     } actions: {
-                        Button("Reload titles", systemImage: "arrow.clockwise") {
+                        Button("Reload Titles", systemImage: "arrow.clockwise") {
                             model.reload()
                         }
                     }
                 } else {
                     NavigationSplitView {
-                        HubSidebar(model: model, titles: snapshot.titles)
+                        HubSidebar(model: model, updates: updates, titles: snapshot.titles)
                     } detail: {
-                        if let title = selectedTitle(in: snapshot) {
-                            TitleDetailView(title: title, model: model, updates: updates)
+                        if let title = model.selectedTitle {
+                            TitleDetailView(title: title, model: model)
                         } else {
                             ContentUnavailableView("Choose a title", systemImage: "gamecontroller")
                         }
@@ -51,21 +51,21 @@ struct HubRootView: View {
             updates.checkIfNeeded(currentVersion: UpdateChecker.bundleVersion ?? model.snapshot?.hubVersion,
                                   enabled: checkForUpdates)
         }
+        .modifier(TitleRequestDialogs(model: model))
         .sheet(isPresented: $showWelcome, onDismiss: { didShowWelcome = true }, content: {
             WelcomeView { showWelcome = false }
         })
     }
 
-    private func selectedTitle(in snapshot: HubSnapshot) -> HubTitle? {
-        snapshot.titles.first(where: { $0.id == model.selectedTitleID }) ?? snapshot.titles.defaultSelection
-    }
 }
 
 struct HubSidebar: View {
     static let minimumWidth: CGFloat = 250
 
     @ObservedObject var model: HubViewModel
+    @ObservedObject var updates: UpdateChecker
     let titles: [HubTitle]
+    @AppStorage(HubDefaults.dismissedUpdate) private var dismissedUpdate = ""
 
     var body: some View {
         let sections = titles.sidebarSections
@@ -81,52 +81,37 @@ struct HubSidebar: View {
             }
         }
         .listStyle(.sidebar)
-        .safeAreaInset(edge: .bottom, spacing: 0) { footer }
-        .navigationTitle("TrackMania")
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            // A new release is news about the app, not about one title, so it sits under the list.
+            if let info = updates.available, info.tag != dismissedUpdate {
+                UpdateBanner(info: info) { dismissedUpdate = info.tag }
+                    .padding(HubSpacing.small)
+            }
+        }
         .navigationSplitViewColumnWidth(min: HubSidebar.minimumWidth, ideal: 300, max: 380)
-    }
-
-    private var footer: some View {
-        HubSidebarFooter(version: UpdateChecker.bundleVersion ?? model.snapshot?.hubVersion)
     }
 
     private func rows(_ titles: [HubTitle], showsSupportChip: Bool = true) -> some View {
         ForEach(titles) { title in
-            if model.isRunning(title) {
-                RunningTitleRow(title: title, activity: model.activity, showsSupportChip: showsSupportChip)
-            } else {
-                TitleListRow(title: title, showsSupportChip: showsSupportChip)
+            Group {
+                if model.isRunning(title) {
+                    RunningTitleRow(title: title, activity: model.activity, showsSupportChip: showsSupportChip)
+                } else {
+                    TitleListRow(title: title, showsSupportChip: showsSupportChip)
+                }
             }
+            .contextMenu { TitleContextMenu(title: title, model: model) }
         }
     }
 }
 
-/// The row under the sidebar list: the settings button, then the app icon, name and version.
-struct HubSidebarFooter: View {
-    static let settingsSymbol = "gearshape"
-    static let settingsLabel = "Settings"
-
-    let version: String?
+/// The right-click menu of a sidebar row: the title's everyday actions, as in the Game menu.
+private struct TitleContextMenu: View {
+    let title: HubTitle
+    @ObservedObject var model: HubViewModel
 
     var body: some View {
-        HStack(spacing: 8) {
-            // Opens the same window as the app menu item and Command-comma.
-            SettingsLink { Image(systemName: Self.settingsSymbol) }
-                .buttonStyle(.borderless)
-                .help(Self.settingsLabel)
-                .accessibilityLabel(Self.settingsLabel)
-            HStack(spacing: 8) {
-                HubIconView(size: 22)
-                Text("TrackMania Mac").font(.callout.weight(.medium)).lineLimit(1)
-                if let version {
-                    Text(version).font(.caption).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
-                }
-            }
-            .accessibilityElement(children: .combine)
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        TitleCommandItems(title: title, groups: model.menu(for: title).contextGroups, model: model)
     }
 }
 

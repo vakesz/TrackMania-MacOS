@@ -181,26 +181,47 @@ struct HubAppNames: Decodable, Equatable {
 /// `hub run TITLE set-defaults`.
 struct HubLaunchOptions: Decodable, Equatable {
     static let fullscreen = "fullscreen"
+    /// The value of a display preset that leaves the game's own setting.
+    static let gameSetting = "game"
+    static let resolutions = ["game", "native", "retina"]
+    static let frameRates = ["game", "display", "60", "unlimited"]
 
     /// "fullscreen" or "<W>x<H>".
     let windowSize: String
     let audio: Bool
     let x87: Bool
     let renderer: String
+    /// "game", "native" or "retina": the full-screen resolution preset.
+    let resolution: String
+    /// "game", "display", "60" or "unlimited": the frame rate preset.
+    let frameRate: String
     let editable: Bool
     let reason: String?
+    /// The backend can change this title's resolution (its settings file is one it understands).
+    let resolutionSupported: Bool
+    /// The installed apps apply the resolution and frame rate; older apps need an update first.
+    let presetsReady: Bool
 
     init(windowSize: String = HubLaunchOptions.fullscreen, audio: Bool = true, x87: Bool = true,
-         renderer: String = "d9vk", editable: Bool = true, reason: String? = nil) {
+         renderer: String = "d9vk", resolution: String = HubLaunchOptions.gameSetting,
+         frameRate: String = HubLaunchOptions.gameSetting, editable: Bool = true, reason: String? = nil,
+         resolutionSupported: Bool = true, presetsReady: Bool = true) {
         self.windowSize = windowSize
         self.audio = audio
         self.x87 = x87
         self.renderer = renderer
+        self.resolution = resolution
+        self.frameRate = frameRate
         self.editable = editable
         self.reason = reason
+        self.resolutionSupported = resolutionSupported
+        self.presetsReady = presetsReady
     }
 
-    private enum CodingKeys: String, CodingKey { case windowSize, audio, x87, renderer, editable, reason }
+    private enum CodingKeys: String, CodingKey {
+        case windowSize, audio, x87, renderer, resolution, frameRate, editable, reason, resolutionSupported,
+             presetsReady
+    }
 
     /// Throws (so the title reports no options) when a value the controls need is unreadable;
     /// the rest of the snapshot is unaffected.
@@ -210,8 +231,22 @@ struct HubLaunchOptions: Decodable, Equatable {
         audio = try Self.onOff(c, .audio)
         x87 = try Self.onOff(c, .x87)
         renderer = (try? c.decodeIfPresent(String.self, forKey: .renderer)) ?? ""
+        resolution = try Self.choice(c, .resolution, Self.resolutions)
+        frameRate = try Self.choice(c, .frameRate, Self.frameRates)
         editable = (try? c.decodeIfPresent(Bool.self, forKey: .editable)) ?? false
         reason = (try? c.decodeIfPresent(String.self, forKey: .reason)) ?? nil
+        resolutionSupported = (try? c.decodeIfPresent(Bool.self, forKey: .resolutionSupported)) ?? false
+        presetsReady = (try? c.decodeIfPresent(Bool.self, forKey: .presetsReady)) ?? false
+    }
+
+    /// A preset value: "game" when the backend leaves it out, an error when it is not one of `allowed`.
+    private static func choice(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys,
+                               _ allowed: [String]) throws -> String {
+        guard let value = try c.decodeIfPresent(String.self, forKey: key) else { return gameSetting }
+        guard allowed.contains(value) else {
+            throw DecodingError.dataCorruptedError(forKey: key, in: c, debugDescription: "unknown preset")
+        }
+        return value
     }
 
     private static func onOff(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) throws -> Bool {
@@ -224,6 +259,16 @@ struct HubLaunchOptions: Decodable, Equatable {
     }
 
     var isFullscreen: Bool { windowSize == Self.fullscreen }
+
+    /// The resolution the next start uses: the preset only in full screen, on a title and apps that apply it.
+    var effectiveResolution: String {
+        isFullscreen && resolutionSupported && presetsReady ? resolution : Self.gameSetting
+    }
+
+    /// The frame rate the next start uses: the preset only with apps that apply it and the D9VK renderer.
+    var effectiveFrameRate: String {
+        presetsReady && renderer == "d9vk" ? frameRate : Self.gameSetting
+    }
 
     static func parseSize(_ text: String) -> (width: Int, height: Int)? {
         let parts = text.split(separator: "x", omittingEmptySubsequences: false)
@@ -240,6 +285,8 @@ struct GameDefaultsDraft: Equatable {
     var height: String
     var audio: Bool
     var x87: Bool
+    var resolution: String
+    var frameRate: String
 
     init(_ options: HubLaunchOptions) {
         fullscreen = options.isFullscreen
@@ -248,6 +295,8 @@ struct GameDefaultsDraft: Equatable {
         height = size.map { String($0.height) } ?? ""
         audio = options.audio
         x87 = options.x87
+        resolution = options.resolution
+        frameRate = options.frameRate
     }
 
     /// The `--window-size` value, or nil while Window is chosen and the fields are not positive integers.
@@ -264,7 +313,9 @@ struct GameDefaultsDraft: Equatable {
         guard let windowSize else { return GameDefaultsChanges() }
         return GameDefaultsChanges(windowSize: windowSize == options.windowSize ? nil : windowSize,
                                    audio: audio == options.audio ? nil : audio,
-                                   x87: x87 == options.x87 ? nil : x87)
+                                   x87: x87 == options.x87 ? nil : x87,
+                                   resolution: resolution == options.resolution ? nil : resolution,
+                                   frameRate: frameRate == options.frameRate ? nil : frameRate)
     }
 }
 
@@ -276,8 +327,12 @@ struct GameDefaultsChanges: Equatable {
     var windowSize: String?
     var audio: Bool?
     var x87: Bool?
+    var resolution: String?
+    var frameRate: String?
 
-    var isEmpty: Bool { windowSize == nil && audio == nil && x87 == nil }
+    var isEmpty: Bool {
+        windowSize == nil && audio == nil && x87 == nil && resolution == nil && frameRate == nil
+    }
 }
 
 /// When the Settings controls must be disabled; the view only reads these.
@@ -289,6 +344,17 @@ enum SettingsGate {
             return options.reason ?? String(localized: "These defaults cannot be changed now.")
         }
         return nil
+    }
+
+    /// Why the resolution and frame rate cannot be changed for `options`, or nil when they can.
+    static func presetsLock(_ options: HubLaunchOptions) -> String? {
+        options.presetsReady ? nil : String(localized: "Update the game's apps to use these settings.")
+    }
+
+    /// Why the frame rate does not apply, or nil when it does.
+    static func frameRateLock(_ options: HubLaunchOptions) -> String? {
+        presetsLock(options) ?? (options.renderer == "d9vk" ? nil
+            : String(localized: "The frame rate applies only with the D9VK renderer."))
     }
 
     static func canApply(_ draft: GameDefaultsDraft, options: HubLaunchOptions, sessionActive: Bool,

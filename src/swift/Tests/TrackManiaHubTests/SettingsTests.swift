@@ -156,12 +156,4 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(snapshot.gameDefaultTitles.map(\.id), ["a"])
         XCTAssertEqual(snapshot.diagnosticsTitles.map(\.id), ["a"])
     }
-
-    func testSidebarFooterOpensSettingsAndFitsTheSidebar() {
-        XCTAssertEqual(HubSidebarFooter.settingsSymbol, "gearshape")
-        XCTAssertEqual(HubSidebarFooter.settingsLabel, "Settings")
-        // The gear, icon, name and a long version fit the narrowest sidebar.
-        let footer = NSHostingView(rootView: HubSidebarFooter(version: "10.10.10"))
-        XCTAssertLessThanOrEqual(footer.fittingSize.width, HubSidebar.minimumWidth)
-    }
 }

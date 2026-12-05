@@ -10,7 +10,9 @@ action: a fresh install would otherwise start beside the old one.
 
 `storage` (trackmania_mac.guard.storage) sizes what the Settings window can clean,
 and each title's `launchOptions` are the game defaults its installed launcher
-records; both are read without running anything. `appNames` are the names of
+records; both are read without running anything. `controllers`
+(trackmania_mac.hub.controllers) lists the connected controllers Wine can pass
+to the games; it asks `ioreg` for about a second at most and never starts Wine. `appNames` are the names of
 its installed apps, which `rename-apps` changes (trackmania_mac.app.names).
 """
 
@@ -24,8 +26,10 @@ from trackmania_mac.app import launcher_config
 from trackmania_mac.guard import relocate
 from trackmania_mac.guard import storage
 from trackmania_mac.guard import uninstall
+from trackmania_mac.install import display_config
 from trackmania_mac.install import version as project_version
 
+from . import controllers
 from . import paths as hub_paths
 from . import registry
 from . import state
@@ -41,18 +45,18 @@ def _actions(
 ) -> typing.List[dict]:
     actions = _base_actions(title, items)
     if items["prefix"].ready:
-        actions.append({"id": "doctor", "label": "Run checks", "primary": False, "kind": "verify"})
+        actions.append({"id": "doctor", "label": "Run Checks", "primary": False, "kind": "verify"})
         actions.append(
             {
                 "id": "diagnostics",
-                "label": "Create diagnostics report",
+                "label": "Create Diagnostics Report",
                 "primary": False,
                 "kind": "maintenance",
             }
         )
         if session_active:
             actions.append(
-                {"id": "stop", "label": "Stop game", "primary": False, "kind": "maintenance"}
+                {"id": "stop", "label": "Stop Game", "primary": False, "kind": "maintenance"}
             )
     # Offered whenever the title left anything behind: a prefix, its apps or
     # launcher, or only its saves after an uninstall that kept them.
@@ -71,13 +75,13 @@ def _base_actions(title: registry.Title, items: typing.Dict[str, state.Probe]) -
     game = items["game"].ready
     if title.downloads:
         label = {
-            "online": "Install or repair",
-            "online-retail": "Download and install",
-            "online-trial": "Install trial",
+            "online": "Install or Repair",
+            "online-retail": "Download and Install",
+            "online-trial": "Install Trial",
         }[title.installer]
         actions = [action("install", label, primary=True, kind="install")]
         if prefix and title.installer == "online":
-            actions.append(action("update", "Check for updates", kind="verify"))
+            actions.append(action("update", "Check for Updates", kind="verify"))
         return actions
     if title.installer in ("steam-copy", "disk-image"):
         actions = []
@@ -86,14 +90,14 @@ def _base_actions(title: registry.Title, items: typing.Dict[str, state.Probe]) -
         )
         if not platform_ready:
             actions.append(
-                action("install-platform", "Install shared platform", primary=True, kind="install")
+                action("install-platform", "Install Shared Platform", primary=True, kind="install")
             )
         if game:
             if not (items["gameApp"].ready and items["settingsApp"].ready):
                 actions.append(
                     action(
                         "install-apps",
-                        "Install Game and Settings apps",
+                        "Install Game and Settings Apps",
                         primary=not actions,
                         kind="apps",
                     )
@@ -102,13 +106,13 @@ def _base_actions(title: registry.Title, items: typing.Dict[str, state.Probe]) -
         if platform_ready and "disc-download" in title.components:
             # Downloads the pinned disc image and everything after it; no picker.
             actions.append(
-                action("install-disc", "Download and install", primary=not actions, kind="install")
+                action("install-disc", "Download and Install", primary=not actions, kind="install")
             )
         elif platform_ready:
             label = (
-                "Copy from an existing Steam install"
+                "Copy from an Existing Steam Install"
                 if title.installer == "steam-copy"
-                else "Run a retail installer"
+                else "Run a Retail Installer"
             )
             actions.append(action("import", label, primary=not actions, kind="import"))
         return actions
@@ -134,7 +138,12 @@ LAUNCH_FIELDS = (
     ("AUDIO", "audio"),
     ("X87", "x87"),
     ("RENDERER", "renderer"),
+    ("RESOLUTION", "resolution"),
+    ("FRAME_RATE", "frameRate"),
 )
+# A launcher whose own code has this file applies the display presets; an older
+# one ignores them until the apps are updated.
+PRESETS_MODULE = pathlib.Path("src/python/trackmania_mac/install/display_config.py")
 REINSTALL = "Reinstall the Game and Settings apps from the hub to change them here."
 
 
@@ -178,6 +187,22 @@ def launch_options(launcher: pathlib.Path) -> typing.Optional[dict]:
 
 
 NO_LAUNCHER = "The launcher support files are missing. " + REINSTALL
+
+
+def display_presets(title: registry.Title, paths: hub_paths.TitlePaths) -> dict:
+    """Whether the Resolution preset can change this title's settings file, and
+    whether its installed launcher applies the display presets at all.
+
+    Only the file's header is read: a file the game wrote in a form the hub
+    cannot change (the Forever engine's compressed body, say) is unsupported.
+    """
+    found = display_config.target(title, str(paths.game_dir), str(paths.userdata))
+    try:
+        supported = found is not None and display_config.editable(found)
+    except (OSError, ValueError):
+        supported = False
+    ready = paths.launcher.is_dir() and (paths.launcher / PRESETS_MODULE).is_file()
+    return {"resolutionSupported": supported, "presetsReady": ready}
 
 
 def app_names(
@@ -229,6 +254,26 @@ def _track_pack(title: registry.Title) -> typing.Optional[dict]:
     return {"label": title.track_pack.label, "size": title.track_pack.size}
 
 
+def _includes(title: registry.Title) -> typing.List[str]:
+    """Short names of what an install adds to the base game, shown as badges by the hub."""
+    components = title.components
+    includes = []
+    if "competition-patch" in components:
+        pin = registry.pins()
+        includes.append(f"Competition Patch {pin['tmcomp_version']}")
+        includes.append(f"CoreMod {pin['coremod_version']}")
+    if "updates" in components:
+        includes.append(
+            f"Official patch {title.game_version}" if title.game_version else "Official updates"
+        )
+    if title.overlay is not None and title.overlay.label:
+        includes.append(title.overlay.label)
+    if title.track_pack is not None:
+        label = title.track_pack.label
+        includes.append(label[:1].upper() + label[1:])
+    return includes
+
+
 def title_payload(
     title: registry.Title, paths: typing.Optional[hub_paths.TitlePaths] = None
 ) -> dict:
@@ -239,6 +284,8 @@ def title_payload(
     active = state.session_active(resolved.prefix)
     removal = uninstall.preview(title, resolved)
     options = launch_options(resolved.launcher)
+    if options is not None:
+        options.update(display_presets(title, resolved))
     return {
         "id": title.id,
         "name": title.name,
@@ -254,6 +301,7 @@ def title_payload(
         "requiresSerial": title.requires_serial,
         "sourceSize": title.download_size,
         "trackPack": _track_pack(title),
+        "includes": _includes(title),
         "locations": _locations(resolved),
         "sessionActive": active,
         "error": None,
@@ -373,6 +421,7 @@ def snapshot() -> dict:
             "hubVersion": _hub_version(),
             "migration": moving,
             "storage": storage.preview(),
+            "controllers": controllers.payload(),
             "titles": [],
             "error": str(failure),
         }
@@ -393,6 +442,7 @@ def snapshot() -> dict:
         "hubVersion": _hub_version(),
         "migration": moving,
         "storage": storage.preview(),
+        "controllers": controllers.payload(),
         "titles": payloads,
     }
     if error is not None:

@@ -18,7 +18,7 @@ named after the game. For Nations Forever they are:
 
 The hub opens those app wrappers through macOS; it does not replace them.
 For titles that need a serial (`requiresSerial`), the hub replaces the Settings button
-with "Register player key", which opens the same Settings app, and notes that the key is
+with "Register Player Key", which opens the same Settings app, and notes that the key is
 entered there before pressing Play. Once a title's `cdKey` item (below) is ready, the
 key is registered and the plain Settings button comes back.
 
@@ -36,7 +36,7 @@ Sunrise eXtreme has none, so it shows the label alone.
 The hub refreshes by itself, so pressing Refresh is not needed after
 registering a key: it reloads the snapshot whenever the app becomes active
 (not while an action or move is running, and at most every couple of seconds),
-and after "Register player key" opens the Settings app it also polls every few
+and after "Register Player Key" opens the Settings app it also polls every few
 seconds, for up to 15 minutes, until the key is ready. Titles without the item,
 such as Nations Forever, are never gated. The gate is
 in the hub only; the Game app and `trackmania-mac play` don't check the key.
@@ -57,6 +57,7 @@ The Swift interface is an adapter over four shell commands:
 trackmania-mac hub snapshot
 trackmania-mac hub run TITLE ACTION [--source ABSOLUTE_PATH] [--runtime download|build] [--include-saves]
 trackmania-mac hub run TITLE set-defaults [--window-size fullscreen|WxH] [--audio on|off] [--x87 on|off]
+    [--resolution game|native|retina] [--frame-rate game|display|60|unlimited]
 trackmania-mac hub run TITLE rename-apps --app-name=NAME | --reset-app-name
 trackmania-mac hub run TITLE import --source ABSOLUTE_PATH [--track-pack on|off]
 trackmania-mac hub run TITLE install-disc
@@ -73,7 +74,8 @@ another title's prefix or game path. Only the `install` and `install-platform`
 actions accept `--runtime`; it is the only way `run` sets `TRACKMANIA_MAC_RUNTIME_SOURCE`,
 which is never inherited from the hub's environment. Only the `uninstall`
 action accepts `--include-saves`, and only `set-defaults` accepts
-`--window-size`, `--audio` and `--x87` (see [Settings](#settings)), and only
+`--window-size`, `--audio`, `--x87`, `--resolution` and `--frame-rate` (see
+[Settings](#settings)), and only
 `rename-apps` accepts `--app-name` or `--reset-app-name`, exactly one of them
 (see [App names](#app-names)). Only `import` accepts `--track-pack`, and only
 for a title with a track pack (see [Retail import](#retail-import)); it is the
@@ -112,7 +114,8 @@ open. `userdata` is the title's saves folder:
 }
 ```
 
-The hub's **Show in Finder** item opens the game folder (`gameDir`, else
+The hub's **Show in Finder** item (in the **⋯** menu, the **Game** menu and a
+sidebar row's context menu) opens the game folder (`gameDir`, else
 `prefix`, else `root`) and **Open Logs Folder** opens `logs`. Nothing in the hub
 opens the saves folder.
 
@@ -301,6 +304,18 @@ tracks (for example `about 9,000 community tracks`) and `size` is the
 download's size in bytes; neither is part of `sourceSize`, because the pack is
 optional.
 
+Action labels in the snapshot are Title Case (`Run Checks`, `Install or
+Repair`); the hub builds its own status wording around them, such as
+`Finished` or `Failed: reason` under an action's name.
+
+Each title entry's `includes` lists short names of what an install adds to the
+base game, derived from the registry and `config/pins.json`: the pinned
+Competition Patch and CoreMod versions for a title that runs through ModLoader,
+`Official patch <game_version>` (or `Official updates`) for a title with
+`updates`, the overlay's optional `label` (for example `Build without
+StarForce`), and the track pack's label. It is `[]` when there are none. The hub
+shows them as badges under the title's status line.
+
 `config/titles/*.json` is the sole authority for title paths, app names and
 bundle identifiers; each title's prefix marker is derived from its id. The shell
 reads the registry; Swift only renders the machine-readable snapshot.
@@ -329,7 +344,7 @@ order, and each one that finishes is recorded in
 succeeded is recorded without running it again, because an update that is
 already in refuses to run. If an update stops, the
 game state says the updates are not finished and the hub offers the retail
-installer (or "Download and install") again: choose the same disc or setup
+installer (or "Download and Install") again: choose the same disc or setup
 file, and the import skips the setup and runs only the updates that are not
 recorded yet.
 
@@ -339,7 +354,7 @@ files, see `docs/runtime.md`). The import runs them after the updates and then
 checks the game executable against the registry's pinned build. Until the
 executable is that build, the game state says the remaining install steps are
 not finished and the hub offers the retail installer (or "Download and
-install") again; that import skips the setup too and repeats only the steps
+Install") again; that import skips the setup too and repeats only the steps
 after it.
 
 A retail title may also have a track pack (Sunrise eXtreme: about 9,000
@@ -359,7 +374,7 @@ leaves the pack out unless `TRACKMANIA_MAC_TRACK_PACK=on` is set.
 A disk-image title whose registry entry pins a copy of its disc image
 (`source_url`, `source_sha256` and `source_size`; Sunrise eXtreme: the Sunrise
 disc image on archive.org, see `docs/download-links.md`) gets the
-`install-disc` action, "Download and install", instead of import, with no file
+`install-disc` action, "Download and Install", instead of import, with no file
 picker and no question about the tracks. It runs `trackmania-mac import
 --download-disc` with the track pack on: the disc image downloads and is
 verified first, before the other downloads and the setup, and is then imported
@@ -377,8 +392,8 @@ next primary action.
 
 ## Diagnostics
 
-The action **Create diagnostics report** (`diagnostics`, in the **⋯** menu) is
-offered once a title's prefix exists. It writes one zip,
+The action **Create Diagnostics Report** (`diagnostics`, in the **⋯** menu or
+the **Game** menu) is offered once a title's prefix exists. It writes one zip,
 `diagnostics-<id>-<stamp>.zip`, to the logs folder, and the report is meant to
 be attached to a bug report. It holds:
 
@@ -429,8 +444,11 @@ without opening the form.
 
 ## Settings
 
-The hub's Settings window (the gear at the bottom left of the sidebar, or
-Cmd-comma) shows the space the hub can free and each game's launch defaults.
+The hub's Settings window (TrackMania Mac › Settings, or Cmd-comma) has three
+tabs: **General** (update checks), **Storage** (the space the hub can free and
+the logs) and **Games** (each game's launch defaults). A title's page sums up its
+launch defaults and its controllers under **Game settings**, whose
+**Change in Settings…** opens the Games tab.
 
 ### Storage
 
@@ -482,14 +500,17 @@ records in `launchers/<id>/config/installation.sh`, or `null` when the title
 has no installed apps:
 
 ```json
-"launchOptions": {"windowSize": "fullscreen", "audio": "on", "x87": "on", "renderer": "d9vk", "editable": true, "reason": null}
+"launchOptions": {"windowSize": "fullscreen", "audio": "on", "x87": "on", "renderer": "d9vk",
+                  "resolution": "game", "frameRate": "game", "editable": true, "reason": null,
+                  "resolutionSupported": true, "presetsReady": true}
 ```
 
 `windowSize` is `"fullscreen"` or `"<width>x<height>"` with each side from 1 to
 65535; `audio` and `x87` are `"on"` or `"off"`. `renderer` is shown only: the
-hub does not change it. A setting the file does not record reads as its
-default. The file is read without running it, and only lines in the exact form
-the installer writes are accepted; otherwise `editable` is `false` and `reason`
+hub does not change it. `resolution` and `frameRate` are the display presets
+(see [Display presets](#display-presets)). A setting the file does not record
+reads as its default. The file is read without running it, and only lines in
+the exact form the installer writes are accepted; otherwise `editable` is `false` and `reason`
 says to reinstall the apps. A recorded value that is not valid reads as its
 default, with `reason` naming it, and the next change replaces it.
 
@@ -498,8 +519,59 @@ default, with `reason` naming it, and the next change replaces it.
 `play` does and rewrites only those lines. It holds the title's prefix lock and
 the app lock, so it exits with status 75 while the game runs. The change
 applies the next time the game starts. Installing or updating the apps keeps
-the recorded defaults; a `TRACKMANIA_MAC_WINDOW_SIZE`, `_AUDIO`, `_X87` or
-`_RENDERER` set in the environment of that install wins.
+the recorded defaults; a `TRACKMANIA_MAC_WINDOW_SIZE`, `_AUDIO`, `_X87`,
+`_RENDERER`, `_RESOLUTION` or `_FRAME_RATE` set in the environment of that
+install wins. A launcher an earlier release installed records neither preset;
+the first change adds the line.
+
+### Display presets
+
+`resolution` is `"game"`, `"native"` or `"retina"`, and `frameRate` is
+`"game"`, `"display"`, `"60"` or `"unlimited"`; both default to `"game"`,
+which leaves the game as it was before the presets existed. How the game
+applies them is in [runtime.md](runtime.md#display-presets).
+
+- `native` and `retina` apply only in full screen. At each start they set the
+  game's full-screen resolution to the Mac's main display, in points or, for
+  `retina`, in pixels with Wine's Retina mode on.
+- `display` follows the display's refresh rate (VSync), `60` also caps the
+  frame rate at 60 and `unlimited` turns VSync off. They apply only with the
+  D9VK renderer.
+
+`resolutionSupported` is `true` when the title has a settings file the
+backend can change: a `game_system_config` in the text format, or the
+Forever engine's file in the saves folder. A file that exists counts only when
+its header is one the backend understands, so a Forever file the game wrote
+with a compressed body is not supported. `presetsReady` is `true` when the
+installed launcher's own code applies the presets; an older one ignores them
+until Update installs the apps again. `set-defaults` refuses `--resolution`
+or `--frame-rate` while `presetsReady` is `false`, and a `--resolution`
+other than `game` while `resolutionSupported` is `false`.
+
+In Settings › Games the Display section shows Mode, then Resolution (in full
+screen, for a title with `resolutionSupported`), then Frame rate. Both presets
+are disabled, with the reason, until the apps are updated, and the frame rate
+also with a renderer other than D9VK.
+
+### Controllers
+
+The snapshot carries a top-level `controllers` object, the connected
+controllers Wine can pass to the games:
+
+```json
+"controllers": {"devices": [{"name": "Xbox Wireless Controller", "vendorId": 1118, "productId": 2835, "transport": "Bluetooth Low Energy"}], "error": null}
+```
+
+The runtime's Wine finds controllers only through macOS IOHID and opens a HID
+device only when its primary usage is a joystick or a game pad; the backend
+lists those devices with `ioreg`, without starting Wine. `vendorId`,
+`productId` and `transport` may be `null`. When `ioreg` fails or takes more
+than about a second, `devices` is empty and `error` says why. The hub lists
+these under **Game settings** and notes when macOS (the GameController
+framework) sees more controllers than Wine can open; without the list it shows
+the ones macOS sees. **Run Checks** (`doctor`) prints the same list and warns
+about prefix settings or a DirectInput DLL in the game folder that keep
+controllers from the game.
 
 ### App names
 

@@ -1061,6 +1061,13 @@ class RegistryValidationTests(unittest.TestCase):
         )
         self.assertEqual(nested.overlay.root, "Windows 10 patch")
         self.assertEqual(nested.overlay.skip, ("d3d9.dll", "Docs/readme.txt"))
+        self.assertEqual(nested.overlay.label, "")
+        labelled = self.layered(overlay=dict(overlay, label="Build without StarForce"))
+        self.assertEqual(labelled.overlay.label, "Build without StarForce")
+        self.assertNotIn("Build", " ".join(v for _, v in self.registry.shell_assignments(labelled)))
+        for bad in ("", " x", "two\nlines", "x" * 61, 5):
+            with self.subTest(label=bad), self.assertRaises(self.registry.RegistryError):
+                self.layered(overlay=dict(overlay, label=bad))
         names = dict(self.registry.shell_assignments(nested))
         self.assertEqual(names["TRACKMANIA_MAC_TITLE_OVERLAY_ROOT"], "Windows 10 patch")
         self.assertEqual(names["TRACKMANIA_MAC_TITLE_OVERLAY_SKIP"], "d3d9.dll Docs/readme.txt")

@@ -51,6 +51,7 @@ struct HubRootView: View {
             updates.checkIfNeeded(currentVersion: UpdateChecker.bundleVersion ?? model.snapshot?.hubVersion,
                                   enabled: checkForUpdates)
         }
+        .modifier(TitleRequestDialogs(model: model))
         .sheet(isPresented: $showWelcome, onDismiss: { didShowWelcome = true }, content: {
             WelcomeView { showWelcome = false }
         })
@@ -107,20 +108,13 @@ struct HubSidebar: View {
     }
 }
 
-/// The right-click menu of a sidebar row: the title's everyday actions, as in the detail page.
+/// The right-click menu of a sidebar row: the title's everyday actions, as in the Game menu.
 private struct TitleContextMenu: View {
     let title: HubTitle
     @ObservedObject var model: HubViewModel
 
     var body: some View {
-        if title.primaryControl == .play {
-            Button("Play") { model.openApp(at: title.apps.game, for: title) }
-                .disabled(model.runningAction != nil || !title.playEnabled
-                    || model.pendingOpens.contains(title.apps.game))
-        }
-        if let location = title.installLocationPath, FileManager.default.fileExists(atPath: location) {
-            Button("Show in Finder") { model.reveal(path: location) }
-        }
+        TitleCommandItems(title: title, groups: model.menu(for: title).contextGroups, model: model)
     }
 }
 

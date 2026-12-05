@@ -72,6 +72,8 @@ final class HubViewModel: ObservableObject {
     @Published private(set) var migrationFailure: String?
     /// How the last Settings operation ended; cleared when the next one starts.
     @Published private(set) var settingsStatus: SettingsStatus?
+    /// A title action waiting for the player's answer (HubTitleCommands.swift).
+    @Published var pendingRequest: TitleRequest?
 
     /// Not published by the view model: only views that show output observe it.
     let activity = InstallerActivity()

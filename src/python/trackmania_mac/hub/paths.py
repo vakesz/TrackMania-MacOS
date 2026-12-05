@@ -13,6 +13,7 @@ import pathlib
 import typing
 
 from trackmania_mac.app import names as app_names
+from trackmania_mac.install import connect
 from trackmania_mac.install import version as project_version
 
 from . import registry
@@ -120,6 +121,9 @@ class TitlePaths(typing.NamedTuple):
     app_name_problem: str | None = None
     # False: the executable's icon is unusable, so only the bundled art is used (registry game_icon).
     game_icon: bool = True
+    # Why game_dir is not where the game is (a Ubisoft Connect title installed
+    # outside the prefix), or None.
+    game_dir_problem: str | None = None
 
     @property
     def icon(self) -> pathlib.Path:
@@ -174,7 +178,14 @@ def compute(title: registry.Title) -> TitlePaths:
     settings_app = app.parent / current.settings
     launcher = support / "launchers" / title.id
 
-    game_dir = prefix / "drive_c" / "Program Files (x86)" / title.game_dir_name
+    game_dir_problem = None
+    if "ubisoft-connect" in title.components:
+        # Wherever Connect installed the game (install.connect; the shell asks the same).
+        game_dir, game_dir_problem = connect.game_dir(
+            prefix, typing.cast(int, title.ubisoft_game_id), title.game_dir_name
+        )
+    else:
+        game_dir = prefix / "drive_c" / "Program Files (x86)" / title.game_dir_name
     return TitlePaths(
         title_id=title.id,
         root=root,
@@ -195,6 +206,7 @@ def compute(title: registry.Title) -> TitlePaths:
         app_name_custom=current.custom,
         app_name_problem=current.problem,
         game_icon=title.game_icon,
+        game_dir_problem=game_dir_problem,
     )
 
 

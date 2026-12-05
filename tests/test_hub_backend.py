@@ -695,6 +695,134 @@ class HubBackendTests(unittest.TestCase):
                 ],
             )
 
+    def connect_title(self):
+        """tm-2020 and its paths in the scratch HOME, with a local runtime build ignored."""
+        patcher = mock.patch("trackmania_mac.hub.paths.local_runtime_fallback", return_value=None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        title = registry.get("tm-2020")
+        return title, hub_paths.compute(title)
+
+    def test_a_connect_title_entry_before_install(self):
+        title, paths = self.connect_title()
+        payload = snapshot.title_payload(title)
+        self.assertEqual(payload["kind"], "ubisoft-connect")
+        self.assertEqual(payload["settingsLabel"], "Ubisoft Connect")
+        self.assertEqual(
+            payload["installNotice"],
+            {"text": title.install_notice, "url": title.install_notice_url},
+        )
+        self.assertEqual(payload["includes"], ["Openplanet"])
+        self.assertEqual(payload["openplanet"], {"enabled": True})
+        self.assertIsNone(payload["launchOptions"])
+        self.assertIsNone(payload["appNames"])
+        self.assertIsNone(payload["sourceSize"])
+        self.assertEqual(
+            list(payload["state"]),
+            ["runtime", "prefix", "connect", "game", "gameApp", "settingsApp"],
+        )
+        self.assertIn("sign in and install", payload["state"]["game"]["note"])
+        self.assertEqual(
+            payload["locations"]["gameDir"],
+            str(
+                paths.prefix
+                / "drive_c/Program Files (x86)/Ubisoft/Ubisoft Game Launcher/games"
+                / "Trackmania"
+            ),
+        )
+        self.assertEqual(
+            payload["actions"],
+            [
+                {
+                    "id": "install",
+                    "label": "Install",
+                    "primary": True,
+                    "kind": "install",
+                    "runtimeChoice": True,
+                    "openplanetChoice": True,
+                },
+                {
+                    "id": "check-download",
+                    "label": "Check Download Server",
+                    "primary": False,
+                    "kind": "verify",
+                    "runtimeChoice": False,
+                    "openplanetChoice": False,
+                },
+            ],
+        )
+        # Other titles keep their settings label and offer no Openplanet.
+        tmnf = snapshot.title_payload(registry.get("tmnf"))
+        self.assertEqual(tmnf["settingsLabel"], "Settings")
+        self.assertIsNone(tmnf["installNotice"])
+        self.assertIsNone(tmnf["openplanet"])
+        self.assertIn("directx", tmnf["state"])
+        placeholder = snapshot._error_placeholder("broken", "bad")
+        self.assertEqual(
+            (placeholder["settingsLabel"], placeholder["installNotice"], placeholder["openplanet"]),
+            ("Settings", None, None),
+        )
+        with mock.patch.object(snapshot, "title_payload", side_effect=OSError("boom")):
+            self.assertIsNone(snapshot.contained_payload(title)["openplanet"])
+
+    def test_a_connect_title_follows_connect_the_game_and_openplanet(self):
+        title, paths = self.connect_title()
+        prefix = paths.prefix
+        prefix.mkdir(parents=True)
+        (prefix / ".trackmania-mac-prefix").write_text("tm-2020:1\n")
+        (prefix / "system.reg").write_text("WINE REGISTRY Version 2\n")
+        connect_exe = prefix / "drive_c/Program Files (x86)/Ubisoft/Ubisoft Game Launcher"
+        connect_exe.mkdir(parents=True)
+        (connect_exe / "UbisoftConnect.exe").touch()
+
+        def entry():
+            return snapshot.title_payload(title)
+
+        payload = entry()
+        self.assertTrue(payload["state"]["connect"]["ready"])
+        self.assertEqual(payload["actions"][0]["label"], "Install or Repair")
+        self.assertEqual(
+            [action["id"] for action in payload["actions"]],
+            ["install", "check-download", "doctor", "diagnostics", "uninstall"],
+        )
+        game = paths.game_dir
+        game.mkdir(parents=True)
+        (game / "Trackmania.exe").write_bytes(b"MZ")
+        payload = entry()
+        self.assertEqual(payload["state"]["game"], {"ready": True, "note": "Installed"})
+        self.assertEqual(
+            payload["state"]["openplanet"],
+            {"ready": False, "note": "Installs before the next Play"},
+        )
+        self.assertIn("openplanet", [action["id"] for action in payload["actions"]])
+        reinstall = next(a for a in payload["actions"] if a["id"] == "openplanet")
+        self.assertEqual(
+            (reinstall["label"], reinstall["kind"], reinstall["primary"]),
+            ("Reinstall Openplanet", "maintenance", False),
+        )
+        snapshot.connect.record_openplanet(prefix, game, "1.29.14", game_exe=title.game_exe)
+        (game / "Openplanet.dll").touch()
+        self.assertEqual(
+            entry()["state"]["openplanet"], {"ready": True, "note": "Openplanet 1.29.14"}
+        )
+        # Turned off: no state item and no reinstall action.
+        (paths.root / ".trackmania-mac-openplanet-choice").write_text("off\n")
+        payload = entry()
+        self.assertEqual(payload["openplanet"], {"enabled": False})
+        self.assertNotIn("openplanet", payload["state"])
+        self.assertNotIn("openplanet", [action["id"] for action in payload["actions"]])
+        self.assertTrue(payload["actions"][0]["openplanetChoice"])
+        # A game Connect installed outside the prefix is reported, not managed.
+        reg = (
+            "WINE REGISTRY Version 2\n\n"
+            "[Software\\\\Wow6432Node\\\\Ubisoft\\\\Launcher\\\\Installs\\\\5595] 1\n"
+            '"InstallDir"="Z:/Users/me/Games/Trackmania/"\n'
+        )
+        (prefix / "system.reg").write_text(reg)
+        state_game = entry()["state"]["game"]
+        self.assertFalse(state_game["ready"])
+        self.assertIn("outside the Wine prefix (Z:/Users/me/Games/Trackmania/)", state_game["note"])
+
     def test_link_is_an_object_or_null(self):
         linked = registry.get("tm-2020")
         self.assertEqual(
@@ -775,7 +903,8 @@ class HubBackendTests(unittest.TestCase):
             for title in titles.values():
                 for action in title["actions"]:
                     self.assertEqual(
-                        action.keys(), {"id", "label", "primary", "kind", "runtimeChoice"}
+                        action.keys(),
+                        {"id", "label", "primary", "kind", "runtimeChoice", "openplanetChoice"},
                     )
 
     def test_game_ready_offers_apps_for_import_kinds(self):
@@ -866,6 +995,7 @@ class HubBackendTests(unittest.TestCase):
                 "primary": True,
                 "kind": "import",
                 "runtimeChoice": False,
+                "openplanetChoice": False,
             },
         )
 
@@ -1402,9 +1532,11 @@ class HubBackendTests(unittest.TestCase):
                         "prefix",
                         "directx",
                         "renderer",
+                        "connect",
                         "game",
                         "gameApp",
                         "settingsApp",
+                        "openplanet",
                     )
                 }
                 for removable in (False, True):
@@ -1582,8 +1714,8 @@ class HubBackendTests(unittest.TestCase):
         options = snapshot.title_payload(tmnf)["launchOptions"]
         self.assertEqual(options["frameRate"], "game")
         self.assertIn("frameRate", options["reason"])
-        self.write_launcher("tm-2020", {})
-        options = snapshot.title_payload(registry.get("tm-2020"))["launchOptions"]
+        self.write_launcher("tm-turbo", {})
+        options = snapshot.title_payload(registry.get("tm-turbo"))["launchOptions"]
         self.assertFalse(options["resolutionSupported"])
 
     def test_the_snapshot_lists_controllers_and_survives_their_failure(self):
@@ -1795,7 +1927,7 @@ class HubBackendTests(unittest.TestCase):
 
     def test_display_presets_need_a_launcher_that_applies_them(self):
         launcher = self.write_launcher("tmnf", {})
-        self.write_launcher("tm-2020", {})
+        self.write_launcher("tm-turbo", {})
         refused = [
             ("tmnf", {"--frame-rate": "60"}, "Update the"),
             ("tmnf", {"--resolution": "native"}, "Update the"),
@@ -1810,7 +1942,7 @@ class HubBackendTests(unittest.TestCase):
                 hub_run.run(title_id, "set-defaults", None, launch_options=options)
             execve.assert_not_called()
             self.assertIn(message, stderr.getvalue())
-        for title_id in ("tmnf", "tm-2020"):
+        for title_id in ("tmnf", "tm-turbo"):
             module = Path(os.environ["HOME"]) / "Library/TrackManiaMacOS/launchers" / title_id
             (module / snapshot.PRESETS_MODULE).parent.mkdir(parents=True)
             (module / snapshot.PRESETS_MODULE).touch()
@@ -1819,7 +1951,7 @@ class HubBackendTests(unittest.TestCase):
             mock.patch("sys.stderr", new_callable=io.StringIO) as stderr,
             self.assertRaises(SystemExit),
         ):
-            hub_run.run("tm-2020", "set-defaults", None, launch_options={"--resolution": "native"})
+            hub_run.run("tm-turbo", "set-defaults", None, launch_options={"--resolution": "native"})
         execve.assert_not_called()
         self.assertIn("cannot change the resolution", stderr.getvalue())
         with (

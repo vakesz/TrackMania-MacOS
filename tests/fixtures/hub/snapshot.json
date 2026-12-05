@@ -46,6 +46,7 @@
           "id": "install-platform",
           "kind": "install",
           "label": "Install Shared Platform",
+          "openplanetChoice": false,
           "primary": true,
           "runtimeChoice": true
         }
@@ -64,6 +65,7 @@
       "includes": [
         "About 24,700 community tracks"
       ],
+      "installNotice": null,
       "installerNote": null,
       "kind": "archive",
       "launchOptions": null,
@@ -80,6 +82,7 @@
       },
       "name": "TrackMania Original",
       "notes": "Downloads the TrackMania Win10 Community Repack, a zip of the installed game, from a copy on archive.org; the hub links to where it is offered. Its game files no longer use StarForce copy protection, and the hub leaves out the protection's leftover files, the bundled dgVoodoo graphics wrapper and the previous owner's profile and settings. Five game files are then marked as compatible with memory protection, and the game executable is patched to skip a broken call that the protection's removal left in, which stopped the game at start. About 24,700 community tracks are added too. Enter your player key with Register Player Key; Play stays off until the game has it. To use a copy of the repack you downloaded yourself, import it with trackmania-mac import.",
+      "openplanet": null,
       "releaseDate": "2003-11-21",
       "removal": {
         "items": [],
@@ -87,6 +90,7 @@
       },
       "requiresSerial": true,
       "sessionActive": false,
+      "settingsLabel": "Settings",
       "shortName": "TMO",
       "sourceSize": 428723317,
       "state": {
@@ -129,6 +133,7 @@
           "id": "install-platform",
           "kind": "install",
           "label": "Install Shared Platform",
+          "openplanetChoice": false,
           "primary": true,
           "runtimeChoice": true
         }
@@ -149,6 +154,7 @@
         "Build without StarForce",
         "About 9,000 community tracks"
       ],
+      "installNotice": null,
       "installerNote": null,
       "kind": "disk-image",
       "launchOptions": null,
@@ -162,6 +168,7 @@
       },
       "name": "TrackMania Sunrise eXtreme",
       "notes": "Downloads the original TrackMania Sunrise disc image from a copy on archive.org and runs its setup, which you click through. The official eXtreme 1.5.0 update and 1.5.1 patch then run silently, and a community build without StarForce copy protection, which Wine cannot run, replaces the game files. Six game files are then marked as compatible with memory protection, which Wine needs to run the game at full speed, and about 9,000 community tracks are added. Enter your CD key with Register Player Key; Play stays off until the game has it. To use your own Sunrise disc image instead, import it with trackmania-mac import.",
+      "openplanet": null,
       "releaseDate": "2005-11-14",
       "removal": {
         "items": [],
@@ -169,6 +176,7 @@
       },
       "requiresSerial": true,
       "sessionActive": false,
+      "settingsLabel": "Settings",
       "shortName": "TMSX",
       "sourceSize": 1288547409,
       "state": {
@@ -211,6 +219,7 @@
           "id": "install",
           "kind": "install",
           "label": "Install or Repair",
+          "openplanetChoice": false,
           "primary": true,
           "runtimeChoice": true
         }
@@ -229,6 +238,7 @@
       "includes": [
         "Official patch 1.8.0"
       ],
+      "installNotice": null,
       "installerNote": null,
       "kind": "online",
       "launchOptions": null,
@@ -242,6 +252,7 @@
       },
       "name": "TrackMania Nations ESWC",
       "notes": "Runs the official free setup, where you click through its pages, from a copy whose last page no longer offers to start the game. It then adds the official 1.7.9 update and a community 1.8.0 build without StarForce copy protection, which Wine cannot run. It also marks three of its files as compatible with memory protection, which Wine needs to run the game at full speed. It then replaces the game's particle code with a faster version that draws the same picture.",
+      "openplanet": null,
       "releaseDate": "2006-01-26",
       "removal": {
         "items": [],
@@ -249,6 +260,7 @@
       },
       "requiresSerial": false,
       "sessionActive": false,
+      "settingsLabel": "Settings",
       "shortName": "TMN",
       "sourceSize": 365358371,
       "state": {
@@ -288,6 +300,7 @@
           "id": "install",
           "kind": "install",
           "label": "Install or Repair",
+          "openplanetChoice": false,
           "primary": true,
           "runtimeChoice": true
         },
@@ -295,6 +308,7 @@
           "id": "uninstall",
           "kind": "destructive",
           "label": "Uninstall\u2026",
+          "openplanetChoice": false,
           "primary": false,
           "runtimeChoice": false
         }
@@ -322,6 +336,7 @@
         "Competition Patch 2.0.1",
         "CoreMod 1.0.12"
       ],
+      "installNotice": null,
       "installerNote": null,
       "kind": "online",
       "launchOptions": {
@@ -346,6 +361,7 @@
       },
       "name": "TrackMania Nations Forever",
       "notes": "Free download from Nadeo CDN. Reference implementation; this registry is the authority for title paths and names.",
+      "openplanet": null,
       "releaseDate": "2008-04-16",
       "removal": {
         "items": [
@@ -369,6 +385,7 @@
       },
       "requiresSerial": false,
       "sessionActive": false,
+      "settingsLabel": "Settings",
       "shortName": "TMNF",
       "sourceSize": null,
       "state": {
@@ -408,6 +425,7 @@
           "id": "install",
           "kind": "install",
           "label": "Download and Install",
+          "openplanetChoice": false,
           "primary": true,
           "runtimeChoice": true
         }
@@ -427,6 +445,7 @@
         "Competition Patch 2.0.1",
         "CoreMod 1.0.12"
       ],
+      "installNotice": null,
       "installerNote": null,
       "kind": "online-retail",
       "launchOptions": null,
@@ -440,6 +459,7 @@
       },
       "name": "TrackMania United Forever",
       "notes": "Pinned retail installer. Enter your CD key with Register Player Key; Play stays off until the game has it. Play starts it with Competition Patch and CoreMod.",
+      "openplanet": null,
       "releaseDate": "2008-04-16",
       "removal": {
         "items": [],
@@ -447,6 +467,7 @@
       },
       "requiresSerial": true,
       "sessionActive": false,
+      "settingsLabel": "Settings",
       "shortName": "TMU",
       "sourceSize": 1211926014,
       "state": {
@@ -486,6 +507,7 @@
           "id": "install",
           "kind": "install",
           "label": "Install Trial",
+          "openplanetChoice": false,
           "primary": true,
           "runtimeChoice": true
         }
@@ -502,6 +524,7 @@
       "iconSource": "bundled",
       "id": "tm-canyon",
       "includes": [],
+      "installNotice": null,
       "installerNote": null,
       "kind": "online-trial",
       "launchOptions": null,
@@ -515,6 +538,7 @@
       },
       "name": "TrackMania 2 Canyon",
       "notes": "Official ManiaPlanet trial installer (includes the Canyon environment trial). ManiaPlanet engine is a separate Wine/DX qualification from TMNF; DX11 support is unfinished.",
+      "openplanet": null,
       "releaseDate": "2011-09-14",
       "removal": {
         "items": [],
@@ -522,6 +546,7 @@
       },
       "requiresSerial": false,
       "sessionActive": false,
+      "settingsLabel": "Settings",
       "shortName": "TM2C",
       "sourceSize": 94482296,
       "state": {
@@ -561,6 +586,7 @@
           "id": "install",
           "kind": "install",
           "label": "Install Trial",
+          "openplanetChoice": false,
           "primary": true,
           "runtimeChoice": true
         }
@@ -577,6 +603,7 @@
       "iconSource": "bundled",
       "id": "tm-stadium",
       "includes": [],
+      "installNotice": null,
       "installerNote": null,
       "kind": "online-trial",
       "launchOptions": null,
@@ -590,6 +617,7 @@
       },
       "name": "TrackMania 2 Stadium",
       "notes": "Official ManiaPlanet trial installer. The Stadium environment is picked or bought inside ManiaPlanet. ManiaPlanet engine is a separate Wine/DX qualification from TMNF; DX11 support is unfinished.",
+      "openplanet": null,
       "releaseDate": "2013-02-27",
       "removal": {
         "items": [],
@@ -597,6 +625,7 @@
       },
       "requiresSerial": false,
       "sessionActive": false,
+      "settingsLabel": "Settings",
       "shortName": "TM2S",
       "sourceSize": 94482296,
       "state": {
@@ -636,6 +665,7 @@
           "id": "install",
           "kind": "install",
           "label": "Install Trial",
+          "openplanetChoice": false,
           "primary": true,
           "runtimeChoice": true
         }
@@ -652,6 +682,7 @@
       "iconSource": "bundled",
       "id": "tm-valley",
       "includes": [],
+      "installNotice": null,
       "installerNote": null,
       "kind": "online-trial",
       "launchOptions": null,
@@ -665,6 +696,7 @@
       },
       "name": "TrackMania 2 Valley",
       "notes": "Official ManiaPlanet trial installer. The Valley environment is picked or bought inside ManiaPlanet. ManiaPlanet engine is a separate Wine/DX qualification from TMNF; DX11 support is unfinished.",
+      "openplanet": null,
       "releaseDate": "2013-07-04",
       "removal": {
         "items": [],
@@ -672,6 +704,7 @@
       },
       "requiresSerial": false,
       "sessionActive": false,
+      "settingsLabel": "Settings",
       "shortName": "TM2V",
       "sourceSize": 94482296,
       "state": {
@@ -711,6 +744,7 @@
           "id": "install-platform",
           "kind": "install",
           "label": "Install Shared Platform",
+          "openplanetChoice": false,
           "primary": true,
           "runtimeChoice": true
         }
@@ -727,6 +761,7 @@
       "iconSource": "bundled",
       "id": "tm-turbo",
       "includes": [],
+      "installNotice": null,
       "installerNote": null,
       "kind": "steam-copy",
       "launchOptions": null,
@@ -740,6 +775,7 @@
       },
       "name": "TrackMania Turbo",
       "notes": "Copy game files from an existing TrackMania Turbo Steam install (pick its steamapps/common/TrackMania Turbo folder). The game is 64-bit Steam DRM; expect extra qualification before it plays under the 32-bit runtime.",
+      "openplanet": null,
       "releaseDate": "2016-03-24",
       "removal": {
         "items": [],
@@ -747,6 +783,7 @@
       },
       "requiresSerial": false,
       "sessionActive": false,
+      "settingsLabel": "Settings",
       "shortName": "TMT",
       "sourceSize": null,
       "state": {
@@ -786,6 +823,7 @@
           "id": "install",
           "kind": "install",
           "label": "Install Trial",
+          "openplanetChoice": false,
           "primary": true,
           "runtimeChoice": true
         }
@@ -802,6 +840,7 @@
       "iconSource": "bundled",
       "id": "tm-lagoon",
       "includes": [],
+      "installNotice": null,
       "installerNote": null,
       "kind": "online-trial",
       "launchOptions": null,
@@ -815,6 +854,7 @@
       },
       "name": "TrackMania 2 Lagoon",
       "notes": "Official ManiaPlanet trial installer. The Lagoon environment is picked or bought inside ManiaPlanet. ManiaPlanet engine is a separate Wine/DX qualification from TMNF; DX11 support is unfinished.",
+      "openplanet": null,
       "releaseDate": "2017-05-23",
       "removal": {
         "items": [],
@@ -822,6 +862,7 @@
       },
       "requiresSerial": false,
       "sessionActive": false,
+      "settingsLabel": "Settings",
       "shortName": "TM2L",
       "sourceSize": 94482296,
       "state": {
@@ -858,17 +899,26 @@
     {
       "actions": [
         {
-          "id": "install-platform",
+          "id": "install",
           "kind": "install",
-          "label": "Install Shared Platform",
+          "label": "Install",
+          "openplanetChoice": true,
           "primary": true,
           "runtimeChoice": true
+        },
+        {
+          "id": "check-download",
+          "kind": "verify",
+          "label": "Check Download Server",
+          "openplanetChoice": false,
+          "primary": false,
+          "runtimeChoice": false
         }
       ],
       "appNames": null,
       "apps": {
         "game": "/Users/me/Applications/Trackmania (2020).app",
-        "settings": "/Users/me/Applications/Trackmania (2020) Settings.app"
+        "settings": "/Users/me/Applications/Ubisoft Connect.app"
       },
       "cdKeyHelp": null,
       "engine": "ubiservices",
@@ -876,23 +926,32 @@
       "icon": "/repo/assets/titles/tm-2020.svg",
       "iconSource": "bundled",
       "id": "tm-2020",
-      "includes": [],
+      "includes": [
+        "Openplanet"
+      ],
+      "installNotice": {
+        "text": "Ubisoft's sign-in page turns Wine away unless the browser inside Ubisoft Connect reports a known graphics card, so it reports an AMD Radeon RX 6800 XT (the MetalSharp workaround). Only Connect's browser sees it; the game uses your Mac's graphics. Reporting hardware you don't have is your decision and at your own risk, including any risk to your Ubisoft account.",
+        "url": "https://github.com/vakesz/TrackMania-MacOS/blob/main/docs/tm-2020.md#about-the-sign-in"
+      },
       "installerNote": null,
-      "kind": "steam-copy",
+      "kind": "ubisoft-connect",
       "launchOptions": null,
       "link": {
-        "label": "Trackmania2020-MacOS",
+        "label": "Based on Trackmania2020-MacOS",
         "url": "https://github.com/V-Roman-V/Trackmania2020-MacOS"
       },
       "locations": {
-        "gameDir": "/Users/me/Library/TrackManiaMacOS/games/tm-2020/prefix/drive_c/Program Files (x86)/Trackmania",
+        "gameDir": "/Users/me/Library/TrackManiaMacOS/games/tm-2020/prefix/drive_c/Program Files (x86)/Ubisoft/Ubisoft Game Launcher/games/Trackmania",
         "logs": "/Users/me/Library/TrackManiaMacOS/logs",
         "prefix": "/Users/me/Library/TrackManiaMacOS/games/tm-2020/prefix",
         "root": "/Users/me/Library/TrackManiaMacOS/games/tm-2020",
         "userdata": "/Users/me/Library/TrackManiaMacOS/saves/tm-2020"
       },
       "name": "Trackmania (2020)",
-      "notes": "Copy game files from an existing Trackmania install (pick its Trackmania folder from Ubisoft Connect or Steam). The game needs a Ubisoft Connect sign-in and is 64-bit, so it is not expected to run under the 32-bit runtime yet. A playable macOS port exists as a separate community project, Trackmania2020-MacOS, inspired by this one.",
+      "notes": "Installs Ubisoft Connect, which signs in, downloads and updates the game. If you choose Openplanet at install, it is installed and kept up to date before each Play. Needs a Ubisoft account with Starter or Club access.",
+      "openplanet": {
+        "enabled": true
+      },
       "releaseDate": "2020-07-01",
       "removal": {
         "items": [],
@@ -900,15 +959,16 @@
       },
       "requiresSerial": false,
       "sessionActive": false,
+      "settingsLabel": "Ubisoft Connect",
       "shortName": "TM2020",
       "sourceSize": null,
       "state": {
-        "directx": {
-          "note": "DirectX June 2010 runtimes missing",
+        "connect": {
+          "note": "Ubisoft Connect not installed",
           "ready": false
         },
         "game": {
-          "note": "Trackmania (2020) is not installed yet",
+          "note": "Not downloaded yet. Open Ubisoft Connect, sign in and install Trackmania (2020) there.",
           "ready": false
         },
         "gameApp": {
@@ -916,10 +976,6 @@
         },
         "prefix": {
           "note": "Wine prefix not created",
-          "ready": false
-        },
-        "renderer": {
-          "note": "Renderer needs the runtime installed first",
           "ready": false
         },
         "runtime": {
@@ -930,7 +986,7 @@
           "ready": false
         }
       },
-      "status": "unsupported",
+      "status": "supported",
       "trackPack": null
     },
     {
@@ -947,6 +1003,7 @@
       "iconSource": null,
       "id": "broken",
       "includes": [],
+      "installNotice": null,
       "installerNote": null,
       "kind": null,
       "launchOptions": null,
@@ -954,10 +1011,12 @@
       "locations": {},
       "name": "broken",
       "notes": "",
+      "openplanet": null,
       "releaseDate": null,
       "removal": null,
       "requiresSerial": false,
       "sessionActive": false,
+      "settingsLabel": "Settings",
       "shortName": "broken",
       "sourceSize": null,
       "state": {},

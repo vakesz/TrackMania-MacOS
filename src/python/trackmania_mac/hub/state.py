@@ -15,7 +15,7 @@ import typing
 from . import paths as hub_paths
 from . import registry
 from trackmania_mac.guard import managed_paths, operation_guard, storage, uninstall
-from trackmania_mac.install import hashing, modloader, system_config
+from trackmania_mac.install import connect, hashing, modloader, system_config
 from trackmania_mac.install import version as project_version
 
 __all__ = ["install_key", "probe", "session_active"]
@@ -158,6 +158,34 @@ def updates_pending(title: registry.Title, prefix: pathlib.Path) -> bool:
     except (OSError, UnicodeDecodeError):
         done = set()
     return any(update.sha256 not in done for update in title.updates)
+
+
+def _connect_ready(prefix: pathlib.Path) -> Probe:
+    if connect.connect_exe(prefix).is_file():
+        return Probe(True, "Ubisoft Connect installed")
+    return Probe(False, "Ubisoft Connect not installed")
+
+
+def _connect_game_ready(title: registry.Title, paths: hub_paths.TitlePaths) -> Probe:
+    """Ubisoft Connect downloads the game, wherever it recorded its folder."""
+    if paths.game_dir_problem is not None:
+        return Probe(
+            False, f"{title.name} is {paths.game_dir_problem}; TrackMania Mac cannot manage it."
+        )
+    if not paths.game_exe.is_file():
+        return Probe(
+            False,
+            f"Not downloaded yet. Open Ubisoft Connect, sign in and install {title.name} there.",
+        )
+    return Probe(True, "Installed")
+
+
+def _openplanet_ready(title: registry.Title, paths: hub_paths.TitlePaths) -> Probe:
+    """Openplanet for the current game executable; Play installs it when not."""
+    found = connect.openplanet_state(paths.prefix, paths.game_dir, game_exe=title.game_exe)
+    if found["status"] == "current":
+        return Probe(True, f"Openplanet {found['version']}")
+    return Probe(False, "Installs before the next Play")
 
 
 def _game_ready(title: registry.Title, paths: hub_paths.TitlePaths, prefix: pathlib.Path) -> Probe:
@@ -346,6 +374,11 @@ def probe(title: registry.Title, paths: hub_paths.TitlePaths | None = None) -> d
 
     cdKey gates only the hub's Play button; it is added once the game files
     are in place, so a title that is not installed never shows it.
+
+    A Ubisoft Connect title has no directx or renderer (Connect and the game
+    use DXVK, which install and Play set up); it has connect instead, and
+    openplanet once the game is downloaded, while the player has Openplanet on.
+    Openplanet never gates Play.
     """
     resolved = paths if paths is not None else hub_paths.compute(title)
     wine = hub_paths.wine_binary(resolved)
@@ -354,12 +387,22 @@ def probe(title: registry.Title, paths: hub_paths.TitlePaths | None = None) -> d
     items = {
         "runtime": _runtime_ready(wine),
         "prefix": _prefix_ready(title, resolved.prefix),
-        "directx": _directx_ready(resolved.prefix),
-        "renderer": _renderer_ready(resolved.prefix, wine),
-        "game": _game_ready(title, resolved, resolved.prefix),
-        "gameApp": _app_probe(resolved.app, launcher_ok, outdated),
-        "settingsApp": _app_probe(resolved.settings_app, launcher_ok, outdated),
     }
+    if "ubisoft-connect" in title.components:
+        items["connect"] = _connect_ready(resolved.prefix)
+        items["game"] = _connect_game_ready(title, resolved)
+    else:
+        items["directx"] = _directx_ready(resolved.prefix)
+        items["renderer"] = _renderer_ready(resolved.prefix, wine)
+        items["game"] = _game_ready(title, resolved, resolved.prefix)
+    items["gameApp"] = _app_probe(resolved.app, launcher_ok, outdated)
+    items["settingsApp"] = _app_probe(resolved.settings_app, launcher_ok, outdated)
+    if (
+        "openplanet" in title.components
+        and items["game"].ready
+        and connect.openplanet_enabled(resolved.root)
+    ):
+        items["openplanet"] = _openplanet_ready(title, resolved)
     if (title.cd_key_in_nadeo_ini or title.cd_key_in_system_config) and resolved.game_exe.is_file():
         items["cdKey"] = _cd_key_ready(title, resolved)
     return items

@@ -88,7 +88,7 @@ class TitleRegistryTests(unittest.TestCase):
                 "tm-stadium": "unsupported",
                 "tm-valley": "unsupported",
                 "tm-lagoon": "unsupported",
-                "tm-2020": "unsupported",
+                "tm-2020": "supported",
             },
         )
 
@@ -2071,6 +2071,135 @@ class RegistryValidationTests(unittest.TestCase):
                 },
             )
             self.assertEqual(result.stdout, "Custom", result.stderr)
+
+
+class ConnectRegistryTests(unittest.TestCase):
+    """Installer kind ubisoft-connect and the fields that go with it."""
+
+    def setUp(self):
+        self.registry = load_registry()
+        self.data = json.loads((TITLES / "tm-2020.json").read_text())
+
+    def validate(self, data=None, **changes):
+        entry = dict(self.data if data is None else data, **changes)
+        return self.registry._validate(entry, Path("/x/tm-2020.json"))
+
+    def test_shipped_entry_and_components(self):
+        title = self.validate()
+        self.assertEqual(title.installer, self.registry.CONNECT_INSTALLER)
+        self.assertEqual(title.ubisoft_game_id, 5595)
+        self.assertEqual(title.settings_app_label, "Ubisoft Connect")
+        self.assertTrue(title.install_notice_url.startswith("https://"))
+        self.assertEqual(title.components, ("ubisoft-connect", "openplanet", "wine-fast-paths"))
+        self.assertFalse(title.downloads)
+        self.assertIsNone(title.download_size)
+        without = {
+            key: value
+            for key, value in self.data.items()
+            if key not in ("openplanet", "wine_fast_paths")
+        }
+        title = self.validate(without)
+        self.assertIsNone(title.openplanet)
+        self.assertEqual(title.components, ("ubisoft-connect",))
+
+    def test_game_id_is_required_and_checked(self):
+        without = {key: value for key, value in self.data.items() if key != "ubisoft_game_id"}
+        with self.assertRaisesRegex(self.registry.RegistryError, "requires ubisoft_game_id"):
+            self.validate(without)
+        for value in (0, -1, 10_000_000, True, "5595", 5595.0):
+            with (
+                self.subTest(value=value),
+                self.assertRaisesRegex(self.registry.RegistryError, "ubisoft_game_id must be"),
+            ):
+                self.validate(ubisoft_game_id=value)
+
+    def test_connect_fields_need_the_kind(self):
+        tmu = json.loads((TITLES / "tmu.json").read_text())
+        for field, value in (
+            ("ubisoft_game_id", 5595),
+            ("openplanet", True),
+            ("openplanet", False),
+        ):
+            with (
+                self.subTest(field=field, value=value),
+                self.assertRaisesRegex(
+                    self.registry.RegistryError, "requires installer kind ubisoft-connect"
+                ),
+            ):
+                self.registry._validate(dict(tmu, **{field: value}), Path("/x/tmu.json"))
+        # Any kind may carry the label, the notice and the fast-paths flag.
+        title = self.registry._validate(
+            dict(tmu, settings_app_label="Setup", install_notice="Read me.", wine_fast_paths=True),
+            Path("/x/tmu.json"),
+        )
+        self.assertIn("wine-fast-paths", title.components)
+        self.assertNotIn("ubisoft-connect", title.components)
+
+    def test_the_kind_carries_no_game_pins_or_layers(self):
+        forbidden = {
+            "source_url": "https://example.com/setup.exe",
+            "source_sha256": "1" * 64,
+            "source_size": 5,
+            "source_interactive": False,
+            "updates": [{"url": "https://example.com/u.exe", "sha256": "1" * 64, "size": 5}],
+            "nx_compat": ["a.dll"],
+            "game_save_dirs": ["Saves"],
+            "installer_note": "Pick it.",
+            "game_version": "1.0",
+            "creative_openal_sha256": "2" * 64,
+            "cd_key_in_nadeo_ini": False,
+        }
+        for field, value in forbidden.items():
+            with (
+                self.subTest(field=field),
+                self.assertRaises(self.registry.RegistryError),
+            ):
+                self.validate(**{field: value})
+        with self.assertRaisesRegex(self.registry.RegistryError, "requires needs_tmloader"):
+            self.validate(requires_serial=True)
+        with self.assertRaises(self.registry.RegistryError):
+            self.validate(needs_tmloader=True)
+
+    def test_install_notice_and_label(self):
+        for changes, message in (
+            ({"install_notice": " padded"}, "install_notice must be one line"),
+            ({"install_notice": "two\nlines"}, "install_notice must be one line"),
+            ({"install_notice": "x" * 601}, "install_notice must be one line"),
+            (
+                {"install_notice": "", "install_notice_url": "https://e.com"},
+                "requires install_notice",
+            ),
+            ({"install_notice_url": "http://example.com/a"}, "must be an https URL"),
+            ({"settings_app_label": "x" * 31}, "at most 30"),
+            ({"settings_app_label": "two\nlines"}, "one line"),
+        ):
+            with (
+                self.subTest(changes=changes),
+                self.assertRaisesRegex(self.registry.RegistryError, message),
+            ):
+                self.validate(**changes)
+        self.assertEqual(len(self.validate(install_notice="x" * 600).install_notice), 600)
+        without = {
+            key: value
+            for key, value in self.data.items()
+            if key not in ("settings_app_label", "install_notice", "install_notice_url")
+        }
+        title = self.validate(without)
+        self.assertIsNone(title.settings_app_label)
+        self.assertEqual(title.install_notice, "")
+        self.assertIsNone(title.install_notice_url)
+
+    def test_shell_receives_the_new_fields(self):
+        pairs = dict(self.registry.shell_assignments(self.registry.get("tm-2020", TITLES)))
+        self.assertEqual(pairs["TRACKMANIA_MAC_TITLE_UBISOFT_GAME_ID"], "5595")
+        self.assertEqual(pairs["TRACKMANIA_MAC_TITLE_OPENPLANET"], "true")
+        self.assertEqual(pairs["TRACKMANIA_MAC_TITLE_WINE_FAST_PATHS"], "true")
+        self.assertEqual(pairs["TRACKMANIA_MAC_TITLE_SETTINGS_APP_LABEL"], "Ubisoft Connect")
+        self.assertTrue(pairs["TRACKMANIA_MAC_TITLE_INSTALL_NOTICE"].startswith("Ubisoft"))
+        self.assertTrue(pairs["TRACKMANIA_MAC_TITLE_INSTALL_NOTICE_URL"].startswith("https://"))
+        tmnf = dict(self.registry.shell_assignments(self.registry.get("tmnf", TITLES)))
+        for name in ("UBISOFT_GAME_ID", "OPENPLANET", "WINE_FAST_PATHS", "INSTALL_NOTICE_URL"):
+            self.assertEqual(tmnf["TRACKMANIA_MAC_TITLE_" + name], "")
 
 
 if __name__ == "__main__":

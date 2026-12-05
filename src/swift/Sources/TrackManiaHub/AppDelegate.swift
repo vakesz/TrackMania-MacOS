@@ -11,7 +11,7 @@ final class HubAppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let model, let label = model.runningActionLabel else { return .terminateNow }
         let alert = NSAlert()
-        alert.messageText = String(localized: "Cancel the running \(label)?")
+        alert.messageText = String(localized: "Cancel “\(label)”?")
         alert.informativeText = String(localized: "Quitting stops it now. You can run it again later.")
         alert.addButton(withTitle: String(localized: "Quit & Cancel"))
         alert.addButton(withTitle: String(localized: "Keep Running"))

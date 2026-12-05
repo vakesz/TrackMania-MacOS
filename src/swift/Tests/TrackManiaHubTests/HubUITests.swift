@@ -7,7 +7,7 @@ final class HubUITests: XCTestCase {
     private let playReady = HubInstallationState(game: true, gameApp: true)
     private let install = HubAction(id: "install", label: "Install", primary: true, kind: .install)
     private let verify = HubAction(id: "verify", label: "Verify", kind: .verify)
-    private let doctor = HubAction(id: "doctor", label: "Run checks", kind: .maintenance)
+    private let doctor = HubAction(id: "doctor", label: "Run Checks", kind: .maintenance)
     private let uninstall = HubAction(id: "uninstall", label: "Uninstall…", kind: .destructive)
 
     func testPlayIsPrimaryWhenGameAppReady() {
@@ -83,7 +83,7 @@ final class HubUITests: XCTestCase {
         let json = #"""
         {"schema":3,"hubVersion":"0.4.1","titles":[{"id":"tmnf","name":"N","sourceSize":1500000000,
          "sessionActive":true,"locations":{"root":"/r","prefix":"/p","gameDir":"/g","userdata":"/u","logs":"/l"},
-         "actions":[{"id":"doctor","label":"Run checks","kind":"maintenance"},
+         "actions":[{"id":"doctor","label":"Run Checks","kind":"maintenance"},
                     {"id":"uninstall","label":"Uninstall…","kind":"destructive"}]}]}
         """#
         let snapshot = try HubBackend.decodeSnapshot(Data(json.utf8))

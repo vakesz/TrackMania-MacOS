@@ -20,6 +20,17 @@ class TitleAssetTests(unittest.TestCase):
                 for forbidden in ("nadeo", "ubisoft", "trackmania", "data:image"):
                     self.assertNotIn(forbidden, text)
 
+    def test_website_artwork_matches_app_artwork(self):
+        titles = {path.stem for path in (ROOT / "config/titles").glob("*.json")}
+        site = ROOT / "website/assets/titles"
+        self.assertEqual({path.stem for path in site.iterdir()}, titles)
+        for title in titles:
+            with self.subTest(title=title):
+                self.assertEqual(
+                    (site / f"{title}.svg").read_bytes(),
+                    (ROOT / f"assets/titles/{title}.svg").read_bytes(),
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

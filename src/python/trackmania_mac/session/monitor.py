@@ -30,6 +30,8 @@ from trackmania_mac import markers
 
 ROOT = Path(__file__).resolve().parents[4]
 SOURCE = ROOT / "src/c/game-state.c"
+# MinGW flags for game-state.c; .github/workflows/check.yml builds it with the same ones.
+GAME_STATE_CFLAGS = ("-O2", "-Wall", "-Wextra", "-Werror")
 PROC_PIDLISTTHREADS, PROC_PIDTHREADINFO, PROC_PIDTBSDINFO = 6, 5, 3
 RESCAN_SECONDS = 5.0  # a ps scan costs ~50 ms of CPU; never run it more often than this
 
@@ -92,7 +94,7 @@ def start_time(pid, libproc):
 def emit(event, **fields):
     parts = [
         markers.LOG_MONITOR,
-        "tick=%.3f" % time.clock_gettime(time.CLOCK_MONOTONIC_RAW),
+        f"tick={time.clock_gettime(time.CLOCK_MONOTONIC_RAW):.3f}",
         "event=" + event,
     ]
     for key, value in fields.items():
@@ -121,7 +123,7 @@ def alive(pid):
 
 def game_pid(exe_name):
     """Host process ID of the game exe; Wine shows the Windows path as its command line."""
-    pattern = r"[A-Za-z]:\\(?:.*\\)?{}(?:\s|$)".format(re.escape(exe_name))
+    pattern = rf"[A-Za-z]:\\(?:.*\\)?{re.escape(exe_name)}(?:\s|$)"
     for line in output("ps", "-axo", "pid=,command=").splitlines():
         pid, _, command = line.strip().partition(" ")
         if re.match(pattern, command.strip(), re.I):
@@ -233,7 +235,7 @@ def start_state_helper(cache, prefix, wine):
         partial = exe.with_suffix(".partial.exe")
         built = (
             subprocess.run(
-                [compiler, "-O2", "-Wall", "-Wextra", "-Werror", str(SOURCE), "-o", str(partial)],
+                [compiler, *GAME_STATE_CFLAGS, str(SOURCE), "-o", str(partial)],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             ).returncode
@@ -319,10 +321,10 @@ def main():
                     usage.reverse()
                     emit(
                         "sample",
-                        cpu="%.0f%%" % sum(busy for busy, _, _ in usage),
+                        cpu=f"{sum(busy for busy, _, _ in usage):.0f}%",
                         threads=len(current),
                         top=",".join(
-                            "%s:%.0f%%@%d" % (name, busy, priority)
+                            f"{name}:{busy:.0f}%@{priority}"
                             for busy, priority, name in usage[:4]
                             if busy >= 1
                         ),

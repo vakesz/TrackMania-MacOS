@@ -65,8 +65,8 @@ bundled_python_root() {
   fi
   test -x "${root}/bin/python3" \
     || die "Bundled Python root must contain bin/python3: $root"
-  "${root}/bin/python3" -c 'import hashlib, ssl, sys; assert sys.version_info >= (3, 9)' \
-    || die "Bundled Python is not a usable Python 3.9+ runtime: $root"
+  "${root}/bin/python3" -c 'import hashlib, ssl, sys; assert sys.version_info >= (3, 12)' \
+    || die "Bundled Python is not a usable Python 3.12+ runtime: $root"
   printf '%s\n' "$root"
 }
 
@@ -79,7 +79,7 @@ stage_bundled_python() {
   test -x "${launcher}/python/bin/python3" \
     || die "Bundled Python was not staged into the hub."
   PYTHONDONTWRITEBYTECODE=1 "${launcher}/python/bin/python3" \
-    -c 'import hashlib, ssl, sys, urllib.request, zipfile; assert sys.version_info >= (3, 9)' \
+    -c 'import hashlib, ssl, sys, urllib.request, zipfile; assert sys.version_info >= (3, 12)' \
     || die "Bundled Python cannot run after staging."
 }
 

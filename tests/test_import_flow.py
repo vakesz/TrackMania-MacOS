@@ -179,12 +179,10 @@ class ImportFlowTests(unittest.TestCase):
             self.assertEqual(
                 self.steps(home),
                 [
-                    "download TmSunriseExtreme_update.exe {} 417826835".format(self.UPDATE_SHA),
-                    "download TmSunriseExtreme_150_to_151.exe {} 21567628".format(self.PATCH_SHA),
-                    "download TrackmaniaSunriseExtreme_Win10Patch.zip {} 135814066".format(
-                        self.OVERLAY_SHA
-                    ),
-                    "setup {}".format(source),
+                    f"download TmSunriseExtreme_update.exe {self.UPDATE_SHA} 417826835",
+                    f"download TmSunriseExtreme_150_to_151.exe {self.PATCH_SHA} 21567628",
+                    f"download TrackmaniaSunriseExtreme_Win10Patch.zip {self.OVERLAY_SHA} 135814066",
+                    f"setup {source}",
                     "stop",
                     "verify-file TmSunriseExtreme_update.exe",
                     "silent TmSunriseExtreme_update.exe " + folder,
@@ -211,9 +209,7 @@ class ImportFlowTests(unittest.TestCase):
         (game / "TmSunrise.exe").touch()
         self.done_log(home).write_text(self.UPDATE_SHA + "\n")
         (drive_c / "trackmania-mac-install.log").write_text(
-            "Original Setup EXE: Z:\\cache\\{}\r\nInstallation process succeeded.\r\n".format(
-                logged_setup
-            )
+            f"Original Setup EXE: Z:\\cache\\{logged_setup}\r\nInstallation process succeeded.\r\n"
         )
 
     def test_an_update_whose_log_shows_it_finished_is_recorded_not_rerun(self):
@@ -295,7 +291,7 @@ class ImportFlowTests(unittest.TestCase):
             result = self.run_import("tm-sunrise-extreme", source, home, self.UPDATE_STUBS)
             self.assertEqual(result.returncode, 0, result.stderr)
             steps = self.steps(home)
-            self.assertNotIn("setup {}".format(source), steps)
+            self.assertNotIn(f"setup {source}", steps)
             self.assertIn("applying the remaining install steps", result.stdout)
             self.assertIn("already installed", result.stdout)
             self.assertEqual(
@@ -339,7 +335,7 @@ class ImportFlowTests(unittest.TestCase):
             self.assertIn("1.5.1 is already installed", result.stdout)
 
     DISC_SHA = "0347b2caab9d77155d89e5af278152b8f8349c17e92c5ad0b22b9dbc728ae667"
-    DISC_DOWNLOAD = "download TM-Sunrise.iso {} 713338880".format(DISC_SHA)
+    DISC_DOWNLOAD = f"download TM-Sunrise.iso {DISC_SHA} 713338880"
     # The download writes the cached image; the mount runs the disc's setup.
     DISC_STUBS = (
         'download_verified() { step download "${1##*/}" "$3" "$4"; '
@@ -412,7 +408,7 @@ class ImportFlowTests(unittest.TestCase):
             self.assertEqual(self.steps(home), [])
 
     PACK_SHA = "3c34c28b4dd195064663b85d40457880164fa354dde02691e20334a92bab3abf"
-    PACK_DOWNLOAD = "download CustomChallengesTMSX.zip {} 70062938".format(PACK_SHA)
+    PACK_DOWNLOAD = f"download CustomChallengesTMSX.zip {PACK_SHA} 70062938"
     PACK_STUBS = "apply_track_pack() { step pack; }; "
 
     def pack_marker(self, home):
@@ -437,7 +433,7 @@ class ImportFlowTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             steps = self.steps(home)
             self.assertEqual(steps[3], self.PACK_DOWNLOAD)
-            self.assertEqual(steps[4], "setup {}".format(source))
+            self.assertEqual(steps[4], f"setup {source}")
             self.assertEqual(steps[-2:], ["save-links", "pack"])
 
     def test_the_track_pack_is_off_unless_asked_for(self):
@@ -492,7 +488,7 @@ class ImportFlowTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn(message, result.stderr)
                 self.assertIn("game files are installed", result.stdout)
-                self.assertIn("setup {}".format(source), self.steps(home))
+                self.assertIn(f"setup {source}", self.steps(home))
 
     def test_a_finished_import_with_the_pack_on_adds_only_the_pack(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -543,7 +539,7 @@ class ImportFlowTests(unittest.TestCase):
                 PLAIN, source, home, self.UPDATE_STUBS + self.PACK_STUBS, track_pack="on"
             )
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(self.steps(home), ["setup {}".format(source)])
+            self.assertEqual(self.steps(home), [f"setup {source}"])
 
     def test_a_failed_overlay_stops_the_import(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -568,7 +564,7 @@ class ImportFlowTests(unittest.TestCase):
             source.touch()
             result = self.run_import(PLAIN, source, home, self.UPDATE_STUBS)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(self.steps(home), ["setup {}".format(source)])
+            self.assertEqual(self.steps(home), [f"setup {source}"])
 
     INNO_STUBS = (
         'step() { printf "%s\\n" "$*" >>"$HOME/steps"; }; '
@@ -631,9 +627,9 @@ class ImportFlowTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             copy = self.staging(home) / "TmSunriseSetup.exe"
             steps = self.steps(home)
-            self.assertIn("patch {}".format(source), steps)
-            self.assertIn("interactive {}".format(copy), steps)
-            self.assertNotIn("interactive {}".format(source), steps)
+            self.assertIn(f"patch {source}", steps)
+            self.assertIn(f"interactive {copy}", steps)
+            self.assertNotIn(f"interactive {source}", steps)
             self.assertIn("does not offer to start the game", result.stdout)
             # The copy is gone once the setup ends; the disc setup is unchanged.
             self.assertFalse(self.staging(home).exists())
@@ -649,7 +645,7 @@ class ImportFlowTests(unittest.TestCase):
                 source, result = self.patched_import(home, mode)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn(message, getattr(result, stream))
-                self.assertIn("interactive {}".format(source), self.steps(home))
+                self.assertIn(f"interactive {source}", self.steps(home))
                 self.assertFalse(self.staging(home).exists())
                 if mode == "other":
                     self.assertNotIn("error:", result.stderr)
@@ -694,7 +690,7 @@ class ImportFlowTests(unittest.TestCase):
             source.write_bytes(b"MZ" + b"\0" * 4096)
             result = self.run_import(PLAIN, source, home, self.INNO_STUBS)
             self.assertNotEqual(result.returncode, 0)  # the stub installs nothing
-            self.assertEqual(self.steps(home), ["run-wine {}".format(source)])
+            self.assertEqual(self.steps(home), [f"run-wine {source}"])
 
     def disc_folder(self, home, *names):
         disc = home / "Disc Copy"
@@ -750,7 +746,7 @@ class ImportFlowTests(unittest.TestCase):
             result = self.run_import(PLAIN, image, home, self.UPDATE_STUBS + self.HDIUTIL_STUB)
             self.assertEqual(result.returncode, 0, result.stderr)
             steps = self.steps(home)
-            self.assertEqual(steps[0], "attach {}".format(image))
+            self.assertEqual(steps[0], f"attach {image}")
             self.assertRegex(steps[1], r"^setup .*/import-mount\.\w+/Setup\.exe$")
             self.assertEqual(steps[2:], ["detach"])
             self.assertEqual(list((home / "Cache").glob("import-mount.*")), [])
@@ -1017,7 +1013,7 @@ class ImportFlowTests(unittest.TestCase):
             (source / "link").symlink_to("/etc/hosts")
             result = self.run_import("tm-turbo", source, home, "")
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("symlinks", result.stderr)
+            self.assertIn("symlinks:\n", result.stderr)
             (source / "link").unlink()
 
             outside = home / "outside"

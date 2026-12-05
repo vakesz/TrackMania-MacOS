@@ -33,7 +33,6 @@ class CiAreaTests(unittest.TestCase):
                 "docs/images/hub.png",
                 "README.md",
                 ".github/SECURITY.md",
-                ".github/ISSUE_TEMPLATE/bug_report.yml",
                 ".github/workflows/pages.yml",
             ),
             set(),
@@ -64,6 +63,27 @@ class CiAreaTests(unittest.TestCase):
         ):
             with self.subTest(path=path):
                 self.assertEqual(areas(path), {"scripts", "c-helpers"})
+
+    def test_other_executable_patches_run_only_the_scripts_check(self):
+        for path in (
+            "src/python/trackmania_mac/build/tmo_version_call_builder.py",
+            "config/exe-patches/tm-original/version-call.json",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(areas(path), {"scripts"})
+
+    def test_files_that_tests_read_run_the_scripts_check(self):
+        for path in (
+            "website/assets/titles/tmnf.svg",
+            ".github/ISSUE_TEMPLATE/bug_report.yml",
+            ".github/ISSUE_TEMPLATE/feature_request.yml",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(areas(path), {"scripts"})
+        self.assertEqual(areas("website/index.html"), set())
+
+    def test_shared_hub_fixtures_run_the_scripts_and_swift_checks(self):
+        self.assertEqual(areas("tests/fixtures/hub/snapshot.json"), {"scripts", "swift"})
 
     def test_x87_inputs(self):
         for path in (

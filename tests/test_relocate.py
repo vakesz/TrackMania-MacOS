@@ -16,7 +16,6 @@ import stat
 import subprocess
 import sys
 import tempfile
-import typing
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -169,7 +168,7 @@ def tree(folder: Path) -> dict:
 
 class Base(unittest.TestCase):
     # A home folder name to test with; None uses the temporary folder itself.
-    HOME_NAME: typing.Optional[str] = None
+    HOME_NAME: str | None = None
 
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(
@@ -623,6 +622,18 @@ class MigrationTests(Base):
         self.migrate()
         self.assertTrue((self.legacy.data / "cache/build/0123/.git").is_dir())
 
+    def test_the_shared_launcher_of_the_first_releases_is_not_moved(self):
+        self.legacy.install("tmnf")
+        self.legacy.shared()
+        (self.legacy.support / "launcher").mkdir()
+        (self.legacy.support / "launcher/.tmnf-launcher").touch()
+        self.migrate()
+        data = self.legacy.data
+        self.assertTrue((data / "launchers/tmnf/.tmnf-launcher").is_file())
+        self.assertTrue((data / "runtime/0.4.3/bin/wine").is_file())
+        self.assertFalse(os.path.lexists(data / "launcher"))
+        self.assertTrue((self.legacy.support / "launcher/.tmnf-launcher").is_file())
+
     def test_shared_folders_merge_without_overwriting(self):
         self.legacy.install("tmnf")
         self.legacy.shared()
@@ -747,7 +758,7 @@ class RelinkCommandTests(Base):
             "exact\t{}\t{}".format(self.home / "Games/TMNF", self.legacy.data / "games/tmnf"),
             mapping,
         )
-        self.assertIn("exact\t{}\t{}".format(self.legacy.support, self.legacy.data), mapping)
+        self.assertIn(f"exact\t{self.legacy.support}\t{self.legacy.data}", mapping)
         self.assertIn("set\tCACHE\t{}".format(self.legacy.data / "cache"), mapping)
 
 
@@ -986,7 +997,7 @@ class ShellRelinkTests(Base):
     # v0.4.x's by default.
     LAYOUT = ("tmnf", "tmnf", "TMNF_")
     # The locale the earlier release wrote its settings in (C quotes non-ASCII as $'...').
-    OLD_LOCALE: typing.Optional[str] = None
+    OLD_LOCALE: str | None = None
 
     def setUp(self):
         super().setUp()
@@ -1058,7 +1069,7 @@ class ShellRelinkTests(Base):
             wrapper = (contents / "MacOS" / markers.WRAPPER_EXECUTABLE).read_text()
             self.assertFalse(os.path.lexists(contents / "MacOS" / legacy.WRAPPER_EXECUTABLE))
             self.assertIn(
-                "<string>{}</string>".format(markers.WRAPPER_EXECUTABLE),
+                f"<string>{markers.WRAPPER_EXECUTABLE}</string>",
                 (contents / "Info.plist").read_text(),
             )
             self.assertIn(quoted(str(data / "launchers/tmnf/python/bin/python3")), wrapper)
@@ -1068,15 +1079,13 @@ class ShellRelinkTests(Base):
             self.assertEqual((contents / "Resources/AppIcon.icns").read_text(), "icon")
             package, cli, _dialect = self.LAYOUT
             # The launcher keeps its own code until Update: its own module and CLI.
-            self.assertIn("-m {}.app.launch ".format(package), wrapper)
+            self.assertIn(f"-m {package}.app.launch ", wrapper)
             self.assertIn(quoted(str(data / "launchers/tmnf/src/shell/cli" / cli)), wrapper)
             self.assertIn("<string>0.4.3</string>", (contents / "Info.plist").read_text())
             # Converted at the relink: this release's bundle identifier and marker only.
             title = TITLES["tmnf"]
             wanted = title.bundle_id_game if log == "play.log" else title.bundle_id_settings
-            self.assertIn(
-                "<string>{}</string>".format(wanted), (contents / "Info.plist").read_text()
-            )
+            self.assertIn(f"<string>{wanted}</string>", (contents / "Info.plist").read_text())
             self.assertTrue((contents / markers.APP).is_file())
             self.assertFalse(os.path.lexists(contents / legacy.MARKERS["APP"]))
         # A second run has nothing left to do.
@@ -1091,7 +1100,7 @@ class ShellRelinkTests(Base):
             'exec /bin/rm "$@"\n'.format(legacy.MARKERS["APP"])
         )
         (fake / "rm").chmod(0o755)
-        result = self.run_migrate(path="{}:/usr/bin:/bin".format(fake))
+        result = self.run_migrate(path=f"{fake}:/usr/bin:/bin")
         self.assertEqual(result.returncode, 0, result.stderr)
         contents = self.apps / "TrackMania Nations Forever.app/Contents"
         self.assertTrue((contents / markers.APP).is_file())
@@ -1110,11 +1119,11 @@ class ShellRelinkTests(Base):
         fake = self.home / "fake-bin"
         fake.mkdir()
         (fake / command).write_text(
-            '#!/bin/bash\nfor a in "$@"; do case "$a" in */{}) exit 1 ;; esac; done\n'
-            'exec /bin/{} "$@"\n'.format(match, command)
+            f'#!/bin/bash\nfor a in "$@"; do case "$a" in */{match}) exit 1 ;; esac; done\n'
+            f'exec /bin/{command} "$@"\n'
         )
         (fake / command).chmod(0o755)
-        result = self.run_migrate(path="{}:/usr/bin:/bin".format(fake))
+        result = self.run_migrate(path=f"{fake}:/usr/bin:/bin")
         self.assertEqual(result.returncode, 0, result.stderr)
         return self.apps / "TrackMania Nations Forever.app/Contents"
 

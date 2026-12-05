@@ -15,10 +15,13 @@ Target version: $ARGUMENTS. If it's empty, show the current `[project] version` 
 
 ## Publish (manual, list these for the user; don't run them)
 
-These take hours and use signing credentials, so hand them over as a checklist (source: `docs/building.md` "Release order"):
+These take hours and use signing credentials, so hand them over as a checklist (source: `docs/building.md` "Release order", which is authoritative):
 
-1. From the clean, pushed commit: `make build && make package`. This produces `.build/dist/trackmania-mac-X.Y.Z-{runtime,source}.tar.xz` and their `.sha256` files.
-2. Upload all four files to GitHub release `vX.Y.Z`.
-3. Push tag `vX.Y.Z`. `.github/workflows/release-hub.yml` checks that the tag equals `v` plus the `pyproject.toml` version and that the assets exist, pins the runtime sha256 into the hub, signs it and attaches `TrackMania-Mac-*.app.zip`.
+1. From the clean, pushed `Release X.Y.Z` commit: `make build && make package`. This produces `.build/dist/trackmania-mac-X.Y.Z-{runtime,source}.tar.xz` and their `.sha256` files.
+2. Copy the two lines from the `.build/dist/*.sha256` files (runtime first, then source) into `config/release-assets.sha256` and merge it through a PR, for example on `release/X.Y.Z-hashes`. `tests/test_hub_package.py` fails until the file names the current version; the file is left out of the build inputs, so editing it doesn't invalidate the build.
+3. Attach both `.tar.xz` archives to GitHub release `vX.Y.Z`.
+4. Push tag `vX.Y.Z` from the merged commit. `.github/workflows/release-hub.yml` checks that the tag equals `v` plus the `pyproject.toml` version, checks both assets against `config/release-assets.sha256`, pins the runtime digest into the hub, signs it and attaches `TrackMania-Mac-*.app.zip`. Re-run it if it started before the archives were attached.
 
-Do step 2 before step 3. The hub downloads its runtime archive on first launch, so a hub published before its archive breaks every new install.
+Attach the archives (step 3) and merge the hash PR (step 2) before pushing the tag. The hub downloads its runtime archive on first launch, so a hub published before its archive breaks every new install, and the workflow fails when the hash file does not match the assets.
+
+`uv run` needs Python 3.12 or newer; `uv` finds or installs one.

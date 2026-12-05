@@ -12,7 +12,7 @@ usage() {
     "${TRACKMANIA_MAC_TITLE_NAME:-$TRACKMANIA_MAC_TITLE}"
   cat <<'EOF'
 Commands:
-  install      Download and install Wine and the game
+  install      [--runtime=auto|download|build] Download and install Wine and the game
   update       Verify or reinstall the game's pinned official release
   directx      Install the June 2010 DirectX runtime the game uses
   play         Start the game (with Competition Patch, for titles that use it)
@@ -30,7 +30,7 @@ Commands:
                rename-apps NAME, or --reset for the default names
   setup        Install runtime, prefix and DirectX without the game
   titles       List supported TrackMania titles and their status
-  hub          Native-hub backend (snapshot or run)
+  hub          Native-hub backend: snapshot, run, migrate, titles, diagnostics, clean
   import       Run a retail setup, unpack a game archive or copy a Steam game folder
                (TRACKMANIA_MAC_TITLE); --download downloads a title's pinned disc
                image or game archive first

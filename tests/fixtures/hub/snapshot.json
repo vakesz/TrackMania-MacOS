@@ -1,0 +1,968 @@
+{
+  "controllers": {
+    "devices": [
+      {
+        "name": "Pad",
+        "productId": 2,
+        "transport": "USB",
+        "vendorId": 1
+      }
+    ],
+    "error": null
+  },
+  "error": "broken: /Users/me/titles/broken.json: missing fields: name, short_name, engine, installer, status, release_date, app_name, settings_app_name, bundle_id_game, bundle_id_settings, game_dir_name, game_exe, launcher_exe, user_subdir, save_dirs, needs_tmloader, requires_serial",
+  "hubVersion": "0.0.0",
+  "migration": {
+    "from": [],
+    "partial": false,
+    "reason": null,
+    "state": "none",
+    "to": "/Users/me/Library/TrackManiaMacOS"
+  },
+  "schema": 3,
+  "storage": {
+    "downloads": {
+      "bytes": 0,
+      "items": []
+    },
+    "error": null,
+    "logs": {
+      "bytes": 0,
+      "path": "/Users/me/Library/TrackManiaMacOS/logs"
+    },
+    "runtimes": {
+      "blocked": "Cannot tell which runtime the launcher in /Users/me/Library/TrackManiaMacOS/launchers/tmnf uses ([Errno 2] No such file or directory: '/Users/me/Library/TrackManiaMacOS/launchers/tmnf/pyproject.toml'). Reinstall its apps from the hub first.",
+      "current": "0.0.0",
+      "inUse": [
+        "0.0.0"
+      ],
+      "items": []
+    }
+  },
+  "titles": [
+    {
+      "actions": [
+        {
+          "id": "install-platform",
+          "kind": "install",
+          "label": "Install Shared Platform",
+          "primary": true,
+          "runtimeChoice": true
+        }
+      ],
+      "appNames": null,
+      "apps": {
+        "game": "/Users/me/Applications/TrackMania Original.app",
+        "settings": "/Users/me/Applications/TrackMania Original Settings.app"
+      },
+      "cdKeyHelp": null,
+      "engine": "tmf-classic",
+      "error": null,
+      "icon": "/repo/assets/titles/tm-original.svg",
+      "iconSource": "bundled",
+      "id": "tm-original",
+      "includes": [
+        "About 24,700 community tracks"
+      ],
+      "installerNote": null,
+      "kind": "archive",
+      "launchOptions": null,
+      "link": {
+        "label": "TrackMania Original on My Abandonware",
+        "url": "https://www.myabandonware.com/game/trackmania-gcf"
+      },
+      "locations": {
+        "gameDir": "/Users/me/Library/TrackManiaMacOS/games/tm-original/prefix/drive_c/Program Files (x86)/TrackMania Original",
+        "logs": "/Users/me/Library/TrackManiaMacOS/logs",
+        "prefix": "/Users/me/Library/TrackManiaMacOS/games/tm-original/prefix",
+        "root": "/Users/me/Library/TrackManiaMacOS/games/tm-original",
+        "userdata": "/Users/me/Library/TrackManiaMacOS/saves/tm-original"
+      },
+      "name": "TrackMania Original",
+      "notes": "Downloads the TrackMania Win10 Community Repack, a zip of the installed game, from a copy on archive.org; the hub links to where it is offered. Its game files no longer use StarForce copy protection, and the hub leaves out the protection's leftover files, the bundled dgVoodoo graphics wrapper and the previous owner's profile and settings. Five game files are then marked as compatible with memory protection, and the game executable is patched to skip a broken call that the protection's removal left in, which stopped the game at start. About 24,700 community tracks are added too. Enter your player key with Register Player Key; Play stays off until the game has it. To use a copy of the repack you downloaded yourself, import it with trackmania-mac import.",
+      "releaseDate": "2003-11-21",
+      "removal": {
+        "items": [],
+        "saves": null
+      },
+      "requiresSerial": true,
+      "sessionActive": false,
+      "shortName": "TMO",
+      "sourceSize": 428723317,
+      "state": {
+        "directx": {
+          "note": "DirectX June 2010 runtimes missing",
+          "ready": false
+        },
+        "game": {
+          "note": "TrackMania Original is not installed yet",
+          "ready": false
+        },
+        "gameApp": {
+          "ready": false
+        },
+        "prefix": {
+          "note": "Wine prefix not created",
+          "ready": false
+        },
+        "renderer": {
+          "note": "Renderer needs the runtime installed first",
+          "ready": false
+        },
+        "runtime": {
+          "note": "Wine runtime not installed",
+          "ready": false
+        },
+        "settingsApp": {
+          "ready": false
+        }
+      },
+      "status": "supported",
+      "trackPack": {
+        "label": "about 24,700 community tracks",
+        "size": 100777607
+      }
+    },
+    {
+      "actions": [
+        {
+          "id": "install-platform",
+          "kind": "install",
+          "label": "Install Shared Platform",
+          "primary": true,
+          "runtimeChoice": true
+        }
+      ],
+      "appNames": null,
+      "apps": {
+        "game": "/Users/me/Applications/TrackMania Sunrise eXtreme.app",
+        "settings": "/Users/me/Applications/TrackMania Sunrise eXtreme Settings.app"
+      },
+      "cdKeyHelp": null,
+      "engine": "tmf-classic",
+      "error": null,
+      "icon": "/repo/assets/titles/tm-sunrise-extreme.svg",
+      "iconSource": "bundled",
+      "id": "tm-sunrise-extreme",
+      "includes": [
+        "Official patch 1.5.1",
+        "Build without StarForce",
+        "About 9,000 community tracks"
+      ],
+      "installerNote": null,
+      "kind": "disk-image",
+      "launchOptions": null,
+      "link": null,
+      "locations": {
+        "gameDir": "/Users/me/Library/TrackManiaMacOS/games/tm-sunrise-extreme/prefix/drive_c/Program Files (x86)/TrackMania Sunrise",
+        "logs": "/Users/me/Library/TrackManiaMacOS/logs",
+        "prefix": "/Users/me/Library/TrackManiaMacOS/games/tm-sunrise-extreme/prefix",
+        "root": "/Users/me/Library/TrackManiaMacOS/games/tm-sunrise-extreme",
+        "userdata": "/Users/me/Library/TrackManiaMacOS/saves/tm-sunrise-extreme"
+      },
+      "name": "TrackMania Sunrise eXtreme",
+      "notes": "Downloads the original TrackMania Sunrise disc image from a copy on archive.org and runs its setup, which you click through. The official eXtreme 1.5.0 update and 1.5.1 patch then run silently, and a community build without StarForce copy protection, which Wine cannot run, replaces the game files. Six game files are then marked as compatible with memory protection, which Wine needs to run the game at full speed, and about 9,000 community tracks are added. Enter your CD key with Register Player Key; Play stays off until the game has it. To use your own Sunrise disc image instead, import it with trackmania-mac import.",
+      "releaseDate": "2005-11-14",
+      "removal": {
+        "items": [],
+        "saves": null
+      },
+      "requiresSerial": true,
+      "sessionActive": false,
+      "shortName": "TMSX",
+      "sourceSize": 1288547409,
+      "state": {
+        "directx": {
+          "note": "DirectX June 2010 runtimes missing",
+          "ready": false
+        },
+        "game": {
+          "note": "TrackMania Sunrise eXtreme is not installed yet",
+          "ready": false
+        },
+        "gameApp": {
+          "ready": false
+        },
+        "prefix": {
+          "note": "Wine prefix not created",
+          "ready": false
+        },
+        "renderer": {
+          "note": "Renderer needs the runtime installed first",
+          "ready": false
+        },
+        "runtime": {
+          "note": "Wine runtime not installed",
+          "ready": false
+        },
+        "settingsApp": {
+          "ready": false
+        }
+      },
+      "status": "supported",
+      "trackPack": {
+        "label": "about 9,000 community tracks",
+        "size": 70062938
+      }
+    },
+    {
+      "actions": [
+        {
+          "id": "install",
+          "kind": "install",
+          "label": "Install or Repair",
+          "primary": true,
+          "runtimeChoice": true
+        }
+      ],
+      "appNames": null,
+      "apps": {
+        "game": "/Users/me/Applications/TrackMania Nations ESWC.app",
+        "settings": "/Users/me/Applications/TrackMania Nations ESWC Settings.app"
+      },
+      "cdKeyHelp": null,
+      "engine": "tmf-classic",
+      "error": null,
+      "icon": "/repo/assets/titles/tmn-eswc.svg",
+      "iconSource": "bundled",
+      "id": "tmn-eswc",
+      "includes": [
+        "Official patch 1.8.0"
+      ],
+      "installerNote": null,
+      "kind": "online",
+      "launchOptions": null,
+      "link": null,
+      "locations": {
+        "gameDir": "/Users/me/Library/TrackManiaMacOS/games/tmn-eswc/prefix/drive_c/Program Files (x86)/TmNationsESWC",
+        "logs": "/Users/me/Library/TrackManiaMacOS/logs",
+        "prefix": "/Users/me/Library/TrackManiaMacOS/games/tmn-eswc/prefix",
+        "root": "/Users/me/Library/TrackManiaMacOS/games/tmn-eswc",
+        "userdata": "/Users/me/Library/TrackManiaMacOS/saves/tmn-eswc"
+      },
+      "name": "TrackMania Nations ESWC",
+      "notes": "Runs the official free setup, where you click through its pages, from a copy whose last page no longer offers to start the game. It then adds the official 1.7.9 update and a community 1.8.0 build without StarForce copy protection, which Wine cannot run. It also marks three of its files as compatible with memory protection, which Wine needs to run the game at full speed. It then replaces the game's particle code with a faster version that draws the same picture.",
+      "releaseDate": "2006-01-26",
+      "removal": {
+        "items": [],
+        "saves": null
+      },
+      "requiresSerial": false,
+      "sessionActive": false,
+      "shortName": "TMN",
+      "sourceSize": 365358371,
+      "state": {
+        "directx": {
+          "note": "DirectX June 2010 runtimes missing",
+          "ready": false
+        },
+        "game": {
+          "note": "TrackMania Nations ESWC is not installed yet",
+          "ready": false
+        },
+        "gameApp": {
+          "ready": false
+        },
+        "prefix": {
+          "note": "Wine prefix not created",
+          "ready": false
+        },
+        "renderer": {
+          "note": "Renderer needs the runtime installed first",
+          "ready": false
+        },
+        "runtime": {
+          "note": "Wine runtime not installed",
+          "ready": false
+        },
+        "settingsApp": {
+          "ready": false
+        }
+      },
+      "status": "supported",
+      "trackPack": null
+    },
+    {
+      "actions": [
+        {
+          "id": "install",
+          "kind": "install",
+          "label": "Install or Repair",
+          "primary": true,
+          "runtimeChoice": true
+        },
+        {
+          "id": "uninstall",
+          "kind": "destructive",
+          "label": "Uninstall\u2026",
+          "primary": false,
+          "runtimeChoice": false
+        }
+      ],
+      "appNames": {
+        "custom": false,
+        "default": "TrackMania Nations Forever",
+        "editable": true,
+        "game": "TrackMania Nations Forever.app",
+        "name": "TrackMania Nations Forever",
+        "reason": null,
+        "settings": "TrackMania Settings.app"
+      },
+      "apps": {
+        "game": "/Users/me/Applications/TrackMania Nations Forever.app",
+        "settings": "/Users/me/Applications/TrackMania Settings.app"
+      },
+      "cdKeyHelp": null,
+      "engine": "tmf-classic",
+      "error": null,
+      "icon": "/repo/assets/titles/tmnf.svg",
+      "iconSource": "bundled",
+      "id": "tmnf",
+      "includes": [
+        "Competition Patch 2.0.1",
+        "CoreMod 1.0.12"
+      ],
+      "installerNote": null,
+      "kind": "online",
+      "launchOptions": {
+        "audio": "on",
+        "editable": true,
+        "frameRate": "game",
+        "presetsReady": false,
+        "reason": null,
+        "renderer": "d9vk",
+        "resolution": "game",
+        "resolutionSupported": true,
+        "windowSize": "fullscreen",
+        "x87": "on"
+      },
+      "link": null,
+      "locations": {
+        "gameDir": "/Users/me/Library/TrackManiaMacOS/games/tmnf/prefix/drive_c/Program Files (x86)/TmNationsForever",
+        "logs": "/Users/me/Library/TrackManiaMacOS/logs",
+        "prefix": "/Users/me/Library/TrackManiaMacOS/games/tmnf/prefix",
+        "root": "/Users/me/Library/TrackManiaMacOS/games/tmnf",
+        "userdata": "/Users/me/Library/TrackManiaMacOS/saves/tmnf"
+      },
+      "name": "TrackMania Nations Forever",
+      "notes": "Free download from Nadeo CDN. Reference implementation; this registry is the authority for title paths and names.",
+      "releaseDate": "2008-04-16",
+      "removal": {
+        "items": [
+          {
+            "kind": "game-app",
+            "label": "Game app",
+            "path": "/Users/me/Applications/TrackMania Nations Forever.app"
+          },
+          {
+            "kind": "settings-app",
+            "label": "Settings app",
+            "path": "/Users/me/Applications/TrackMania Settings.app"
+          },
+          {
+            "kind": "launcher",
+            "label": "Launcher files",
+            "path": "/Users/me/Library/TrackManiaMacOS/launchers/tmnf"
+          }
+        ],
+        "saves": null
+      },
+      "requiresSerial": false,
+      "sessionActive": false,
+      "shortName": "TMNF",
+      "sourceSize": null,
+      "state": {
+        "directx": {
+          "note": "DirectX June 2010 runtimes missing",
+          "ready": false
+        },
+        "game": {
+          "note": "TrackMania Nations Forever is not installed yet",
+          "ready": false
+        },
+        "gameApp": {
+          "ready": true
+        },
+        "prefix": {
+          "note": "Wine prefix not created",
+          "ready": false
+        },
+        "renderer": {
+          "note": "Renderer needs the runtime installed first",
+          "ready": false
+        },
+        "runtime": {
+          "note": "Wine runtime not installed",
+          "ready": false
+        },
+        "settingsApp": {
+          "ready": true
+        }
+      },
+      "status": "supported",
+      "trackPack": null
+    },
+    {
+      "actions": [
+        {
+          "id": "install",
+          "kind": "install",
+          "label": "Download and Install",
+          "primary": true,
+          "runtimeChoice": true
+        }
+      ],
+      "appNames": null,
+      "apps": {
+        "game": "/Users/me/Applications/TrackMania United Forever.app",
+        "settings": "/Users/me/Applications/TrackMania United Settings.app"
+      },
+      "cdKeyHelp": "https://github.com/vakesz/TrackMania-MacOS/blob/main/docs/tmuf-cd-key.md",
+      "engine": "tmf-classic",
+      "error": null,
+      "icon": "/repo/assets/titles/tmu.svg",
+      "iconSource": "bundled",
+      "id": "tmu",
+      "includes": [
+        "Competition Patch 2.0.1",
+        "CoreMod 1.0.12"
+      ],
+      "installerNote": null,
+      "kind": "online-retail",
+      "launchOptions": null,
+      "link": null,
+      "locations": {
+        "gameDir": "/Users/me/Library/TrackManiaMacOS/games/tmu/prefix/drive_c/Program Files (x86)/TmUnitedForever",
+        "logs": "/Users/me/Library/TrackManiaMacOS/logs",
+        "prefix": "/Users/me/Library/TrackManiaMacOS/games/tmu/prefix",
+        "root": "/Users/me/Library/TrackManiaMacOS/games/tmu",
+        "userdata": "/Users/me/Library/TrackManiaMacOS/saves/tmu"
+      },
+      "name": "TrackMania United Forever",
+      "notes": "Pinned retail installer. Enter your CD key with Register Player Key; Play stays off until the game has it. Play starts it with Competition Patch and CoreMod.",
+      "releaseDate": "2008-04-16",
+      "removal": {
+        "items": [],
+        "saves": null
+      },
+      "requiresSerial": true,
+      "sessionActive": false,
+      "shortName": "TMU",
+      "sourceSize": 1211926014,
+      "state": {
+        "directx": {
+          "note": "DirectX June 2010 runtimes missing",
+          "ready": false
+        },
+        "game": {
+          "note": "TrackMania United Forever is not installed yet",
+          "ready": false
+        },
+        "gameApp": {
+          "ready": false
+        },
+        "prefix": {
+          "note": "Wine prefix not created",
+          "ready": false
+        },
+        "renderer": {
+          "note": "Renderer needs the runtime installed first",
+          "ready": false
+        },
+        "runtime": {
+          "note": "Wine runtime not installed",
+          "ready": false
+        },
+        "settingsApp": {
+          "ready": false
+        }
+      },
+      "status": "supported",
+      "trackPack": null
+    },
+    {
+      "actions": [
+        {
+          "id": "install",
+          "kind": "install",
+          "label": "Install Trial",
+          "primary": true,
+          "runtimeChoice": true
+        }
+      ],
+      "appNames": null,
+      "apps": {
+        "game": "/Users/me/Applications/TrackMania 2 Canyon.app",
+        "settings": "/Users/me/Applications/TrackMania 2 Canyon Settings.app"
+      },
+      "cdKeyHelp": null,
+      "engine": "maniaplanet",
+      "error": null,
+      "icon": "/repo/assets/titles/tm-canyon.svg",
+      "iconSource": "bundled",
+      "id": "tm-canyon",
+      "includes": [],
+      "installerNote": null,
+      "kind": "online-trial",
+      "launchOptions": null,
+      "link": null,
+      "locations": {
+        "gameDir": "/Users/me/Library/TrackManiaMacOS/games/tm-canyon/prefix/drive_c/Program Files (x86)/ManiaPlanet",
+        "logs": "/Users/me/Library/TrackManiaMacOS/logs",
+        "prefix": "/Users/me/Library/TrackManiaMacOS/games/tm-canyon/prefix",
+        "root": "/Users/me/Library/TrackManiaMacOS/games/tm-canyon",
+        "userdata": "/Users/me/Library/TrackManiaMacOS/saves/tm-canyon"
+      },
+      "name": "TrackMania 2 Canyon",
+      "notes": "Official ManiaPlanet trial installer (includes the Canyon environment trial). ManiaPlanet engine is a separate Wine/DX qualification from TMNF; DX11 support is unfinished.",
+      "releaseDate": "2011-09-14",
+      "removal": {
+        "items": [],
+        "saves": null
+      },
+      "requiresSerial": false,
+      "sessionActive": false,
+      "shortName": "TM2C",
+      "sourceSize": 94482296,
+      "state": {
+        "directx": {
+          "note": "DirectX June 2010 runtimes missing",
+          "ready": false
+        },
+        "game": {
+          "note": "TrackMania 2 Canyon is not installed yet",
+          "ready": false
+        },
+        "gameApp": {
+          "ready": false
+        },
+        "prefix": {
+          "note": "Wine prefix not created",
+          "ready": false
+        },
+        "renderer": {
+          "note": "Renderer needs the runtime installed first",
+          "ready": false
+        },
+        "runtime": {
+          "note": "Wine runtime not installed",
+          "ready": false
+        },
+        "settingsApp": {
+          "ready": false
+        }
+      },
+      "status": "unsupported",
+      "trackPack": null
+    },
+    {
+      "actions": [
+        {
+          "id": "install",
+          "kind": "install",
+          "label": "Install Trial",
+          "primary": true,
+          "runtimeChoice": true
+        }
+      ],
+      "appNames": null,
+      "apps": {
+        "game": "/Users/me/Applications/TrackMania 2 Stadium.app",
+        "settings": "/Users/me/Applications/TrackMania 2 Stadium Settings.app"
+      },
+      "cdKeyHelp": null,
+      "engine": "maniaplanet",
+      "error": null,
+      "icon": "/repo/assets/titles/tm-stadium.svg",
+      "iconSource": "bundled",
+      "id": "tm-stadium",
+      "includes": [],
+      "installerNote": null,
+      "kind": "online-trial",
+      "launchOptions": null,
+      "link": null,
+      "locations": {
+        "gameDir": "/Users/me/Library/TrackManiaMacOS/games/tm-stadium/prefix/drive_c/Program Files (x86)/ManiaPlanet",
+        "logs": "/Users/me/Library/TrackManiaMacOS/logs",
+        "prefix": "/Users/me/Library/TrackManiaMacOS/games/tm-stadium/prefix",
+        "root": "/Users/me/Library/TrackManiaMacOS/games/tm-stadium",
+        "userdata": "/Users/me/Library/TrackManiaMacOS/saves/tm-stadium"
+      },
+      "name": "TrackMania 2 Stadium",
+      "notes": "Official ManiaPlanet trial installer. The Stadium environment is picked or bought inside ManiaPlanet. ManiaPlanet engine is a separate Wine/DX qualification from TMNF; DX11 support is unfinished.",
+      "releaseDate": "2013-02-27",
+      "removal": {
+        "items": [],
+        "saves": null
+      },
+      "requiresSerial": false,
+      "sessionActive": false,
+      "shortName": "TM2S",
+      "sourceSize": 94482296,
+      "state": {
+        "directx": {
+          "note": "DirectX June 2010 runtimes missing",
+          "ready": false
+        },
+        "game": {
+          "note": "TrackMania 2 Stadium is not installed yet",
+          "ready": false
+        },
+        "gameApp": {
+          "ready": false
+        },
+        "prefix": {
+          "note": "Wine prefix not created",
+          "ready": false
+        },
+        "renderer": {
+          "note": "Renderer needs the runtime installed first",
+          "ready": false
+        },
+        "runtime": {
+          "note": "Wine runtime not installed",
+          "ready": false
+        },
+        "settingsApp": {
+          "ready": false
+        }
+      },
+      "status": "unsupported",
+      "trackPack": null
+    },
+    {
+      "actions": [
+        {
+          "id": "install",
+          "kind": "install",
+          "label": "Install Trial",
+          "primary": true,
+          "runtimeChoice": true
+        }
+      ],
+      "appNames": null,
+      "apps": {
+        "game": "/Users/me/Applications/TrackMania 2 Valley.app",
+        "settings": "/Users/me/Applications/TrackMania 2 Valley Settings.app"
+      },
+      "cdKeyHelp": null,
+      "engine": "maniaplanet",
+      "error": null,
+      "icon": "/repo/assets/titles/tm-valley.svg",
+      "iconSource": "bundled",
+      "id": "tm-valley",
+      "includes": [],
+      "installerNote": null,
+      "kind": "online-trial",
+      "launchOptions": null,
+      "link": null,
+      "locations": {
+        "gameDir": "/Users/me/Library/TrackManiaMacOS/games/tm-valley/prefix/drive_c/Program Files (x86)/ManiaPlanet",
+        "logs": "/Users/me/Library/TrackManiaMacOS/logs",
+        "prefix": "/Users/me/Library/TrackManiaMacOS/games/tm-valley/prefix",
+        "root": "/Users/me/Library/TrackManiaMacOS/games/tm-valley",
+        "userdata": "/Users/me/Library/TrackManiaMacOS/saves/tm-valley"
+      },
+      "name": "TrackMania 2 Valley",
+      "notes": "Official ManiaPlanet trial installer. The Valley environment is picked or bought inside ManiaPlanet. ManiaPlanet engine is a separate Wine/DX qualification from TMNF; DX11 support is unfinished.",
+      "releaseDate": "2013-07-04",
+      "removal": {
+        "items": [],
+        "saves": null
+      },
+      "requiresSerial": false,
+      "sessionActive": false,
+      "shortName": "TM2V",
+      "sourceSize": 94482296,
+      "state": {
+        "directx": {
+          "note": "DirectX June 2010 runtimes missing",
+          "ready": false
+        },
+        "game": {
+          "note": "TrackMania 2 Valley is not installed yet",
+          "ready": false
+        },
+        "gameApp": {
+          "ready": false
+        },
+        "prefix": {
+          "note": "Wine prefix not created",
+          "ready": false
+        },
+        "renderer": {
+          "note": "Renderer needs the runtime installed first",
+          "ready": false
+        },
+        "runtime": {
+          "note": "Wine runtime not installed",
+          "ready": false
+        },
+        "settingsApp": {
+          "ready": false
+        }
+      },
+      "status": "unsupported",
+      "trackPack": null
+    },
+    {
+      "actions": [
+        {
+          "id": "install-platform",
+          "kind": "install",
+          "label": "Install Shared Platform",
+          "primary": true,
+          "runtimeChoice": true
+        }
+      ],
+      "appNames": null,
+      "apps": {
+        "game": "/Users/me/Applications/TrackMania Turbo.app",
+        "settings": "/Users/me/Applications/TrackMania Turbo Settings.app"
+      },
+      "cdKeyHelp": null,
+      "engine": "turbo",
+      "error": null,
+      "icon": "/repo/assets/titles/tm-turbo.svg",
+      "iconSource": "bundled",
+      "id": "tm-turbo",
+      "includes": [],
+      "installerNote": null,
+      "kind": "steam-copy",
+      "launchOptions": null,
+      "link": null,
+      "locations": {
+        "gameDir": "/Users/me/Library/TrackManiaMacOS/games/tm-turbo/prefix/drive_c/Program Files (x86)/TrackMania Turbo",
+        "logs": "/Users/me/Library/TrackManiaMacOS/logs",
+        "prefix": "/Users/me/Library/TrackManiaMacOS/games/tm-turbo/prefix",
+        "root": "/Users/me/Library/TrackManiaMacOS/games/tm-turbo",
+        "userdata": "/Users/me/Library/TrackManiaMacOS/saves/tm-turbo"
+      },
+      "name": "TrackMania Turbo",
+      "notes": "Copy game files from an existing TrackMania Turbo Steam install (pick its steamapps/common/TrackMania Turbo folder). The game is 64-bit Steam DRM; expect extra qualification before it plays under the 32-bit runtime.",
+      "releaseDate": "2016-03-24",
+      "removal": {
+        "items": [],
+        "saves": null
+      },
+      "requiresSerial": false,
+      "sessionActive": false,
+      "shortName": "TMT",
+      "sourceSize": null,
+      "state": {
+        "directx": {
+          "note": "DirectX June 2010 runtimes missing",
+          "ready": false
+        },
+        "game": {
+          "note": "TrackMania Turbo is not installed yet",
+          "ready": false
+        },
+        "gameApp": {
+          "ready": false
+        },
+        "prefix": {
+          "note": "Wine prefix not created",
+          "ready": false
+        },
+        "renderer": {
+          "note": "Renderer needs the runtime installed first",
+          "ready": false
+        },
+        "runtime": {
+          "note": "Wine runtime not installed",
+          "ready": false
+        },
+        "settingsApp": {
+          "ready": false
+        }
+      },
+      "status": "unsupported",
+      "trackPack": null
+    },
+    {
+      "actions": [
+        {
+          "id": "install",
+          "kind": "install",
+          "label": "Install Trial",
+          "primary": true,
+          "runtimeChoice": true
+        }
+      ],
+      "appNames": null,
+      "apps": {
+        "game": "/Users/me/Applications/TrackMania 2 Lagoon.app",
+        "settings": "/Users/me/Applications/TrackMania 2 Lagoon Settings.app"
+      },
+      "cdKeyHelp": null,
+      "engine": "maniaplanet",
+      "error": null,
+      "icon": "/repo/assets/titles/tm-lagoon.svg",
+      "iconSource": "bundled",
+      "id": "tm-lagoon",
+      "includes": [],
+      "installerNote": null,
+      "kind": "online-trial",
+      "launchOptions": null,
+      "link": null,
+      "locations": {
+        "gameDir": "/Users/me/Library/TrackManiaMacOS/games/tm-lagoon/prefix/drive_c/Program Files (x86)/ManiaPlanet",
+        "logs": "/Users/me/Library/TrackManiaMacOS/logs",
+        "prefix": "/Users/me/Library/TrackManiaMacOS/games/tm-lagoon/prefix",
+        "root": "/Users/me/Library/TrackManiaMacOS/games/tm-lagoon",
+        "userdata": "/Users/me/Library/TrackManiaMacOS/saves/tm-lagoon"
+      },
+      "name": "TrackMania 2 Lagoon",
+      "notes": "Official ManiaPlanet trial installer. The Lagoon environment is picked or bought inside ManiaPlanet. ManiaPlanet engine is a separate Wine/DX qualification from TMNF; DX11 support is unfinished.",
+      "releaseDate": "2017-05-23",
+      "removal": {
+        "items": [],
+        "saves": null
+      },
+      "requiresSerial": false,
+      "sessionActive": false,
+      "shortName": "TM2L",
+      "sourceSize": 94482296,
+      "state": {
+        "directx": {
+          "note": "DirectX June 2010 runtimes missing",
+          "ready": false
+        },
+        "game": {
+          "note": "TrackMania 2 Lagoon is not installed yet",
+          "ready": false
+        },
+        "gameApp": {
+          "ready": false
+        },
+        "prefix": {
+          "note": "Wine prefix not created",
+          "ready": false
+        },
+        "renderer": {
+          "note": "Renderer needs the runtime installed first",
+          "ready": false
+        },
+        "runtime": {
+          "note": "Wine runtime not installed",
+          "ready": false
+        },
+        "settingsApp": {
+          "ready": false
+        }
+      },
+      "status": "unsupported",
+      "trackPack": null
+    },
+    {
+      "actions": [
+        {
+          "id": "install-platform",
+          "kind": "install",
+          "label": "Install Shared Platform",
+          "primary": true,
+          "runtimeChoice": true
+        }
+      ],
+      "appNames": null,
+      "apps": {
+        "game": "/Users/me/Applications/Trackmania (2020).app",
+        "settings": "/Users/me/Applications/Trackmania (2020) Settings.app"
+      },
+      "cdKeyHelp": null,
+      "engine": "ubiservices",
+      "error": null,
+      "icon": "/repo/assets/titles/tm-2020.svg",
+      "iconSource": "bundled",
+      "id": "tm-2020",
+      "includes": [],
+      "installerNote": null,
+      "kind": "steam-copy",
+      "launchOptions": null,
+      "link": {
+        "label": "Trackmania2020-MacOS",
+        "url": "https://github.com/V-Roman-V/Trackmania2020-MacOS"
+      },
+      "locations": {
+        "gameDir": "/Users/me/Library/TrackManiaMacOS/games/tm-2020/prefix/drive_c/Program Files (x86)/Trackmania",
+        "logs": "/Users/me/Library/TrackManiaMacOS/logs",
+        "prefix": "/Users/me/Library/TrackManiaMacOS/games/tm-2020/prefix",
+        "root": "/Users/me/Library/TrackManiaMacOS/games/tm-2020",
+        "userdata": "/Users/me/Library/TrackManiaMacOS/saves/tm-2020"
+      },
+      "name": "Trackmania (2020)",
+      "notes": "Copy game files from an existing Trackmania install (pick its Trackmania folder from Ubisoft Connect or Steam). The game needs a Ubisoft Connect sign-in and is 64-bit, so it is not expected to run under the 32-bit runtime yet. A playable macOS port exists as a separate community project, Trackmania2020-MacOS, inspired by this one.",
+      "releaseDate": "2020-07-01",
+      "removal": {
+        "items": [],
+        "saves": null
+      },
+      "requiresSerial": false,
+      "sessionActive": false,
+      "shortName": "TM2020",
+      "sourceSize": null,
+      "state": {
+        "directx": {
+          "note": "DirectX June 2010 runtimes missing",
+          "ready": false
+        },
+        "game": {
+          "note": "Trackmania (2020) is not installed yet",
+          "ready": false
+        },
+        "gameApp": {
+          "ready": false
+        },
+        "prefix": {
+          "note": "Wine prefix not created",
+          "ready": false
+        },
+        "renderer": {
+          "note": "Renderer needs the runtime installed first",
+          "ready": false
+        },
+        "runtime": {
+          "note": "Wine runtime not installed",
+          "ready": false
+        },
+        "settingsApp": {
+          "ready": false
+        }
+      },
+      "status": "unsupported",
+      "trackPack": null
+    },
+    {
+      "actions": [],
+      "appNames": null,
+      "apps": {
+        "game": "",
+        "settings": ""
+      },
+      "cdKeyHelp": null,
+      "engine": null,
+      "error": "/Users/me/titles/broken.json: missing fields: name, short_name, engine, installer, status, release_date, app_name, settings_app_name, bundle_id_game, bundle_id_settings, game_dir_name, game_exe, launcher_exe, user_subdir, save_dirs, needs_tmloader, requires_serial",
+      "icon": null,
+      "iconSource": null,
+      "id": "broken",
+      "includes": [],
+      "installerNote": null,
+      "kind": null,
+      "launchOptions": null,
+      "link": null,
+      "locations": {},
+      "name": "broken",
+      "notes": "",
+      "releaseDate": null,
+      "removal": null,
+      "requiresSerial": false,
+      "sessionActive": false,
+      "shortName": "broken",
+      "sourceSize": null,
+      "state": {},
+      "status": "unsupported",
+      "trackPack": null
+    }
+  ]
+}

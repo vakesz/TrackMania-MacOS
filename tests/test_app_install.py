@@ -251,26 +251,6 @@ main setup"""
             (support / "launchers/tmnf/config/installation.sh").read_text(),
         )
 
-    def test_legacy_shared_launcher_is_removed_only_when_it_is_this_titles(self):
-        support = self.home / "support"
-        legacy = support / "launcher"
-        result = self.run_env(self.per_title_env("tmnf", TRACKMANIA_MAC_LAUNCHER=str(legacy)))
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue(legacy.is_dir())
-        result = self.run_env(self.per_title_env("tmnf"))
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertFalse(legacy.exists())
-        wrapper = (self.home / "apps/tmnf-Game.app/Contents/MacOS/TrackManiaMac").read_text()
-        self.assertIn(str(support / "launchers/tmnf/python/bin/python3"), wrapper)
-
-        # A legacy launcher last installed for another title is left alone.
-        result = self.run_env(self.per_title_env("tmu", TRACKMANIA_MAC_LAUNCHER=str(legacy)))
-        self.assertEqual(result.returncode, 0, result.stderr)
-        result = self.run_env(self.per_title_env("tmnf"))
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("another title", result.stderr)
-        self.assertTrue((legacy / ".trackmania-mac-launcher").exists())
-
     def test_symlinked_legacy_launcher_is_never_followed(self):
         support = self.home / "support"
         victim = self.home / "victim"
@@ -282,6 +262,30 @@ main setup"""
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((victim / "keep").read_text(), "data")
         self.assertTrue((support / "launcher").is_symlink())
+
+    def write_launcher_python(self, exit_status):
+        python = self.launcher / "python/bin/python3"
+        python.parent.mkdir(parents=True, exist_ok=True)
+        python.write_text(f"#!/bin/sh\nexit {exit_status}\n")
+        python.chmod(0o755)
+        return python
+
+    def test_the_launcher_python_is_kept_when_the_payload_has_none(self):
+        python = self.write_launcher_python(0)
+        result = self.run_app()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Keeping the launcher's bundled Python.", result.stdout)
+        self.assertNotIn("no bundled Python", result.stderr)
+        self.assertTrue(python.is_file() and os.access(python, os.X_OK))
+        self.assertTrue((self.launcher / ".trackmania-mac-launcher").is_file())
+        self.assertEqual(list(self.launcher.parent.glob(".launcher-*")), [])
+
+    def test_a_launcher_python_older_than_3_12_is_not_kept(self):
+        python = self.write_launcher_python(1)
+        result = self.run_app()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("older than 3.12", result.stderr)
+        self.assertFalse(python.exists())
 
     def test_plist_values_are_xml_escaped(self):
         app = self.home / 'apps/R&D <"it\'s">.app'

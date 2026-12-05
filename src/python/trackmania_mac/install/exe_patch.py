@@ -71,10 +71,10 @@ class Patch(typing.NamedTuple):
     name: str
     rva: int
     data: bytes
-    hooks: typing.Tuple[Hook, ...]
+    hooks: tuple[Hook, ...]
 
 
-def _keys(value: object, keys: typing.Set[str], what: str) -> dict:
+def _keys(value: object, keys: set[str], what: str) -> dict:
     if not isinstance(value, dict) or set(value) != keys:
         raise ValueError("{} needs exactly {}".format(what, ", ".join(sorted(keys))))
     return value
@@ -82,7 +82,7 @@ def _keys(value: object, keys: typing.Set[str], what: str) -> dict:
 
 def _number(value: object, what: str) -> int:
     if not isinstance(value, str) or not _HEX.fullmatch(value):
-        raise ValueError("{} must be a lowercase hex number like 0x1f".format(what))
+        raise ValueError(f"{what} must be a lowercase hex number like 0x1f")
     return int(value, 16)
 
 
@@ -91,7 +91,7 @@ def load(path: pathlib.Path) -> Patch:
     with open(path, "rb") as handle:
         text = handle.read(MAX_PATCH_FILE + 1)
     if len(text) > MAX_PATCH_FILE:
-        raise ValueError("{} is over {} KiB".format(path, MAX_PATCH_FILE >> 10))
+        raise ValueError(f"{path} is over {MAX_PATCH_FILE >> 10} KiB")
     document = _keys(
         json.loads(text),
         {"format", "version", "summary", "source", "section", "hooks"},
@@ -99,7 +99,7 @@ def load(path: pathlib.Path) -> Patch:
     )
     version = document["version"]
     if document["format"] != FORMAT or type(version) is not int or version != VERSION:
-        raise ValueError("{} is not a version {} {} file".format(path, VERSION, FORMAT))
+        raise ValueError(f"{path} is not a version {VERSION} {FORMAT} file")
     section = _keys(document["section"], {"name", "rva", "data", "sha256"}, "section")
     name, lines = section["name"], section["data"]
     if not isinstance(name, str) or not _SECTION_NAME.fullmatch(name):
@@ -109,7 +109,7 @@ def load(path: pathlib.Path) -> Patch:
     try:
         data = base64.b64decode("".join(lines), validate=True)
     except binascii.Error as error:
-        raise ValueError("section data is not base64: {}".format(error)) from error
+        raise ValueError(f"section data is not base64: {error}") from error
     if not data or hashlib.sha256(data).hexdigest() != section["sha256"]:
         raise ValueError("section data does not match its sha256")
     hooks = document["hooks"]
@@ -123,7 +123,7 @@ def load(path: pathlib.Path) -> Patch:
             raise ValueError("a hook must replace 5 bytes, written as 10 lowercase hex digits")
         target = _number(hook["target"], "hook target")
         if target >= len(data):
-            raise ValueError("hook target {:#x} is outside the section".format(target))
+            raise ValueError(f"hook target {target:#x} is outside the section")
         parsed.append(Hook(_number(hook["va"], "hook va"), bytes.fromhex(replaces), target))
     return Patch(name, _number(section["rva"], "section rva"), data, tuple(parsed))
 
@@ -137,7 +137,7 @@ def patched(image: bytes, patch: Patch) -> bytes:
     try:
         return _patched(image, patch)
     except (struct.error, OverflowError) as error:
-        raise ValueError("malformed PE file: {}".format(error)) from error
+        raise ValueError(f"malformed PE file: {error}") from error
 
 
 def _patched(image: bytes, patch: Patch) -> bytes:
@@ -151,7 +151,7 @@ def _patched(image: bytes, patch: Patch) -> bytes:
     size_of_image, size_of_headers = struct.unpack_from("<II", image, optional + 56)
     for alignment in (section_alignment, file_alignment):
         if alignment <= 0 or alignment & (alignment - 1):
-            raise ValueError("PE alignment {:#x} is not a power of two".format(alignment))
+            raise ValueError(f"PE alignment {alignment:#x} is not a power of two")
     table = optional + optional_size
     # name, virtual size, rva, raw size, raw offset, characteristics
     sections = [
@@ -172,7 +172,7 @@ def _patched(image: bytes, patch: Patch) -> bytes:
 
     result = bytearray(image)
     hooks = sorted(patch.hooks)
-    if any(later.va < earlier.va + 5 for earlier, later in zip(hooks, hooks[1:])):
+    if any(later.va < earlier.va + 5 for earlier, later in zip(hooks, hooks[1:], strict=False)):
         raise ValueError("the patch's hooks overlap")
     for hook in hooks:
         rva = hook.va - image_base
@@ -185,14 +185,12 @@ def _patched(image: bytes, patch: Patch) -> bytes:
             None,
         )
         if offset is None:
-            raise ValueError("hook {:#x} is not in code".format(hook.va))
+            raise ValueError(f"hook {hook.va:#x} is not in code")
         if result[offset : offset + 5] != hook.replaces:
-            raise ValueError(
-                "hook {:#x} does not hold the bytes the patch replaces".format(hook.va)
-            )
+            raise ValueError(f"hook {hook.va:#x} does not hold the bytes the patch replaces")
         distance = image_base + patch.rva + hook.target - (hook.va + 5)
         if not -(1 << 31) <= distance < 1 << 31:
-            raise ValueError("hook {:#x} is too far from the patch section".format(hook.va))
+            raise ValueError(f"hook {hook.va:#x} is too far from the patch section")
         result[offset : offset + 5] = b"\xe9" + struct.pack("<i", distance)
 
     raw_size = _align(len(patch.data), file_alignment)
@@ -222,7 +220,7 @@ def _patched(image: bytes, patch: Patch) -> bytes:
 def _game_exe(game_dir: str, title: registry.Title) -> pathlib.Path:
     folder = pathlib.Path(game_dir)
     if folder.is_symlink() or not folder.is_dir():
-        raise ValueError("Not a game folder: {}".format(folder))
+        raise ValueError(f"Not a game folder: {folder}")
     return folder / pe_flags.plain_name(title.game_exe)
 
 
@@ -237,10 +235,10 @@ def apply(game_dir: str, title: registry.Title) -> bool:
     if digest == title.game_exe_sha256:
         return False
     if digest != title.game_exe_patch.sha256_before:
-        raise ValueError("{} is not the build the patch is for".format(path))
+        raise ValueError(f"{path} is not the build the patch is for")
     result = patched(data, load(registry.exe_patches_dir() / title.game_exe_patch.file))
     if hashlib.sha256(result).hexdigest() != title.game_exe_sha256:
-        raise ValueError("Patching {} did not give the pinned build".format(path))
+        raise ValueError(f"Patching {path} did not give the pinned build")
     pe_flags.replace(path, result, mode)
     return True
 
@@ -266,7 +264,7 @@ def stage(game_dir: str, title: registry.Title) -> str:
     return "unknown"
 
 
-def main(argv: typing.Optional[typing.List[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
     for command in ("apply", "stage"):
@@ -279,7 +277,7 @@ def main(argv: typing.Optional[typing.List[str]] = None) -> int:
         else:
             apply(args.game_dir, title)
     except (OSError, ValueError, registry.RegistryError) as error:
-        print("error: {}".format(error), file=sys.stderr)
+        print(f"error: {error}", file=sys.stderr)
         return 1
     return 0
 

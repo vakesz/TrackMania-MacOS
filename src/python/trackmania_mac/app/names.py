@@ -39,7 +39,7 @@ class Names(typing.NamedTuple):
     settings: str  # the Settings app's file name
     base: str  # the Game app's name without ".app"
     custom: bool  # an app-name file sets the names
-    problem: typing.Optional[str]  # why a present app-name file is ignored
+    problem: str | None  # why a present app-name file is ignored
 
 
 def validate(raw: str) -> str:
@@ -72,12 +72,12 @@ def default_base(title: registry.Title) -> str:
     return title.app_name[: -len(".app")]
 
 
-def file_names(base: str) -> typing.Tuple[str, str]:
+def file_names(base: str) -> tuple[str, str]:
     """(Game, Settings) file names for a custom BASE."""
     return f"{base}.app", f"{base}{SETTINGS_SUFFIX}.app"
 
 
-def read(root: typing.Union[str, Path]) -> typing.Optional[str]:
+def read(root: str | Path) -> str | None:
     """The base name ROOT's app-name file records, or None without one.
 
     ValueError when the file is a symlink, not a regular file, too large, or
@@ -107,7 +107,7 @@ def defaults(title: registry.Title) -> Names:
     return Names(title.app_name, title.settings_app_name, default_base(title), False, None)
 
 
-def effective(title: registry.Title, root: typing.Union[str, Path]) -> Names:
+def effective(title: registry.Title, root: str | Path) -> Names:
     """The names the title's apps have now. Never raises for a bad app-name file:
     the registry names apply and `problem` says why."""
     try:
@@ -120,7 +120,7 @@ def effective(title: registry.Title, root: typing.Union[str, Path]) -> Names:
     return Names(game, settings, base, True, None)
 
 
-def main(argv: typing.Optional[typing.List[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     arguments = sys.argv[1:] if argv is None else argv
     if len(arguments) != 2 or arguments[0] != "export":
         print("usage: python -m trackmania_mac.app.names export ROOT", file=sys.stderr)

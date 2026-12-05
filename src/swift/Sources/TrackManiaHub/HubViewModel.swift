@@ -281,11 +281,19 @@ final class HubViewModel: ObservableObject {
         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
     }
 
-    func openLogsFolder() {
-        // The backend alone knows where logs live; the snapshot reports it.
-        let reported = snapshot?.titles.lazy.compactMap { $0.locations?.logs }.first
-        guard let path = reported, FileManager.default.fileExists(atPath: path) else {
-            message = String(localized: "There are no logs yet.")
+    /// The backend alone knows where logs live; the snapshot reports it.
+    private var reportedLogsPath: String? {
+        snapshot?.titles.lazy.compactMap { $0.locations?.logs }.first
+    }
+
+    /// The logs folder exists, so Open Logs Folder has something to show.
+    var canOpenLogs: Bool { reportedLogsPath.map { FileManager.default.fileExists(atPath: $0) } ?? false }
+    var canReload: Bool { backend != nil }
+
+    /// Does nothing when the folder is missing, except in Settings, where `pane` shows why.
+    func openLogsFolder(reportingIn pane: SettingsTab? = nil) {
+        guard let path = reportedLogsPath, FileManager.default.fileExists(atPath: path) else {
+            if let pane { settingsStatus = SettingsStatus(pane: pane, outcome: .failed(String(localized: "There are no logs yet."))) }
             return
         }
         NSWorkspace.shared.open(URL(fileURLWithPath: path))
@@ -505,9 +513,15 @@ extension HubViewModel {
 
 // MARK: Settings operations
 
-enum SettingsStatus: Equatable {
-    case done(String)
-    case failed(String)
+/// The result of the last Settings change, shown only on the tab that made it.
+struct SettingsStatus: Equatable {
+    enum Outcome: Equatable {
+        case done(String)
+        case failed(String)
+    }
+
+    var pane: SettingsTab
+    var outcome: Outcome
 }
 
 extension HubViewModel {
@@ -527,7 +541,7 @@ extension HubViewModel {
         case .runtimes: label = String(localized: "Remove Old Runtimes")
         case .logs: label = String(localized: "Clear Logs")
         }
-        performSettingsOperation(label: label, done: String(localized: "Finished: \(label)")) { backend, handle in
+        performSettingsOperation(pane: .storage, label: label, done: String(localized: "Finished: \(label)")) { backend, handle in
             try await backend.clean(kind, handle: handle)
         }
     }
@@ -537,7 +551,7 @@ extension HubViewModel {
                      resolution: String? = nil, frameRate: String? = nil) {
         guard windowSize != nil || audio != nil || x87 != nil || resolution != nil || frameRate != nil else { return }
         let label = String(localized: "Apply Game Defaults")
-        performSettingsOperation(label: label, done: String(localized: "Game defaults saved.")) { backend, handle in
+        performSettingsOperation(pane: .games, label: label, done: String(localized: "Game defaults saved.")) { backend, handle in
             try await backend.run(titleID: title, actionID: "set-defaults", windowSize: windowSize,
                                   audio: audio, x87: x87, resolution: resolution, frameRate: frameRate,
                                   handle: handle)
@@ -545,7 +559,7 @@ extension HubViewModel {
     }
 
     private func performSettingsOperation(
-        label: String, done: String,
+        pane: SettingsTab, label: String, done: String,
         _ command: @escaping @Sendable (HubBackend, HubCommandHandle) async throws -> HubCommandResult
     ) {
         guard let backend, runningAction == nil else { return }
@@ -558,22 +572,22 @@ extension HubViewModel {
         let handle = HubCommandHandle()
         commandHandle = handle
         Task { [weak self] in
-            var status = SettingsStatus.done(done)
+            var outcome = SettingsStatus.Outcome.done(done)
             do {
                 _ = try await command(backend, handle)
             } catch HubBackendError.cancelled {
-                status = .failed(String(localized: "Cancelled."))
+                outcome = .failed(String(localized: "Cancelled."))
             } catch HubBackendError.commandFailed(let result) {
-                status = .failed(Self.settingsFailure(result))
+                outcome = .failed(Self.settingsFailure(result))
             } catch {
-                status = .failed(error.localizedDescription)
+                outcome = .failed(error.localizedDescription)
             }
             guard let self else { return }
             runningAction = nil
             settingsOperationLabel = nil
             commandHandle = nil
             cancelling = false
-            settingsStatus = status
+            settingsStatus = SettingsStatus(pane: pane, outcome: outcome)
             reload(clearMessage: false)
             onIdle?()
         }

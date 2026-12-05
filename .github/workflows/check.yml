@@ -1,3 +1,4 @@
+# Actions are pinned by SHA; the comment names the release.
 name: Check scripts
 on:
   # Branches are checked through their pull request; pushes to main check
@@ -26,7 +27,7 @@ jobs:
       c-helpers: ${{ steps.areas.outputs.c-helpers }}
       x87: ${{ steps.areas.outputs.x87 }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, pinned
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -58,19 +59,20 @@ jobs:
     # icon, which needs actool from Xcode 26 or later.
     runs-on: macos-26
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, pinned
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.3.3, pinned
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: 0.13.5
+          version: 0.13.13
+          python-version: "3.12"
       - name: Install shellcheck
         env:
-          SHELLCHECK_VERSION: v0.11.0
+          SHELLCHECK_VERSION: v0.12.0
           # SHA-256 of the official darwin.aarch64 .tar.xz release asset. It
           # matches the digest GitHub shows for that asset. Recompute it when
           # the version changes.
-          SHELLCHECK_SHA256: 56affdd8de5527894dca6dc3d7e0a99a873b0f004d7aabc30ae407d3f48b0a79
+          SHELLCHECK_SHA256: 4ea9ce683eb2a3350fb87940161b0c2c15e5d98dff3f410860401c9c9664c11a
         run: |
           set -euo pipefail
           archive="${RUNNER_TEMP}/shellcheck.tar.xz"
@@ -90,7 +92,7 @@ jobs:
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.swift == 'true') }}
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, pinned
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install swiftlint
@@ -115,7 +117,7 @@ jobs:
         run: |
           set -euo pipefail
           echo "toolchain=$(swift --version 2>&1 | shasum -a 256 | cut -c1-16)" >>"$GITHUB_OUTPUT"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, pinned
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: src/swift/.build
           key: swift-${{ runner.os }}-${{ runner.arch }}-${{ steps.swift.outputs.toolchain }}-${{ hashFiles('src/swift/Package.swift', 'src/swift/Package.resolved') }}
@@ -141,7 +143,7 @@ jobs:
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.c-helpers == 'true') }}
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, pinned
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install mingw-w64
@@ -152,7 +154,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 binutils-mingw-w64-i686
       - name: Compile session.c
-        # Flags of session() in src/python/trackmania_mac/build/runtime_builder.py.
+        # Flags must match runtime_builder.SESSION_CFLAGS; tests/test_mingw_flags.py enforces it.
         run: |
           set -euo pipefail
           x86_64-w64-mingw32-gcc --version | head -1
@@ -160,7 +162,7 @@ jobs:
             "-ffile-prefix-map=${GITHUB_WORKSPACE}=/trackmania-mac" \
             src/c/session.c -o "${RUNNER_TEMP}/trackmania-mac-session.exe"
       - name: Compile game-state.c
-        # Flags of start_state_helper() in src/python/trackmania_mac/session/monitor.py.
+        # Flags must match monitor.GAME_STATE_CFLAGS; tests/test_mingw_flags.py enforces it.
         run: |
           set -euo pipefail
           x86_64-w64-mingw32-gcc -O2 -Wall -Wextra -Werror \
@@ -171,6 +173,7 @@ jobs:
         run: |
           set -euo pipefail
           i686-w64-mingw32-as --version | head -1
+          python3 -c 'import sys; assert sys.version_info >= (3, 12), sys.version'
           PYTHONPATH=src/python python3 -m trackmania_mac.build.sse_particles_builder --check
   # The one test make check-scripts skips off a prepared sidecar checkout: it compiles
   # the patched lowerer natively and runs ARM code, which needs arm64 macOS.
@@ -179,22 +182,23 @@ jobs:
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.x87 == 'true') }}
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, pinned
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.3.3, pinned
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: 0.13.5
+          version: 0.13.13
+          python-version: "3.12"
       - name: Fetch the pinned x87sidecar
         run: |
           set -euo pipefail
           # The test archives exactly its own REVISION, which the build lock
           # (config/sources.json) must agree with.
-          read -r url lock_revision < <(python3 -I -c \
+          read -r url lock_revision < <(uv run --frozen --no-project python -I -c \
             "import json; s = json.load(open('config/sources.json'))['x87sidecar']; print(s['git'], s['revision'])")
           # Parse the assignment instead of matching text, so formatting
           # (quote style, spacing) can't break the lookup.
-          revision="$(python3 -I -c \
+          revision="$(uv run --frozen --no-project python -I -c \
             "import ast; print(next(n.value.value for n in ast.parse(open('tests/test_x87_patch.py').read()).body if isinstance(n, ast.Assign) and [getattr(t, 'id', None) for t in n.targets] == ['REVISION']))")"
           [[ "$revision" =~ ^[0-9a-f]{40}$ ]] \
             || { echo "tests/test_x87_patch.py has no 40-hex REVISION" >&2; exit 1; }

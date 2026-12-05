@@ -10,7 +10,7 @@ the play session in the same, still locked, prefix.
 
 import argparse
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import json
 import math
 import os
@@ -97,9 +97,7 @@ def read_result(path):
             or info.st_nlink > 1
         ):
             raise ValueError(
-                "Unsafe native result file: mode={:o}, links={}".format(
-                    stat.S_IMODE(info.st_mode), info.st_nlink
-                )
+                f"Unsafe native result file: mode={stat.S_IMODE(info.st_mode):o}, links={info.st_nlink}"
             )
         # Atomic publication can unlink the old inode after open. This FD still
         # owns a stable, complete record; multiple hard links remain forbidden.
@@ -141,7 +139,7 @@ def _owned_prefix(prefix):
     prefix = safe_path(str(prefix))
     info = prefix.stat()
     if info.st_uid != os.getuid() or info.st_mode & 0o022:
-        raise ValueError("Unsafe Wine prefix: {}".format(prefix))
+        raise ValueError(f"Unsafe Wine prefix: {prefix}")
     return prefix
 
 
@@ -153,7 +151,7 @@ def _runtime(wine, prefix):
     server = wine.with_name("wineserver")
     for binary in (wine, server):
         if not binary.is_file() or not os.access(binary, os.X_OK):
-            raise ValueError("Runtime executable missing: {}".format(binary))
+            raise ValueError(f"Runtime executable missing: {binary}")
     env = dict(os.environ, WINEPREFIX=str(prefix))
     env.pop(operation_guard.TOKEN, None)
     return wine, server, env
@@ -220,13 +218,13 @@ def _user_reg_expectation(registry_args):
     ):
         return None
     if kind == "REG_SZ" and re.fullmatch(r"[A-Za-z0-9_ ]*", data):
-        literal = '"{}"'.format(data)
+        literal = f'"{data}"'
     elif kind == "REG_DWORD" and re.fullmatch(r"0x[0-9a-fA-F]{1,8}", data):
-        literal = "dword:{:08x}".format(int(data, 16))
+        literal = f"dword:{int(data, 16):08x}"
     else:
         return None
     header = "[" + key[len("HKCU\\") :].replace("\\", "\\\\") + "]"
-    return header, '"{}"='.format(name), literal
+    return header, f'"{name}"=', literal
 
 
 def _user_reg_has(lines, header, name, literal):
@@ -313,7 +311,7 @@ def _update_retina_marker(prefix, action):
         elif action == "remove" and _retina_marked(prefix):
             os.unlink(path)
     except OSError as error:
-        _log("cannot {} the Retina mode marker: {}".format(action, error))
+        _log(f"cannot {action} the Retina mode marker: {error}")
 
 
 def _wait_for_server(server, env, deadline, interrupted):
@@ -333,7 +331,7 @@ def _wait_for_server(server, env, deadline, interrupted):
             process.wait()
     # As in _cleanup: 1 also means no server was running.
     if status not in (0, 1):
-        raise ValueError("wineserver -w failed with status {}".format(status))
+        raise ValueError(f"wineserver -w failed with status {status}")
 
 
 def _unapplied(prefix, preparation):
@@ -379,7 +377,7 @@ def _signals():
 
 def _check_interrupt(interrupted):
     if interrupted:
-        raise InterruptedError(interrupted[0], "Interrupted by signal {}".format(interrupted[0]))
+        raise InterruptedError(interrupted[0], f"Interrupted by signal {interrupted[0]}")
 
 
 def _wait(process, deadline, interrupted, error_label="Cleanup deadline expired"):
@@ -436,12 +434,203 @@ def _cleanup(server, env, deadline, interrupted):
                 try:
                     process.wait(timeout=max(0, deadline - time.monotonic()))
                 except subprocess.TimeoutExpired:
-                    _log("cleanup command PID {} has not ended".format(process.pid))
+                    _log(f"cleanup command PID {process.pid} has not ended")
         # Wine returns 1 for both -k and -w when no server exists in some
         # lifestyles of the pinned runtime (documented success is 0; the
         # lock probe below still confirms shutdown before counting success).
         if status not in (0, 1):
-            raise ValueError("wineserver {} failed with status {}".format(option, status))
+            raise ValueError(f"wineserver {option} failed with status {status}")
+
+
+def _validate_run_args(
+    command, audio, retina, settings, watch, redirect, redirect_except, cwd, desktop
+):
+    """Raise ValueError for arguments run() cannot honour."""
+    if not command or not str(command[0]):
+        raise ValueError("run requires an executable")
+    if audio not in (None, "on", "off"):
+        raise ValueError("Audio must be on or off")
+    if retina not in (None, "on", "off"):
+        raise ValueError("Retina must be on or off")
+    if type(settings) is not bool:
+        raise ValueError("Settings must be a boolean")
+    if settings and PureWindowsPath(command[0]).name in ("", ".", ".."):
+        raise ValueError("Settings requires an executable basename")
+    if len(watch) > 8:
+        raise ValueError("At most eight watch paths are supported")
+    if redirect is not None and not str(redirect):
+        raise ValueError("Redirect requires an executable path")
+    if redirect_except and redirect is None:
+        raise ValueError("Redirect exceptions require a redirect path")
+    if len(redirect_except) > 8:
+        raise ValueError("At most eight redirect exceptions are supported")
+    for switch in redirect_except:
+        if not REDIRECT_EXCEPT.fullmatch(switch):
+            raise ValueError(f"Redirect exceptions must be /switch names: {switch!r}")
+    if cwd is not None and not Path(cwd).is_dir():
+        raise ValueError(f"The working directory is not a folder: {cwd}")
+    if desktop is not None:
+        if not re.fullmatch(r"[0-9]{1,5}x[0-9]{1,5}", desktop) or not all(
+            0 < int(size) <= 65535 for size in desktop.split("x")
+        ):
+            raise ValueError("Desktop must be WIDTHxHEIGHT with dimensions 1..65535")
+
+
+def _preparation(command, audio, retina_command, settings):
+    """The registry writes before a launch: audio, Retina, then the launcher's own."""
+    preparation = []
+    if audio is not None:
+        preparation.append(
+            [
+                "reg",
+                "add",
+                r"HKCU\Software\Wine\Drivers",
+                "/v",
+                "Audio",
+                "/t",
+                "REG_SZ",
+                "/d",
+                "coreaudio" if audio == "on" else "",
+                "/f",
+            ]
+        )
+    if retina_command is not None:
+        # The same list, not a copy: run() finds it in _unapplied's result by identity.
+        preparation.append(retina_command)
+    if settings:
+        # The Nvidia PCI spoof was qualified only for these launchers
+        # (TMNF and its TMU sibling share the binary; Sunrise eXtreme).
+        # Other engines must not inherit it by coincidence.
+        basename = PureWindowsPath(command[0]).name
+        if basename in LAUNCHER_GPU_SPOOF:
+            key = f"HKCU\\Software\\Wine\\AppDefaults\\{basename}\\Direct3D"
+            for name, value in (
+                ("VideoPciVendorID", "0x10de"),
+                ("VideoPciDeviceID", LAUNCHER_GPU_SPOOF[basename]),
+            ):
+                preparation.append(
+                    ["reg", "add", key, "/v", name, "/t", "REG_DWORD", "/d", value, "/f"]
+                )
+        elif basename == "TmNationsESWCLauncher.exe":
+            # Nadeo's update server still answers this launcher with a
+            # promo page, which the launcher opens in the browser each
+            # time it asks. It asks when its last check is in the
+            # future or older than the period, so a past date
+            # (2020-01-01 as a FILETIME) with the longest period, 68
+            # years, keeps it from asking.
+            key = "HKCU\\Software\\Nadeo\\TmNations"
+            for name, value in (
+                ("Launcher_CheckPeriodSeconds", "0x7fffffff"),
+                ("Launcher_CheckLastDate1", "0x01d5c036"),
+                ("Launcher_CheckLastDate2", "0x69050000"),
+            ):
+                preparation.append(
+                    ["reg", "add", key, "/v", name, "/t", "REG_DWORD", "/d", value, "/f"]
+                )
+    return preparation
+
+
+def _prepare(wine, env, unapplied, startup_deadline, cleanup_timeout, interrupted):
+    """Run each registry write in turn, within the startup deadline; raise on any failure."""
+    for registry_args in unapplied:
+        _check_interrupt(interrupted)
+        if time.monotonic() >= startup_deadline:
+            raise TimeoutError("Wine preparation deadline expired")
+        process = subprocess.Popen(
+            [str(wine)] + registry_args,
+            env=env,
+            close_fds=True,
+            start_new_session=True,
+            stdin=subprocess.DEVNULL,
+        )
+        try:
+            status = _wait(
+                process, startup_deadline, interrupted, "Wine preparation deadline expired"
+            )
+        finally:
+            if process.poll() is None:
+                if not _terminate(process, time.monotonic() + cleanup_timeout):
+                    # A Wine process that refuses to die cannot be
+                    # trusted to stop racing the next registry write
+                    # into the same prefix; stop preparation instead
+                    # of piling a second client onto it.
+                    _log(f"preparation PID {process.pid} has not ended; refusing to continue setup")
+                    raise RuntimeError("Wine preparation process could not be stopped")
+        if status:
+            raise ValueError(f"Wine preparation failed with status {status}")
+
+
+class _Cleanup:
+    """The cleanup deadline, once the session has ended; run()'s finally reuses it."""
+
+    deadline: "float | None" = None
+
+
+def _supervise(
+    helper_host,
+    result_path,
+    server,
+    env,
+    prefix,
+    startup_deadline,
+    cleanup_timeout,
+    interrupted,
+    cleanup,
+):
+    """Follow the native result until the target exits or is redirected.
+
+    Returns 0/1 for the target's exit or REDIRECTED; raises on any other outcome.
+    """
+    running = False
+    seen_result = False
+    while True:
+        _check_interrupt(interrupted)
+        host_status = helper_host.poll()
+        result = read_result(result_path)
+        if result is not None:
+            seen_result = True
+            state = result["state"]
+            if state == "running":
+                running = True
+            elif state == "starting" and running:
+                raise ValueError("Native session regressed to starting")
+            elif state in ("exited", "redirected"):
+                if state == "redirected":
+                    _log("redirected; stopping the prefix for the play session")
+                else:
+                    code = result["exit_code"]
+                    label = "exception status" if code in EXCEPTION_STATUSES else "target status"
+                    _log(f"{label} 0x{code:08x} ({code})")
+                deadline = cleanup.deadline = time.monotonic() + cleanup_timeout
+                _cleanup(server, env, deadline, interrupted)
+                # Prefix shutdown can change the host exit status. The
+                # native result, not that host status, identifies game exit.
+                _wait(helper_host, deadline, interrupted, "Helper has not ended after cleanup")
+                operation_guard.check_inactive(prefix)
+                _check_interrupt(interrupted)
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("Cleanup deadline expired")
+                if state == "redirected":
+                    return REDIRECTED
+                return 1 if code else 0
+            elif state in ("failed", "uncertain"):
+                message = "{}: {}; prefix left running; use explicit stop if needed".format(
+                    state, result["reason"]
+                )
+                if result["reason"] == "startup_timeout":
+                    raise TimeoutError(message)
+                raise ValueError(message)
+        elif seen_result:
+            raise ValueError("Native session result disappeared")
+        if not running and time.monotonic() >= startup_deadline:
+            raise TimeoutError(
+                "Startup deadline expired; prefix left running; use explicit stop if needed"
+            )
+        if host_status is not None:
+            raise ValueError(
+                f"Helper ended with status {host_status} without a final native result"
+            )
+        time.sleep(POLL_SECONDS)
 
 
 def run(
@@ -483,39 +672,14 @@ def run(
     cleanup_timeout = _timeout(cleanup_timeout)
     if startup_timeout > 0xFFFFFFFE / 1000:
         raise ValueError("Startup timeout exceeds the native millisecond range")
-    if not command or not str(command[0]):
-        raise ValueError("run requires an executable")
-    if audio not in (None, "on", "off"):
-        raise ValueError("Audio must be on or off")
-    if retina not in (None, "on", "off"):
-        raise ValueError("Retina must be on or off")
-    if type(settings) is not bool:
-        raise ValueError("Settings must be a boolean")
-    if settings and PureWindowsPath(command[0]).name in ("", ".", ".."):
-        raise ValueError("Settings requires an executable basename")
-    if len(watch) > 8:
-        raise ValueError("At most eight watch paths are supported")
-    if redirect is not None and not str(redirect):
-        raise ValueError("Redirect requires an executable path")
-    if redirect_except and redirect is None:
-        raise ValueError("Redirect exceptions require a redirect path")
-    if len(redirect_except) > 8:
-        raise ValueError("At most eight redirect exceptions are supported")
-    for switch in redirect_except:
-        if not REDIRECT_EXCEPT.fullmatch(switch):
-            raise ValueError("Redirect exceptions must be /switch names: {!r}".format(switch))
-    if cwd is not None and not Path(cwd).is_dir():
-        raise ValueError("The working directory is not a folder: {}".format(cwd))
-    if desktop is not None:
-        if not re.fullmatch(r"[0-9]{1,5}x[0-9]{1,5}", desktop) or not all(
-            0 < int(size) <= 65535 for size in desktop.split("x")
-        ):
-            raise ValueError("Desktop must be WIDTHxHEIGHT with dimensions 1..65535")
+    _validate_run_args(
+        command, audio, retina, settings, watch, redirect, redirect_except, cwd, desktop
+    )
     operation_guard.held(prefix)
     prefix = _owned_prefix(prefix)
     wine, server, env = _runtime(wine, prefix)
     if not Path(helper).is_file():
-        raise ValueError("Native session helper is missing: {}".format(helper))
+        raise ValueError(f"Native session helper is missing: {helper}")
     home = Path.home().resolve()
     # held() checks the prefix parent even when a temporary prefix needs its
     # private result directory elsewhere. Keep all results beneath home.
@@ -524,14 +688,12 @@ def run(
     while True:
         info = parent.stat()
         if info.st_uid != os.getuid() or info.st_mode & 0o022:
-            raise ValueError("Untrusted session result parent: {}".format(parent))
+            raise ValueError(f"Untrusted session result parent: {parent}")
         if parent == home:
             break
         parent = parent.parent
     _log(
-        "{} prefix={!s} runtime={!s} executable={!r}".format(
-            datetime.now(timezone.utc).isoformat(), prefix, wine, str(command[0])
-        )
+        f"{datetime.now(UTC).isoformat()} prefix={prefix!s} runtime={wine!s} executable={str(command[0])!r}"
     )
     helper_host = None
     deadline = None
@@ -542,86 +704,10 @@ def run(
         result_path = directory / "result.json"
         try:
             startup_deadline = time.monotonic() + startup_timeout
-            preparation = []
-            if audio is not None:
-                preparation.append(
-                    [
-                        "reg",
-                        "add",
-                        r"HKCU\Software\Wine\Drivers",
-                        "/v",
-                        "Audio",
-                        "/t",
-                        "REG_SZ",
-                        "/d",
-                        "coreaudio" if audio == "on" else "",
-                        "/f",
-                    ]
-                )
             retina_command, retina_marker = _retina_plan(prefix, retina)
-            if retina_command is not None:
-                preparation.append(retina_command)
-            if settings:
-                # The Nvidia PCI spoof was qualified only for these launchers
-                # (TMNF and its TMU sibling share the binary; Sunrise eXtreme).
-                # Other engines must not inherit it by coincidence.
-                basename = PureWindowsPath(command[0]).name
-                if basename in LAUNCHER_GPU_SPOOF:
-                    key = "HKCU\\Software\\Wine\\AppDefaults\\{}\\Direct3D".format(basename)
-                    for name, value in (
-                        ("VideoPciVendorID", "0x10de"),
-                        ("VideoPciDeviceID", LAUNCHER_GPU_SPOOF[basename]),
-                    ):
-                        preparation.append(
-                            ["reg", "add", key, "/v", name, "/t", "REG_DWORD", "/d", value, "/f"]
-                        )
-                elif basename == "TmNationsESWCLauncher.exe":
-                    # Nadeo's update server still answers this launcher with a
-                    # promo page, which the launcher opens in the browser each
-                    # time it asks. It asks when its last check is in the
-                    # future or older than the period, so a past date
-                    # (2020-01-01 as a FILETIME) with the longest period, 68
-                    # years, keeps it from asking.
-                    key = "HKCU\\Software\\Nadeo\\TmNations"
-                    for name, value in (
-                        ("Launcher_CheckPeriodSeconds", "0x7fffffff"),
-                        ("Launcher_CheckLastDate1", "0x01d5c036"),
-                        ("Launcher_CheckLastDate2", "0x69050000"),
-                    ):
-                        preparation.append(
-                            ["reg", "add", key, "/v", name, "/t", "REG_DWORD", "/d", value, "/f"]
-                        )
+            preparation = _preparation(command, audio, retina_command, settings)
             unapplied = _unapplied(prefix, preparation)
-            for registry_args in unapplied:
-                _check_interrupt(interrupted)
-                if time.monotonic() >= startup_deadline:
-                    raise TimeoutError("Wine preparation deadline expired")
-                process = subprocess.Popen(
-                    [str(wine)] + registry_args,
-                    env=env,
-                    close_fds=True,
-                    start_new_session=True,
-                    stdin=subprocess.DEVNULL,
-                )
-                try:
-                    status = _wait(
-                        process, startup_deadline, interrupted, "Wine preparation deadline expired"
-                    )
-                finally:
-                    if process.poll() is None:
-                        if not _terminate(process, time.monotonic() + cleanup_timeout):
-                            # A Wine process that refuses to die cannot be
-                            # trusted to stop racing the next registry write
-                            # into the same prefix; stop preparation instead
-                            # of piling a second client onto it.
-                            _log(
-                                "preparation PID {} has not ended; refusing to continue setup".format(
-                                    process.pid
-                                )
-                            )
-                            raise RuntimeError("Wine preparation process could not be stopped")
-                if status:
-                    raise ValueError("Wine preparation failed with status {}".format(status))
+            _prepare(wine, env, unapplied, startup_deadline, cleanup_timeout, interrupted)
             retina_written = retina_command is not None and any(
                 args is retina_command for args in unapplied
             )
@@ -664,64 +750,21 @@ def run(
                 stdin=subprocess.DEVNULL,
                 umask=0o077,
             )
-            running = False
-            seen_result = False
-            while True:
-                _check_interrupt(interrupted)
-                host_status = helper_host.poll()
-                result = read_result(result_path)
-                if result is not None:
-                    seen_result = True
-                    state = result["state"]
-                    if state == "running":
-                        running = True
-                    elif state == "starting" and running:
-                        raise ValueError("Native session regressed to starting")
-                    elif state in ("exited", "redirected"):
-                        if state == "redirected":
-                            _log("redirected; stopping the prefix for the play session")
-                        else:
-                            code = result["exit_code"]
-                            label = (
-                                "exception status"
-                                if code in EXCEPTION_STATUSES
-                                else "target status"
-                            )
-                            _log("{} 0x{:08x} ({})".format(label, code, code))
-                        deadline = time.monotonic() + cleanup_timeout
-                        _cleanup(server, env, deadline, interrupted)
-                        # Prefix shutdown can change the host exit status. The
-                        # native result, not that host status, identifies game exit.
-                        _wait(
-                            helper_host, deadline, interrupted, "Helper has not ended after cleanup"
-                        )
-                        operation_guard.check_inactive(prefix)
-                        _check_interrupt(interrupted)
-                        if time.monotonic() >= deadline:
-                            raise TimeoutError("Cleanup deadline expired")
-                        if state == "redirected":
-                            return REDIRECTED
-                        return 1 if code else 0
-                    elif state in ("failed", "uncertain"):
-                        message = "{}: {}; prefix left running; use explicit stop if needed".format(
-                            state, result["reason"]
-                        )
-                        if result["reason"] == "startup_timeout":
-                            raise TimeoutError(message)
-                        raise ValueError(message)
-                elif seen_result:
-                    raise ValueError("Native session result disappeared")
-                if not running and time.monotonic() >= startup_deadline:
-                    raise TimeoutError(
-                        "Startup deadline expired; prefix left running; use explicit stop if needed"
-                    )
-                if host_status is not None:
-                    raise ValueError(
-                        "Helper ended with status {} without a final native result".format(
-                            host_status
-                        )
-                    )
-                time.sleep(POLL_SECONDS)
+            cleanup = _Cleanup()
+            try:
+                return _supervise(
+                    helper_host,
+                    result_path,
+                    server,
+                    env,
+                    prefix,
+                    startup_deadline,
+                    cleanup_timeout,
+                    interrupted,
+                    cleanup,
+                )
+            finally:
+                deadline = cleanup.deadline
         finally:
             if deadline is None:
                 deadline = time.monotonic() + cleanup_timeout
@@ -735,11 +778,7 @@ def run(
                 else:
                     # ended is False only when helper_host is set.
                     pid = helper_host.pid  # type: ignore[union-attr]
-                    _log(
-                        "helper PID {} has not ended; retained result directory {}".format(
-                            pid, directory
-                        )
-                    )
+                    _log(f"helper PID {pid} has not ended; retained result directory {directory}")
             _check_interrupt(interrupted)
 
 
@@ -748,11 +787,7 @@ def stop(prefix, wine, cleanup_timeout=15):
     cleanup_timeout = _timeout(cleanup_timeout)
     prefix = _owned_prefix(prefix)
     wine, server, env = _runtime(wine, prefix)
-    _log(
-        "{} explicit stop prefix={!s} runtime={!s}".format(
-            datetime.now(timezone.utc).isoformat(), prefix, wine
-        )
-    )
+    _log(f"{datetime.now(UTC).isoformat()} explicit stop prefix={prefix!s} runtime={wine!s}")
     with _signals() as interrupted:
         deadline = time.monotonic() + cleanup_timeout
         _cleanup(server, env, deadline, interrupted)

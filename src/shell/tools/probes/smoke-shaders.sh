@@ -6,7 +6,7 @@ PROJECT_DIR="$(CDPATH='' cd -- "${SCRIPT_DIR}/../../../.." && pwd)"
 # shellcheck source=src/shell/lib/common.sh
 . "${PROJECT_DIR}/src/shell/lib/common.sh"
 
-have python3 || die "Missing python3. Install Python 3.9 or newer to run smoke probes."
+check_python
 for architecture in i686 x86_64; do
   compiler="${architecture}-w64-mingw32-gcc"
   have "$compiler" || die "Missing $compiler. Install mingw-w64 to build smoke probes."

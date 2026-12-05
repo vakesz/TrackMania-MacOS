@@ -94,7 +94,7 @@ struct ActionBar: View {
         case .verify: "checkmark.shield"
         case .maintenance: "wrench.and.screwdriver"
         case .destructive: "trash"
-        case .build, .unknown: "wrench.and.screwdriver"
+        case .unknown: "wrench.and.screwdriver"
         }
     }
 }

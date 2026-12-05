@@ -76,7 +76,7 @@ play_target() {
   require_owned_prefix || die "A managed Wine prefix is required."
   test -f "$executable" || die "Required executable is missing. Run src/shell/cli/install.sh first: $executable"
   wine_bin="$(wine_binary)" || die "Wine is not installed. Run src/shell/cli/install.sh first."
-  helper="$(session_helper "$wine_bin")"
+  helper="$(session_helper "$wine_bin")" || exit 1
   case "$TRACKMANIA_MAC_RENDERER" in
     d9vk)
       overrides='d3d9=n'
@@ -160,6 +160,7 @@ play_target() {
   # Saves the game writes in its game folder go to the saves folder. A folder
   # that cannot be linked only warns: the game still runs.
   sync_game_save_links || warn "Some save folders in the game folder are not linked to the saves folder; saves there stay in the game folder."
+  check_python
   local supervisor=(/usr/bin/env
     WINEPREFIX="$TRACKMANIA_MAC_PREFIX"
     WINEDEBUG="$debug"

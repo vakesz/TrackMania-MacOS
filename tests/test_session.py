@@ -264,7 +264,7 @@ class SessionTests(unittest.TestCase):
         deadline = time.monotonic() + 5
         while not path.exists():
             if process.poll() is not None:
-                self.fail("Process ended early: {}".format(process.communicate()))
+                self.fail(f"Process ended early: {process.communicate()}")
             if time.monotonic() >= deadline:
                 self.fail("Timed out waiting for " + name)
             time.sleep(0.01)
@@ -473,7 +473,7 @@ class SessionTests(unittest.TestCase):
         """keys: (key path with doubled backslashes, [value lines]) in Wine's layout."""
         lines = [header, r";; All keys relative to \\User\\S-1-5-21-0-0-0-1000", "", "#arch=win64"]
         for key, values in keys:
-            lines += ["", "[{}] 1700000000".format(key), "#time=1dc0000000000000"] + list(values)
+            lines += ["", f"[{key}] 1700000000", "#time=1dc0000000000000"] + list(values)
         (self.prefix / "user.reg").write_text("\n".join(lines) + "\n")
 
     def full_user_reg(self, audio='"coreaudio"', vendor="dword:000010de", device="dword:00000611"):
@@ -663,9 +663,9 @@ class SessionTests(unittest.TestCase):
         )
 
     def test_malformed_user_reg_writes_everything(self):
-        good = ["[{}] 1700000000".format(self.DRIVERS_KEY), '"Audio"="coreaudio"']
+        good = [f"[{self.DRIVERS_KEY}] 1700000000", '"Audio"="coreaudio"']
         gpu = [
-            "[{}] 1700000000".format(self.GPU_KEY),
+            f"[{self.GPU_KEY}] 1700000000",
             '"VideoPciVendorID"=dword:000010de',
             '"VideoPciDeviceID"=dword:00000611',
         ]
@@ -972,7 +972,7 @@ class SessionTests(unittest.TestCase):
             with self.subTest(code=code):
                 result = self.cli(FAKE_EXIT=str(code))
                 self.assertEqual(result.returncode, 1, result.stderr)
-                self.assertIn("0x{:08x} ({})".format(code, code), result.stderr)
+                self.assertIn(f"0x{code:08x} ({code})", result.stderr)
                 self.assertEqual("exception status" in result.stderr, code == 0xC0000005)
                 self.assertNotIn("crash", result.stderr.lower())
 

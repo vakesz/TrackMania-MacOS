@@ -23,6 +23,9 @@ body:
       options:
         - TrackMania Nations Forever
         - TrackMania United Forever
+        - TrackMania Nations ESWC
+        - TrackMania Sunrise eXtreme
+        - TrackMania Original
         - A title that isn't supported yet
         - All titles or the app itself
     validations:

@@ -47,7 +47,7 @@ TITLE_ID = "tmnf"
 
 def game_exe_windows(title):
     """The title's installed executable as the Windows path Wine runs."""
-    return "C:\\Program Files (x86)\\{}\\{}".format(title.game_dir_name, title.game_exe)
+    return f"C:\\Program Files (x86)\\{title.game_dir_name}\\{title.game_exe}"
 
 
 # Classes whose functions need allocated game objects or archives, not plain structs.

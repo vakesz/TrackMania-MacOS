@@ -83,8 +83,8 @@ write_app() {
   tmp="$(mktemp "${contents}/MacOS/.${WRAPPER_EXECUTABLE}.XXXXXX")" || die "Cannot stage the app executable."
   # tmnf keeps play.log/configure.log; other titles get their own so a second title's app
   # neither waits on the first's log lock nor mixes output with it.
-  local log_name="${action}.log"
-  test "$TRACKMANIA_MAC_TITLE" = tmnf || log_name="${TRACKMANIA_MAC_TITLE}-${action}.log"
+  local log_name
+  log_name="$(title_log_name "$TRACKMANIA_MAC_TITLE" "$action")"
   # shellcheck disable=SC2016 # Generate shell variables for the app's later invocation.
   {
     printf '#!/bin/bash\n'
@@ -129,27 +129,6 @@ EOF
   say "Installed $path"
 }
 
-# remove_legacy_launcher — the shared pre-multi-title launcher is only deleted
-# once the Nations Forever wrappers point at the per-title one, it was
-# installed by this title, and it passes the managed-path checks.
-remove_legacy_launcher() {
-  local legacy="${TRACKMANIA_MAC_SUPPORT}/launcher"
-  test "$TRACKMANIA_MAC_TITLE" = tmnf || return 0
-  test "$TRACKMANIA_MAC_LAUNCHER" = "${TRACKMANIA_MAC_SUPPORT}/launchers/tmnf" || return 0
-  test -d "$legacy" || return 0
-  if test -L "$legacy" || ! has_marker "$legacy" "$LAUNCHER_MARKER" "$LEGACY_LAUNCHER_MARKER"; then
-    warn "Leaving the old launcher in place (not a managed directory): $legacy"
-    return 0
-  fi
-  # shellcheck disable=SC2016 # Literal line written by install_app.
-  if ! grep -Fxq 'if test -z "${TRACKMANIA_MAC_TITLE:-}"; then export TRACKMANIA_MAC_TITLE=tmnf; fi' "${legacy}/config/installation.sh" 2>/dev/null; then
-    warn "Leaving the old launcher in place (it belongs to another title): $legacy"
-    return 0
-  fi
-  is_safe_managed_path "$legacy" || { warn "Leaving the old launcher in place (unsafe path): $legacy"; return 0; }
-  rm -rf -- "$legacy" || warn "Could not remove the old launcher: $legacy"
-}
-
 # launch_setting_value SETTING PREVIOUS — the value install_app records for
 # SETTING: the one this command has, unless SETTING is a launch option the
 # user did not give and PREVIOUS (the replaced launcher's config) records a
@@ -169,6 +148,22 @@ launch_setting_value() {
   else
     printf '%s\n' "${!setting}"
   fi
+}
+
+# keep_launcher_python STAGING — when STAGING has no bundled Python and the
+# managed launcher being replaced has a real python/ directory whose interpreter
+# is 3.12 or newer, copy it into STAGING.
+keep_launcher_python() {
+  local staging="$1" live="$TRACKMANIA_MAC_LAUNCHER"
+  test ! -x "${staging}/python/bin/python3" || return 0
+  test -d "${live}/python" && test ! -L "${live}/python" && test -x "${live}/python/bin/python3" || return 0
+  has_marker "$live" "$LAUNCHER_MARKER" "$LEGACY_LAUNCHER_MARKER" || return 0
+  if ! "${live}/python/bin/python3" -c 'import sys; sys.exit(sys.version_info < (3, 12))' >/dev/null 2>&1; then
+    warn "The launcher's bundled Python is older than 3.12, so it is not kept."
+    return 0
+  fi
+  cp -R "${live}/python" "${staging}/" || die "Cannot copy the launcher's bundled Python."
+  say "Keeping the launcher's bundled Python."
 }
 
 install_app() {
@@ -201,8 +196,10 @@ install_app() {
     trap "$cleanup" EXIT
     stage_launcher_payload "$TRACKMANIA_MAC_PROJECT_DIR" "$staging"
     # The wrappers run only the launcher's bundled Python and never another
-    # python3. A source checkout has none to copy, so its apps cannot start;
-    # the hub then offers to repair them.
+    # python3. A source checkout has none, so it keeps the one the launcher it
+    # replaces already has (copied; the live launcher is never moved for this)
+    # when that is a real directory of Python 3.12 or newer.
+    keep_launcher_python "$staging"
     test -x "${staging}/python/bin/python3" \
       || warn "This copy has no bundled Python, so the Game and Settings apps it installs cannot start. Install the apps from the TrackMania Mac hub app instead."
     # printf %q keeps spaces, apostrophes and shell metacharacters literal.
@@ -241,10 +238,15 @@ install_app() {
   test -n "$game_id" && test -n "$settings_id" \
     || die "Title $TRACKMANIA_MAC_TITLE has no bundle identifiers in ${TRACKMANIA_MAC_TITLES_DIR}/${TRACKMANIA_MAC_TITLE}.json"
   app_icon="$(resolve_app_icon)"
-  write_app "$TRACKMANIA_MAC_APP" "$game_name" play "$game_id" "$app_icon"
-  write_app "$TRACKMANIA_MAC_SETTINGS_APP" "$settings_name" configure "$settings_id" "$app_icon"
-  test -z "$app_icon" || rm -f "$app_icon"
-  remove_legacy_launcher
+  # The temporary icon goes when the subshell ends, even if write_app dies.
+  (
+    if test -n "$app_icon"; then
+      # shellcheck disable=SC2064
+      trap "rm -f -- $(printf %q "$app_icon")" EXIT
+    fi
+    write_app "$TRACKMANIA_MAC_APP" "$game_name" play "$game_id" "$app_icon"
+    write_app "$TRACKMANIA_MAC_SETTINGS_APP" "$settings_name" configure "$settings_id" "$app_icon"
+  ) || exit 1
 }
 
 # --- Relinking after trackmania-mac migrate -------------------------------------------
@@ -446,7 +448,6 @@ update_launcher_config() {
 # the launcher is left alone for a reinstall (status 1).
 relink_launcher_config() {
   local file="$1" line name value mapped kind key extra tmp changed=0 dialect=""
-  local pattern='^if test -z "\$\{([A-Z0-9_]+):-\}"; then export ([A-Z0-9_]+)=(.+); fi$'
   local recorded=" "
   test -f "$file" && test ! -L "$file" || return 0
   tmp="$(mktemp "$(dirname "$file")/.installation.XXXXXX")" || die "Cannot stage $file"
@@ -458,7 +459,7 @@ relink_launcher_config() {
         continue
         ;;
     esac
-    if ! [[ "$line" =~ $pattern ]] || test "${BASH_REMATCH[1]}" != "${BASH_REMATCH[2]}" \
+    if ! [[ "$line" =~ $LAUNCHER_SETTING_LINE ]] || test "${BASH_REMATCH[1]}" != "${BASH_REMATCH[2]}" \
       || ! value="$(shell_word_value "${BASH_REMATCH[3]}")"; then
       rm -f "$tmp"
       warn "Leaving the launcher in $(dirname "$(dirname "$file")") unchanged: its settings are not in the expected form. Reinstall the apps from the hub."
@@ -574,9 +575,14 @@ rewrite_wrapper() {
     icon="$(mktemp "${TMPDIR:-/tmp}/trackmania-mac-icon.XXXXXX")" || icon=""
     test -z "$icon" || cp "$artwork" "$icon" || icon=""
   fi
-  TRACKMANIA_MAC_VERSION="$(launcher_version "$TRACKMANIA_MAC_LAUNCHER")" \
-    write_app "$app" "$(basename "$app" .app)" "$action" "$identifier" "$icon" "$module" "$cli"
-  test -z "$icon" || rm -f "$icon"
+  (
+    if test -n "$icon"; then
+      # shellcheck disable=SC2064
+      trap "rm -f -- $(printf %q "$icon")" EXIT
+    fi
+    TRACKMANIA_MAC_VERSION="$(launcher_version "$TRACKMANIA_MAC_LAUNCHER")" \
+      write_app "$app" "$(basename "$app" .app)" "$action" "$identifier" "$icon" "$module" "$cli"
+  ) || exit 1
 }
 
 # relink_apps — the relink-apps command. Per title: the launcher's recorded

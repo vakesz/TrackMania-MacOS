@@ -58,7 +58,7 @@ class Sha256FileTests(unittest.TestCase):
         # Sizes straddle the 1 MiB read chunk.
         for size in (1, 1000, 1024 * 1024 - 1, 1024 * 1024, 3 * 1024 * 1024 + 7):
             with self.subTest(size=size):
-                path = self.sample("data%d" % size, size)
+                path = self.sample(f"data{size}", size)
                 result = shell_hash(path)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stdout, shasum(path) + "\n")
@@ -140,9 +140,7 @@ class VerifyFilesTests(unittest.TestCase):
             self.files.append((path, shasum(path)))
 
     def pairs(self, files=None):
-        return " ".join(
-            "{!r} {!r}".format(str(path), digest) for path, digest in (files or self.files)
-        )
+        return " ".join(f"{str(path)!r} {digest!r}" for path, digest in (files or self.files))
 
     def verify(self, files=None, after_source="", **env):
         return shell_run(after_source + "verify_files " + self.pairs(files), **env)
@@ -173,7 +171,7 @@ class VerifyFilesTests(unittest.TestCase):
     def test_uses_one_python_start_for_every_file(self):
         shim = self.root / "shim"
         starts = self.root / "starts"
-        shim.write_text('#!/bin/bash\nprintf "%s\\n" "$*" >>{}\nexec python3 "$@"\n'.format(starts))
+        shim.write_text(f'#!/bin/bash\nprintf "%s\\n" "$*" >>{starts}\nexec python3 "$@"\n')
         shim.chmod(0o755)
         result = self.verify(TRACKMANIA_MAC_PYTHON=str(shim))
         self.assertEqual(result.returncode, 0, result.stderr)

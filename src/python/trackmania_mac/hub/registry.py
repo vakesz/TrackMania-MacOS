@@ -95,7 +95,7 @@ class _Field(typing.NamedTuple):
 
 # Every key a title entry may carry, in Title order. Unknown keys are rejected,
 # so a misspelt field fails loudly instead of silently taking its default.
-_FIELDS: typing.Tuple[_Field, ...] = (
+_FIELDS: tuple[_Field, ...] = (
     _Field("id", "text", True),
     _Field("name", "text", True),
     _Field("short_name", "name", True),
@@ -257,9 +257,9 @@ class Overlay(typing.NamedTuple):
     url: str
     sha256: str
     size: int
-    remove: typing.Tuple[str, ...]
+    remove: tuple[str, ...]
     root: str = ""
-    skip: typing.Tuple[str, ...] = ()
+    skip: tuple[str, ...] = ()
     label: str = ""
 
 
@@ -271,8 +271,8 @@ class SourceArchive(typing.NamedTuple):
     files outside root (full archive paths) that are checked and left out."""
 
     root: str
-    skip: typing.Tuple[str, ...] = ()
-    ignore: typing.Tuple[str, ...] = ()
+    skip: tuple[str, ...] = ()
+    ignore: tuple[str, ...] = ()
 
 
 class TrackPack(typing.NamedTuple):
@@ -321,10 +321,10 @@ class SourcePatch(typing.NamedTuple):
     is for (an online title's setup is its source_sha256); None otherwise."""
 
     header_sha256: str
-    edits: typing.Tuple[SetupEdit, ...]
+    edits: tuple[SetupEdit, ...]
     sha256_after: str
-    setup_sha256: typing.Optional[str] = None
-    setup_size: typing.Optional[int] = None
+    setup_sha256: str | None = None
+    setup_size: int | None = None
 
 
 class Title(typing.NamedTuple):
@@ -335,44 +335,44 @@ class Title(typing.NamedTuple):
     installer: str
     status: str
     release_date: str
-    legacy_prefix_subdir: typing.Optional[str]
+    legacy_prefix_subdir: str | None
     app_name: str
     settings_app_name: str
     bundle_id_game: str
     bundle_id_settings: str
-    legacy_bundle_id_game: typing.Optional[str]
-    legacy_bundle_id_settings: typing.Optional[str]
+    legacy_bundle_id_game: str | None
+    legacy_bundle_id_settings: str | None
     game_dir_name: str
     game_exe: str
     launcher_exe: str
     user_subdir: str
-    save_dirs: typing.Tuple[str, ...]
+    save_dirs: tuple[str, ...]
     needs_tmloader: bool
     game_icon: bool
-    source_url: typing.Optional[str]
-    source_sha256: typing.Optional[str]
-    source_size: typing.Optional[int]
-    source_interactive: typing.Optional[bool]
-    source_patch: typing.Optional[SourcePatch]
-    source_archive: typing.Optional[SourceArchive]
-    updates: typing.Tuple[Download, ...]
-    overlay: typing.Optional[Overlay]
-    nx_compat: typing.Tuple[str, ...]
-    game_exe_patch: typing.Optional[GameExePatch]
-    game_save_dirs: typing.Tuple[str, ...]
-    game_system_config: typing.Optional[GameSystemConfig]
-    track_pack: typing.Optional[TrackPack]
-    game_version: typing.Optional[str]
-    game_exe_sha256: typing.Optional[str]
-    creative_openal_sha256: typing.Optional[str]
+    source_url: str | None
+    source_sha256: str | None
+    source_size: int | None
+    source_interactive: bool | None
+    source_patch: SourcePatch | None
+    source_archive: SourceArchive | None
+    updates: tuple[Download, ...]
+    overlay: Overlay | None
+    nx_compat: tuple[str, ...]
+    game_exe_patch: GameExePatch | None
+    game_save_dirs: tuple[str, ...]
+    game_system_config: GameSystemConfig | None
+    track_pack: TrackPack | None
+    game_version: str | None
+    game_exe_sha256: str | None
+    creative_openal_sha256: str | None
     requires_serial: bool
-    cd_key_in_nadeo_ini: typing.Optional[bool]
-    cd_key_in_system_config: typing.Optional[bool]
-    cd_key_help_url: typing.Optional[str]
+    cd_key_in_nadeo_ini: bool | None
+    cd_key_in_system_config: bool | None
+    cd_key_help_url: str | None
     notes: str
     installer_note: str
-    link_url: typing.Optional[str]
-    link_label: typing.Optional[str]
+    link_url: str | None
+    link_label: str | None
 
     @property
     def prefix_marker(self) -> str:
@@ -380,7 +380,7 @@ class Title(typing.NamedTuple):
         return f"{self.id}:1"
 
     @property
-    def components(self) -> typing.Tuple[str, ...]:
+    def components(self) -> tuple[str, ...]:
         """Optional install components, derived from registry facts, in COMPONENTS order.
 
         competition-patch: the title runs through ModLoader (needs_tmloader).
@@ -414,7 +414,7 @@ class Title(typing.NamedTuple):
         return tuple(name for name in COMPONENTS if present[name])
 
     @property
-    def extra_downloads(self) -> typing.Tuple[Download, ...]:
+    def extra_downloads(self) -> tuple[Download, ...]:
         """The pinned downloads besides the installer: updates first, then the overlay."""
         extras = list(self.updates)
         if self.overlay is not None:
@@ -422,7 +422,7 @@ class Title(typing.NamedTuple):
         return tuple(extras)
 
     @property
-    def download_size(self) -> typing.Optional[int]:
+    def download_size(self) -> int | None:
         """Bytes of every pinned download, or None while the installer size is unknown
         or the title downloads nothing (a retail disc without updates, or a game
         archive the player brings). Without a source_url, source_size pins a file
@@ -519,7 +519,7 @@ def _archive_path(value: object) -> bool:
     )
 
 
-def _check_skip(value: object, name: str, path: pathlib.Path) -> typing.Tuple[str, ...]:
+def _check_skip(value: object, name: str, path: pathlib.Path) -> tuple[str, ...]:
     """Files relative to an archive's roots that are checked but never unpacked."""
     # Parts are plain file names (no spaces), so the shell splits the list on spaces.
     if not isinstance(value, list) or not all(
@@ -561,12 +561,12 @@ def _check_source_archive(value: object, name: str, path: pathlib.Path) -> Sourc
     return SourceArchive(root, skip, tuple(ignore))
 
 
-def _fold_parts(relative: str) -> typing.Tuple[str, ...]:
+def _fold_parts(relative: str) -> tuple[str, ...]:
     # APFS compares names case- and normalization-insensitively.
     return tuple(unicodedata.normalize("NFD", part).casefold() for part in relative.split("/"))
 
 
-def _check_subpaths(value: object, name: str, path: pathlib.Path) -> typing.Tuple[str, ...]:
+def _check_subpaths(value: object, name: str, path: pathlib.Path) -> tuple[str, ...]:
     """A non-empty list of relative folder paths, none equal to or inside another."""
     if not isinstance(value, list) or not value:
         raise RegistryError(f"{path}: {name} must be a non-empty list of relative folder paths")
@@ -619,7 +619,7 @@ def _check_source_patch(value: object, name: str, path: pathlib.Path) -> SourceP
             raise RegistryError(f"{path}: {name} after must change as many bytes as before holds")
         edits.append(SetupEdit(int(offset, 16), bytes.fromhex(before), bytes.fromhex(after)))
     edits.sort()
-    for left, right in zip(edits, edits[1:]):
+    for left, right in zip(edits, edits[1:], strict=False):
         if left.offset + len(left.before) > right.offset:
             raise RegistryError(f"{path}: {name} edits must not overlap")
     return SourcePatch(
@@ -787,7 +787,7 @@ def _validate(data: object, path: pathlib.Path) -> Title:
     missing = [field.name for field in _FIELDS if field.required and field.name not in data]
     if missing:
         raise RegistryError(f"{path}: missing fields: {', '.join(missing)}")
-    values: typing.Dict[str, object] = {
+    values: dict[str, object] = {
         field.name: _check_value(field, data[field.name], path)
         if field.name in data
         else (
@@ -844,7 +844,7 @@ def _validate(data: object, path: pathlib.Path) -> Title:
             raise RegistryError(
                 f"{path}: a {values['installer']} title's source_url must end in a plain file name"
             )
-    source_archive = typing.cast(typing.Optional[SourceArchive], values["source_archive"])
+    source_archive = typing.cast(SourceArchive | None, values["source_archive"])
     if (source_archive is not None) != (values["installer"] == ARCHIVE_INSTALLER):
         raise RegistryError(f"{path}: source_archive goes with installer kind archive")
     if values["needs_tmloader"] and values["game_exe"] != FOREVER_EXE:
@@ -909,7 +909,7 @@ def _validate(data: object, path: pathlib.Path) -> Title:
         raise RegistryError(f"{path}: game_exe_patch requires installer kind online or archive")
     # A patched setup: the online flow's pinned download, or a known retail
     # setup an import finds (disk-image), pinned in the patch itself.
-    source_patch = typing.cast(typing.Optional[SourcePatch], values["source_patch"])
+    source_patch = typing.cast(SourcePatch | None, values["source_patch"])
     if source_patch is not None:
         if values["installer"] not in UPDATE_INSTALLERS:
             raise RegistryError(
@@ -929,7 +929,7 @@ def _validate(data: object, path: pathlib.Path) -> Title:
             raise RegistryError(
                 f"{path}: source_patch sha256_after must differ from the setup it patches"
             )
-    exe_patch = typing.cast(typing.Optional[GameExePatch], values["game_exe_patch"])
+    exe_patch = typing.cast(GameExePatch | None, values["game_exe_patch"])
     if exe_patch is not None:
         if exe_patch.file.split("/", 1)[0] != values["id"]:
             raise RegistryError(f"{path}: game_exe_patch file must be in the folder {values['id']}")
@@ -948,7 +948,7 @@ def _validate(data: object, path: pathlib.Path) -> Title:
                     f"{path}: source_archive skip must not list game_exe, launcher_exe "
                     f"or an nx_compat file: {entry}"
                 )
-    overlay = typing.cast(typing.Optional[Overlay], values["overlay"])
+    overlay = typing.cast(Overlay | None, values["overlay"])
     if overlay is not None and str(values["game_exe"]).casefold() in {
         entry.casefold() for entry in overlay.remove
     }:
@@ -968,7 +968,7 @@ def _validate(data: object, path: pathlib.Path) -> Title:
     if overlay is not None:
         files.update(overlay.remove)
     folded_files = {_fold_parts(entry)[0] for entry in files}
-    system_config = typing.cast(typing.Optional[GameSystemConfig], values["game_system_config"])
+    system_config = typing.cast(GameSystemConfig | None, values["game_system_config"])
     if system_config is not None:
         if _fold_parts(system_config.file)[0] in folded_files:
             raise RegistryError(
@@ -993,7 +993,7 @@ def _validate(data: object, path: pathlib.Path) -> Title:
     names += [url_file_name(extra.url) for extra in typing.cast(tuple, values["updates"])]
     if overlay is not None:
         names.append(url_file_name(overlay.url))
-    track_pack = typing.cast(typing.Optional[TrackPack], values["track_pack"])
+    track_pack = typing.cast(TrackPack | None, values["track_pack"])
     if track_pack is not None:
         names.append(url_file_name(track_pack.url))
     if len({entry.casefold() for entry in names}) != len(names):
@@ -1016,7 +1016,7 @@ def _validate(data: object, path: pathlib.Path) -> Title:
     return Title(**values)  # type: ignore[arg-type]  # each value checked by kind above
 
 
-def subdir_conflicts(titles: typing.Sequence[Title]) -> typing.Dict[str, str]:
+def subdir_conflicts(titles: typing.Sequence[Title]) -> dict[str, str]:
     """Titles whose folders would collide with another title's, by id.
 
     APFS compares names case-insensitively, so ids (which name each title's
@@ -1026,8 +1026,8 @@ def subdir_conflicts(titles: typing.Sequence[Title]) -> typing.Dict[str, str]:
     titles' roots is fine; the migration moves prefix and UserData folders,
     never a root).
     """
-    conflicts: typing.Dict[str, str] = {}
-    ids: typing.Dict[str, str] = {}
+    conflicts: dict[str, str] = {}
+    ids: dict[str, str] = {}
     for title in titles:
         other = ids.setdefault(title.id.casefold(), title.id)
         if other != title.id:
@@ -1097,7 +1097,7 @@ def load_all(titles_dir_path=None):
     return titles
 
 
-def get(title_id: str, titles_dir_path: typing.Optional[pathlib.Path] = None) -> Title:
+def get(title_id: str, titles_dir_path: pathlib.Path | None = None) -> Title:
     if not re.fullmatch(r"[A-Za-z0-9_-]+", title_id or ""):
         raise RegistryError(f"Unknown title: {title_id!r}")
     path = (titles_dir_path if titles_dir_path is not None else titles_dir()) / f"{title_id}.json"
@@ -1114,7 +1114,7 @@ def pins_path() -> pathlib.Path:
     return project_dir() / "config" / "pins.json"
 
 
-def pins() -> typing.Dict[str, str]:
+def pins() -> dict[str, str]:
     """Release-frozen DirectX, TMLoader and OpenAL Soft pins from config/pins.json."""
     path = pins_path()
     try:
@@ -1153,7 +1153,7 @@ def _shell_value(value: object) -> str:
     return str(value)
 
 
-def _layer_assignments(title: Title) -> typing.List[typing.Tuple[str, str]]:
+def _layer_assignments(title: Title) -> list[tuple[str, str]]:
     """Updates as TRACKMANIA_MAC_TITLE_UPDATE_<n>_*, the overlay as _OVERLAY_* and the
     track pack's download as _TRACK_PACK_*; always defined.
 
@@ -1187,7 +1187,7 @@ def _layer_assignments(title: Title) -> typing.List[typing.Tuple[str, str]]:
     return pairs
 
 
-def shell_assignments(title: typing.Optional[Title]) -> typing.List[typing.Tuple[str, str]]:
+def shell_assignments(title: Title | None) -> list[tuple[str, str]]:
     """(NAME, value) pairs: TRACKMANIA_MAC_TITLE_* for the title, the release pins, the ModLoader layout."""
     pairs = []
     if title is not None:
@@ -1222,7 +1222,7 @@ def shell_assignments(title: typing.Optional[Title]) -> typing.List[typing.Tuple
     return pairs
 
 
-def main(argv: typing.Optional[typing.List[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     arguments = list(sys.argv[1:] if argv is None else argv)
     if not arguments or arguments[0] != "export" or len(arguments) > 2:
         print("usage: python -m trackmania_mac.hub.registry export [TITLE]", file=sys.stderr)

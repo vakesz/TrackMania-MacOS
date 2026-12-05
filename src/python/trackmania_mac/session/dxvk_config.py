@@ -27,10 +27,9 @@ import os
 import pathlib
 import sys
 import tempfile
-import typing
 
 FRAME_RATES = ("game", "display", "60", "unlimited")
-OPTIONS: typing.Dict[str, typing.Tuple[str, ...]] = {
+OPTIONS: dict[str, tuple[str, ...]] = {
     "game": (),
     "display": ("d3d9.presentInterval = 1",),
     "60": ("d3d9.presentInterval = 1", "d3d9.maxFrameRate = 60"),
@@ -70,7 +69,7 @@ def write(base: pathlib.Path, out: pathlib.Path, frame_rate: str) -> None:
             os.unlink(temporary)
 
 
-def main(argv: typing.Optional[typing.List[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
     command = commands.add_parser("write")

@@ -74,7 +74,7 @@ class SessionReportTests(unittest.TestCase):
         self.assertEqual(maps["A01-Race"]["fps"], [110.0, 100.0, 90.0])
 
     def test_report_and_list_print(self):
-        for argv in ([str(self.log)], [str(self.log), "--list"]):
+        for argv in (["--log", str(self.log)], ["--log", str(self.log), "--list"]):
             with (
                 self.subTest(argv=argv),
                 mock.patch("sys.argv", ["session-report.py", *argv]),
@@ -97,10 +97,41 @@ class SessionReportTests(unittest.TestCase):
     def test_log_without_session_is_an_error(self):
         self.log.write_text("2026-10-18T10:00:00Z start action=play\nplain game output\n")
         with (
-            mock.patch("sys.argv", ["session-report.py", str(self.log)]),
+            mock.patch("sys.argv", ["session-report.py", "--log", str(self.log)]),
             self.assertRaises(SystemExit),
         ):
             report.main()
+
+    def test_default_log_follows_the_title(self):
+        logs = Path("/nonexistent/logs")
+        with mock.patch.object(report.hub_paths, "log_dir", return_value=logs):
+            for title, name in ((None, "play.log"), ("tmnf", "play.log"), ("tmu", "tmu-play.log")):
+                environ = {} if title is None else {"TRACKMANIA_MAC_TITLE": title}
+                with self.subTest(title=title), mock.patch.dict(os.environ, environ):
+                    if title is None:
+                        os.environ.pop("TRACKMANIA_MAC_TITLE", None)
+                    self.assertEqual(report.default_log(), logs / name)
+
+    def test_default_log_is_read_when_no_log_is_given(self):
+        logs = self.log.parent
+        (logs / "tmu-play.log").write_text(LOG)
+        with (
+            mock.patch.object(report.hub_paths, "log_dir", return_value=logs),
+            mock.patch.dict(os.environ, {"TRACKMANIA_MAC_TITLE": "tmu"}),
+            mock.patch("sys.argv", ["session-report.py"]),
+            contextlib.redirect_stdout(io.StringIO()) as out,
+        ):
+            report.main()
+        self.assertIn("fps median  100.0", out.getvalue())
+
+    def test_a_positional_log_is_rejected(self):
+        with (
+            mock.patch("sys.argv", ["session-report.py", str(self.log)]),
+            contextlib.redirect_stderr(io.StringIO()),
+            self.assertRaises(SystemExit) as raised,
+        ):
+            report.main()
+        self.assertEqual(raised.exception.code, 2)
 
 
 class MonitorTests(unittest.TestCase):
@@ -198,7 +229,7 @@ class StateHelperBuildTests(unittest.TestCase):
         )
         self.assertEqual(self.exe().read_text(), "fake exe")
         self.assertFalse(partial.exists())
-        self.assertEqual(self.wine_log.read_text(), "the-prefix|{}\n".format(self.exe()))
+        self.assertEqual(self.wine_log.read_text(), f"the-prefix|{self.exe()}\n")
 
     def test_unchanged_source_reuses_the_cached_build(self):
         self.start()

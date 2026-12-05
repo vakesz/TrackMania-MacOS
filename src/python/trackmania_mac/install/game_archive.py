@@ -58,7 +58,7 @@ from trackmania_mac.install import archives, overlay
 LABEL = "Game archive"
 
 
-def _find(game_dir: str, relative: str) -> typing.Optional[str]:
+def _find(game_dir: str, relative: str) -> str | None:
     """The path of RELATIVE in GAME_DIR under any spelling, or None. Symlinks
     are never followed: a part that is not a plain folder ends the search."""
     folder = game_dir
@@ -94,17 +94,15 @@ def check_clean(game_dir: str, title: registry.Title) -> None:
         found = _find(game_dir, relative)
         if found is not None:
             raise ValueError(
-                "The game folder already has {}, which the {} install leaves out. "
-                "Uninstall {} from the hub, then install from the archive again.".format(
-                    found, title.name, title.name
-                )
+                f"The game folder already has {found}, which the {title.name} install leaves out. "
+                f"Uninstall {title.name} from the hub, then install from the archive again."
             )
 
 
 @contextlib.contextmanager
 def _open(archive: str, title: registry.Title) -> typing.Iterator[typing.BinaryIO]:
     """ARCHIVE opened once, as a regular file of exactly the title's `source_size`."""
-    not_a_file = "Choose the game archive file, not a folder or special file: {}".format(archive)
+    not_a_file = f"Choose the game archive file, not a folder or special file: {archive}"
     descriptor = os.open(archive, os.O_RDONLY | os.O_NONBLOCK)
     # The open file is the one checked, hashed and unpacked. It is checked
     # before it becomes a Python file, which refuses a folder with its own error.
@@ -119,9 +117,7 @@ def _open(archive: str, title: registry.Title) -> typing.Iterator[typing.BinaryI
     with stream:
         if info.st_size != title.source_size:
             raise ValueError(
-                "This is not the {} archive the hub knows: it has {} bytes, not {}".format(
-                    title.name, info.st_size, title.source_size
-                )
+                f"This is not the {title.name} archive the hub knows: it has {info.st_size} bytes, not {title.source_size}"
             )
         yield stream
 
@@ -129,7 +125,7 @@ def _open(archive: str, title: registry.Title) -> typing.Iterator[typing.BinaryI
 def _archive_spec(title: registry.Title) -> registry.SourceArchive:
     spec = title.source_archive
     if title.installer != registry.ARCHIVE_INSTALLER or spec is None:
-        raise ValueError("{} is not installed from a game archive".format(title.name))
+        raise ValueError(f"{title.name} is not installed from a game archive")
     return spec
 
 
@@ -164,7 +160,7 @@ def apply(archive: str, game_dir: str, title: registry.Title) -> None:
         )
 
 
-def main(argv: typing.Optional[typing.List[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("apply", "check"):
@@ -183,7 +179,7 @@ def main(argv: typing.Optional[typing.List[str]] = None) -> int:
         zipfile.BadZipFile,
         UnicodeError,
     ) as error:
-        print("error: {}".format(error), file=sys.stderr)
+        print(f"error: {error}", file=sys.stderr)
         return 1
     return 0
 

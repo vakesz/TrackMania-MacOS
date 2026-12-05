@@ -247,7 +247,7 @@ def write_patched(
     output: pathlib.Path,
     source_sha256: str,
     patch: registry.SourcePatch,
-    source_size: typing.Optional[int] = None,
+    source_size: int | None = None,
 ) -> None:
     """Write OUTPUT, the modified copy of SOURCE; SetupPatchError and nothing written otherwise.
 
@@ -326,7 +326,7 @@ def apply(source: str, output: str, title: registry.Title) -> None:
     write_patched(pathlib.Path(source), pathlib.Path(output), pinned, patch, patch.setup_size)
 
 
-def main(argv: typing.Optional[typing.List[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
     command = commands.add_parser("apply")

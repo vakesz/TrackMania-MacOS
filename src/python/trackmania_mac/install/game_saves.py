@@ -74,7 +74,7 @@ def _fold(name: str) -> str:
     return unicodedata.normalize("NFD", name).casefold()
 
 
-def _matches(folder: Path, name: str) -> typing.List[str]:
+def _matches(folder: Path, name: str) -> list[str]:
     """Every entry of FOLDER named NAME ignoring case (more than one only on a
     case-sensitive volume), exact spelling first."""
     try:
@@ -102,7 +102,7 @@ def _spelled(folder: Path, name: str) -> str:
     return found[0] if found else name
 
 
-def _folders(base: Path, parts: typing.Sequence[str], create: bool) -> typing.Optional[Path]:
+def _folders(base: Path, parts: typing.Sequence[str], create: bool) -> Path | None:
     """BASE/PARTS as real folders, spelled as found, created when CREATE.
 
     Returns None for a missing folder when not creating. A symlink, file or
@@ -119,9 +119,9 @@ def _folders(base: Path, parts: typing.Sequence[str], create: bool) -> typing.Op
             os.mkdir(path)
             info = os.lstat(path)
         if stat.S_ISLNK(info.st_mode):
-            raise Skipped("{} is a symlink".format(path))
+            raise Skipped(f"{path} is a symlink")
         if not stat.S_ISDIR(info.st_mode):
-            raise Skipped("{} is not a folder".format(path))
+            raise Skipped(f"{path} is not a folder")
     return path
 
 
@@ -143,8 +143,8 @@ def _numbered(name: str, number: int) -> str:
     """NAME with " (NUMBER)" before its extensions: "Race.Replay.Gbx" -> "Race (2).Replay.Gbx"."""
     dot = name.find(".", 1)
     if dot == -1:
-        return "{} ({})".format(name, number)
-    return "{} ({}){}".format(name[:dot], number, name[dot:])
+        return f"{name} ({number})"
+    return f"{name[:dot]} ({number}){name[dot:]}"
 
 
 def _recover(source: Path, folder: Path) -> Path:
@@ -159,7 +159,7 @@ def _recover(source: Path, folder: Path) -> Path:
         except FileExistsError:
             continue
         return target
-    raise Skipped("no free name for {} in {}".format(source.name, folder))
+    raise Skipped(f"no free name for {source.name} in {folder}")
 
 
 class Layout(typing.NamedTuple):
@@ -175,9 +175,9 @@ def _layout(game_dir: str, userdata: str, title: registry.Title) -> Layout:
         raise ValueError("The game and saves folders must be absolute paths")
     info = os.lstat(game)
     if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
-        raise ValueError("Not a game folder: {}".format(game))
+        raise ValueError(f"Not a game folder: {game}")
     if saves.is_symlink() or not saves.is_dir():
-        raise ValueError("The saves folder is missing or not a folder: {}".format(saves))
+        raise ValueError(f"The saves folder is missing or not a folder: {saves}")
     return Layout(title, game, saves.resolve(strict=True))
 
 
@@ -198,7 +198,7 @@ class Folder:
         else:
             self.target = target_parent / _spelled(target_parent, self.leaf)
 
-    def target_folder(self, create: bool) -> typing.Optional[Path]:
+    def target_folder(self, create: bool) -> Path | None:
         """The saves folder for it, checked (and created when CREATE)."""
         kept = [self.layout.title.user_subdir] + self.parts
         found = _folders(self.layout.saves, kept, create)
@@ -234,12 +234,12 @@ def _state(folder: Folder) -> str:
 
 def _replace_link(link: Path, target: Path) -> None:
     """Point the symlink LINK at TARGET in one rename."""
-    stale = "{}{}.".format(LINK_PREFIX, link.name)
+    stale = f"{LINK_PREFIX}{link.name}."
     for child in os.listdir(link.parent):
         # Temporary links a killed run left; the prefix lock rules out a live one.
         if child.startswith(stale) and (link.parent / child).is_symlink():
             os.unlink(link.parent / child)
-    temporary = link.parent / "{}{}".format(stale, secrets.token_hex(4))
+    temporary = link.parent / f"{stale}{secrets.token_hex(4)}"
     os.symlink(str(target), temporary)
     try:
         os.rename(temporary, link)
@@ -254,11 +254,9 @@ def _move_into(folder: Folder, target: Path, report: typing.Callable[[str], None
     source = folder.link
     if os.lstat(source).st_dev != os.lstat(target).st_dev:
         raise Skipped(
-            "the saves folder {} is on another volume; move the files in {} there yourself".format(
-                target, source
-            )
+            f"the saves folder {target} is on another volume; move the files in {source} there yourself"
         )
-    recovered: typing.Optional[Path] = None
+    recovered: Path | None = None
     moved = 0
     present = {_fold(name) for name in os.listdir(target)}
     for name in sorted(os.listdir(source)):
@@ -276,14 +274,14 @@ def _move_into(folder: Folder, target: Path, report: typing.Callable[[str], None
             recovered = _folders(folder.layout.saves, kept, True)
             assert recovered is not None
         copy = _recover(entry, recovered)
-        report("{} already has {}; the game folder's copy is now {}".format(target, name, copy))
+        report(f"{target} already has {name}; the game folder's copy is now {copy}")
     if moved:
-        report("Moved the saves in {} to {}".format(source, target))
+        report(f"Moved the saves in {source} to {target}")
     try:
         os.rmdir(source)
     except OSError as error:
         if error.errno in (errno.ENOTEMPTY, errno.EEXIST):
-            raise Skipped("new files appeared in {} while it was moved".format(source)) from None
+            raise Skipped(f"new files appeared in {source} while it was moved") from None
         raise
 
 
@@ -297,18 +295,16 @@ def link_folder(folder: Folder, report: typing.Callable[[str], None]) -> None:
         assert folder.link is not None
         destination = os.readlink(folder.link)
         if os.path.exists(folder.link):
-            raise Skipped("{} links to {}; it is left as it is".format(folder.link, destination))
+            raise Skipped(f"{folder.link} links to {destination}; it is left as it is")
         target = folder.target_folder(create=False)
         if target is None:
             raise Skipped(
-                "{} links to the missing {}, and {} does not exist; it is left as it is".format(
-                    folder.link, destination, folder.target
-                )
+                f"{folder.link} links to the missing {destination}, and {folder.target} does not exist; it is left as it is"
             )
         _replace_link(folder.link, target)
         return
     if state == "other":
-        raise Skipped("{} is not a folder; it is left as it is".format(folder.link))
+        raise Skipped(f"{folder.link} is not a folder; it is left as it is")
     target = folder.target_folder(create=True)
     assert target is not None
     # Linking creates the game folder's parents (Folder with create=True).
@@ -324,20 +320,18 @@ def check_folder(folder: Folder) -> None:
     if state == "link":
         # The saves end must pass the same checks link applies to it.
         if folder.target_folder(create=False) is None:
-            raise Skipped(
-                "{} links to the missing {}; Play creates it".format(folder.link, folder.target)
-            )
+            raise Skipped(f"{folder.link} links to the missing {folder.target}; Play creates it")
         return
     where = folder.link or folder.layout.game_dir.joinpath(*folder.parts)
     if state == "missing":
-        raise Skipped("{} is not linked to {} yet; Play links it".format(where, folder.target))
+        raise Skipped(f"{where} is not linked to {folder.target} yet; Play links it")
     if state == "folder":
         raise Skipped(
-            "saves are in the game folder at {}; Play moves them to {}".format(where, folder.target)
+            f"saves are in the game folder at {where}; Play moves them to {folder.target}"
         )
     if state == "foreign":
-        raise Skipped("{} links to {}, not to {}".format(where, os.readlink(where), folder.target))
-    raise Skipped("{} is not a folder".format(where))
+        raise Skipped(f"{where} links to {os.readlink(where)}, not to {folder.target}")
+    raise Skipped(f"{where} is not a folder")
 
 
 def run(
@@ -346,7 +340,7 @@ def run(
     userdata: str,
     title: registry.Title,
     report: typing.Callable[[str], None] = print,
-) -> typing.List[str]:
+) -> list[str]:
     """Link or check every listed folder; returns one warning per folder left as it is."""
     if not title.game_save_dirs:
         return []
@@ -360,9 +354,9 @@ def run(
             else:
                 check_folder(folder)
         except Skipped as reason:
-            warnings.append("{}: {}".format(relative, reason))
+            warnings.append(f"{relative}: {reason}")
         except OSError as error:
-            warnings.append("{}: {}".format(relative, error))
+            warnings.append(f"{relative}: {error}")
     return warnings
 
 
@@ -395,7 +389,7 @@ def _reached(path: Path, root: Path, parts: typing.Sequence[str]) -> typing.Iter
         yield from _reached(child, root, parts[1:])
 
 
-def saves_found(prefix: Path, title: registry.Title) -> typing.List[Path]:
+def saves_found(prefix: Path, title: registry.Title) -> list[Path]:
     """Every listed save folder that removing PREFIX would delete with files in it.
 
     Read-only, for an uninstall that keeps saves. PREFIX is a resolved folder
@@ -404,7 +398,7 @@ def saves_found(prefix: Path, title: registry.Title) -> typing.List[Path]:
     another folder inside PREFIX.
     """
     root = prefix.resolve(strict=True)
-    found: typing.List[Path] = []
+    found: list[Path] = []
     for relative in title.game_save_dirs:
         parts = WINDOWS_GAME_DIR + (title.game_dir_name,) + tuple(relative.split("/"))
         for path in _reached(root, root, parts):
@@ -413,7 +407,7 @@ def saves_found(prefix: Path, title: registry.Title) -> typing.List[Path]:
     return found
 
 
-def saves_left(prefix: Path, title: registry.Title) -> typing.Optional[Path]:
+def saves_left(prefix: Path, title: registry.Title) -> Path | None:
     """The first folder saves_found reports, or None."""
     found = saves_found(prefix, title)
     return found[0] if found else None
@@ -429,8 +423,8 @@ def _holds_files(folder: Path) -> bool:
                 seen += 1
                 if seen > MAX_ENTRIES:
                     raise RuntimeError(
-                        "The save folder {} is too large to check (>{} entries); move it "
-                        "yourself before uninstalling".format(folder, MAX_ENTRIES)
+                        f"The save folder {folder} is too large to check (>{MAX_ENTRIES} entries); move it "
+                        "yourself before uninstalling"
                     )
                 if not entry.is_dir(follow_symlinks=False):
                     return True
@@ -443,9 +437,9 @@ def check_prefix(prefix: Path, title: registry.Title) -> None:
     left = saves_left(prefix, title)
     if left is not None:
         raise ValueError(
-            "Saves are still in the game folder at {}, which the uninstall would remove. "
+            f"Saves are still in the game folder at {left}, which the uninstall would remove. "
             "Run the uninstall again once they are in the saves folder (see the warnings "
-            "above), or uninstall with --include-saves to remove them too.".format(left)
+            "above), or uninstall with --include-saves to remove them too."
         )
 
 
@@ -453,7 +447,7 @@ def _current_title() -> registry.Title:
     return registry.get(managed_paths._current_title())
 
 
-def main(argv: typing.Optional[typing.List[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("command", choices=("link", "check"))
     parser.add_argument("game_dir")
@@ -462,10 +456,10 @@ def main(argv: typing.Optional[typing.List[str]] = None) -> int:
     try:
         warnings = run(args.command, args.game_dir, args.userdata, _current_title())
     except (OSError, ValueError, registry.RegistryError) as error:
-        print("error: {}".format(error), file=sys.stderr)
+        print(f"error: {error}", file=sys.stderr)
         return 1
     for warning in warnings:
-        print("warning: {}".format(warning), file=sys.stderr)
+        print(f"warning: {warning}", file=sys.stderr)
     return 1 if warnings else 0
 
 

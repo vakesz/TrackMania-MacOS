@@ -71,8 +71,9 @@ registered title, its install state, app paths and currently available actions.
 It never starts Wine. `run` validates the title, action and optional source path,
 then starts the normal CLI/installer in a fresh process with `TRACKMANIA_MAC_TITLE` set
 before title-dependent paths are calculated. This prevents one title from using
-another title's prefix or game path. Only the `install` and `install-platform`
-actions accept `--runtime`; it is the only way `run` sets `TRACKMANIA_MAC_RUNTIME_SOURCE`,
+another title's prefix or game path. The `install` and `install-platform`
+actions are the ones that can carry `runtimeChoice: true`, and only they accept
+`--runtime`; it is the only way `run` sets `TRACKMANIA_MAC_RUNTIME_SOURCE`,
 which is never inherited from the hub's environment. Only the `uninstall`
 action accepts `--include-saves`, and only `set-defaults` accepts
 `--window-size`, `--audio`, `--x87`, `--resolution` and `--frame-rate` (see
@@ -89,7 +90,67 @@ takes no flags: it runs `trackmania-mac import --download` (the older
 `run`, `migrate` and `clean` print plain progress lines on stdout. They exit
 with status 0 when done, 75 while a game or another TrackMania task is running,
 and 1 when they refuse or fail; a refusal ends with one stderr line that starts
-with `error: ` followed by a sentence that says why.
+with `error: ` followed by a sentence that says why. A usage error (an unknown
+or abbreviated flag, a missing argument) is a refusal too.
+
+### Snapshot reference
+
+`tests/fixtures/hub/snapshot.json` is a complete example. The Python tests
+check that it keeps the shape the backend emits, and the Swift tests decode it.
+After a change to the snapshot's shape, regenerate it with
+`UPDATE_HUB_FIXTURE=1 uv run --frozen --group test pytest -q tests/test_hub_backend.py -k fixture`.
+
+The document's top-level keys:
+
+- `schema`: `3`. The hub refuses any other value.
+- `hubVersion`: the release version, or `""` when it cannot be read.
+- `migration`: see [Moving from an earlier release](#moving-from-an-earlier-release).
+- `storage`: what the Settings window can clean (see [Storage](#storage)), or
+  `null`.
+- `controllers`: `{"devices": [{"name", "vendorId", "productId", "transport"}], "error"}` (see
+  [Controllers](#controllers)).
+- `titles`: one entry per title, described below.
+- `error`: present only when registry files could not be read; it names them.
+
+Every title entry has the same keys, including an entry whose title could not
+be probed and the placeholder for a registry file that could not be read. Those
+two carry `error`, empty `state`, `locations` and `includes`, no actions
+and `null` for the other live fields.
+
+- `id`, `name`, `shortName`: the registry's id, full name and short name.
+- `status`, `releaseDate`, `notes`, `link`, `cdKeyHelp`, `installerNote`,
+  `requiresSerial`, `sourceSize`, `trackPack`, `includes`: described in
+  [Titles](#titles) and at the top of this page.
+- `engine`: the registry's engine name, shown on the title's page.
+- `kind`: the installer kind: `online`, `online-retail`, `online-trial`,
+  `steam-copy`, `disk-image` or `archive`.
+- `icon`, `iconSource`, `locations`: described above.
+- `sessionActive`: `true` only while Wine's server lock for the title's prefix
+  is held; it shows **Stop Game**.
+- `error`: `null`, or why the entry could not be read or probed.
+- `state`: probe name to `{"ready": bool, "note": text}` (`note` is left out
+  when empty) for `runtime`, `prefix`, `directx`, `renderer`, `game`,
+  `gameApp`, `settingsApp` and, once the game files are in place for a title
+  with a CD key, `cdKey`.
+- `apps`: `{"game", "settings"}`, the paths of the two installed apps (empty
+  strings in an error entry).
+- `removal`: what **Uninstall…** removes (see
+  [Uninstalling a title](#uninstalling-a-title)).
+- `launchOptions`, `appNames`: see [Game defaults](#game-defaults) and
+  [App names](#app-names); `null` until the apps are installed.
+- `actions`: the actions offered now, in order.
+
+Each action is `{"id", "label", "primary", "kind", "runtimeChoice"}`. `primary`
+marks the one the hub shows as its main button. `kind` groups it in the
+**⋯** menu: `install`, `import` or `apps` (setup), `verify` or `maintenance`,
+and `destructive`. A client places an unknown kind with setup.
+`runtimeChoice` is `true` for `install` and `install-platform` while the
+runtime is not installed; the hub then asks whether to download or build it and
+passes `--runtime`. The action ids are `install`, `update`,
+`install-platform`, `install-apps`, `install-download`, `import`, `doctor`,
+`diagnostics`, `stop` and `uninstall`. `set-defaults` and `rename-apps` are
+never listed; `run` accepts them when the title's `launchOptions` or
+`appNames` say they can be changed.
 
 Each title entry carries `icon` (an absolute path or `null`) and `iconSource`
 (`"game"`, `"bundled"` or `null`). The icon is chosen in this order: the `.icns`
@@ -267,8 +328,7 @@ Game and Settings apps: their markers and bundle identifiers (`local.tmnf.*`)
 become `local.trackmania-mac.*`, and their executable (the process name) becomes
 `TrackManiaMac` in place of `TMNF`; the old ones are still recognised until
 then. The apps keep using their launcher's code and runtime version until the
-next Update; only the paths they record change. The hub's own bundle identifier
-is now `local.trackmania-mac.hub`.
+next Update; only the paths they record change.
 
 ## Titles
 
@@ -286,7 +346,8 @@ is now `local.trackmania-mac.hub`.
 | TrackMania 2 Lagoon (`tm-lagoon`) | pinned official ManiaPlanet trial | its own game executable | unsupported |
 | Trackmania 2020 (`tm-2020`) | existing Trackmania game folder | its own game executable | unsupported |
 
-Nations Forever exposes install and update actions; install also writes the app
+A title with the `online` installer kind (Nations Forever, Nations ESWC)
+offers install and, once its prefix exists, update; install also writes the app
 wrappers. Each title entry's `status` is one of:
 
 - `supported`: installs and plays; changes are developed and checked against it.
@@ -307,7 +368,7 @@ for the separate Trackmania2020-MacOS project. The hub opens only https links.
 
 Each title entry also carries `installerNote`, text or `null`, from the registry's
 optional `installer_note` (one line, at most 300 characters, disk-image and
-archive titles only; no title sets one today). When present, the hub shows it in an alert with a first button named for the
+archive titles only). When present, the hub shows it in an alert with a first button named for the
 kind ("Choose Installer…", or "Choose Archive…" for an archive title) and
 "Cancel" before the import file picker opens; Cancel stops the import. The hub
 picks the label from the title's `kind`, as it does the picker's text.
@@ -316,10 +377,11 @@ A title with a downloadable source has no file picker, so it shows no note.
 Each title entry also carries `releaseDate`, the title's first release as
 `YYYY-MM-DD` (the registry's required `release_date`; `null` only for an entry
 that could not be read). The snapshot lists titles oldest release first, ties
-broken by id, followed by entries that could not be read. The hub keeps that
-order inside its "installed" and "available" sidebar sections and does not
-re-sort by status; with nothing selected it selects the first installed title,
-else the first supported one.
+broken by id, followed by entries that could not be read. The hub's sidebar
+has three sections, each in that order: installed titles, available ones (not
+installed, status supported or provisional), and unsupported ones (not
+installed, status unsupported or unknown). With nothing selected it selects the
+first installed title, else the first supported one.
 
 Each title entry's `sourceSize` is the total size in bytes of the title's pinned
 downloads: the installer (for a disk-image title, the disc image it can
@@ -374,17 +436,14 @@ stored by this project.
 
 A title with installer kind `archive` (TrackMania Original) installs from a zip of
 the installed game, not a disc. TrackMania Original pins a copy on archive.org
-(`source_url`), so the hub offers `install-download`, described below; the
-backend downloads the zip to the cache, and `trackmania-mac import FILE` still
-takes a copy you downloaded yourself, which it reads in place without copying
-it. Either way it checks the size and SHA-256 against the registry, unpacks the
+(`source_url`), so the hub offers `install-download`, described below, and
+`trackmania-mac import FILE` still takes a copy you downloaded yourself, which
+it reads in place without copying it. Either way it checks the size and SHA-256 against the registry, unpacks the
 registry's `source_archive` folder into the game folder, and then sets the
 memory protection flag, patches the game executable, seeds the keyless settings
 file and checks the executable. It refuses a file of the wrong size, or a game
 folder with leftover files, before the track pack downloads. It runs no setup
-program and no updates. See "TrackMania Original" in `docs/runtime.md`. A downloaded zip is deleted after a successful import and kept
-in the cache when it fails; nothing is downloaded when the game is already
-installed.
+program and no updates. See "TrackMania Original" in `docs/runtime.md`.
 
 A retail title with pinned official updates in its registry entry (Sunrise
 eXtreme) downloads and verifies them before the setup starts, so a failed

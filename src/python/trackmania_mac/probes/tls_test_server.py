@@ -106,7 +106,7 @@ def serve(fixtures=FIXTURES):
             thread.start()
             cleanup.callback(thread.join)
             cleanup.callback(server.shutdown)
-            urls[name] = "https://127.0.0.1:%d/" % server.server_port
+            urls[name] = f"https://127.0.0.1:{server.server_port}/"
         yield urls
 
 
@@ -126,7 +126,7 @@ def legacy_tls10_context(fixtures=FIXTURES):
         )
     except (ValueError, ssl.SSLError) as error:
         raise TLS10Unavailable(
-            "local %s cannot serve TLS 1.0: %s" % (ssl.OPENSSL_VERSION, error)
+            f"local {ssl.OPENSSL_VERSION} cannot serve TLS 1.0: {error}"
         ) from error
     return context
 
@@ -151,7 +151,7 @@ def serve_legacy_tls10(fixtures=FIXTURES):
         thread.start()
         cleanup.callback(thread.join)
         cleanup.callback(server.shutdown)
-        yield "https://127.0.0.1:%d/" % server.server_port, handshakes
+        yield f"https://127.0.0.1:{server.server_port}/", handshakes
 
 
 def generate_fixtures(destination):
@@ -164,8 +164,7 @@ def generate_fixtures(destination):
                 ["openssl", *map(str, args)],
                 cwd=work,
                 check=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+                capture_output=True,
             )
 
         (work / "index").touch()
@@ -364,7 +363,7 @@ def main():
                     print(json.dumps({"legacy-tls10": url}), flush=True)
                     stop.wait()
             except TLS10Unavailable as error:
-                print("skip: %s" % error, file=sys.stderr)
+                print(f"skip: {error}", file=sys.stderr)
                 return 3
         else:
             with serve(args.fixtures) as urls:

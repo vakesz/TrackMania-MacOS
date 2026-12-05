@@ -6,18 +6,29 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import typing
 
 from . import registry, snapshot, run as hub_run
 
 
+class _Parser(argparse.ArgumentParser):
+    """Usage errors exit 1 with one `error: MESSAGE` line, like every other
+    refusal of the hub backend (argparse's own exit code is 2)."""
+
+    def error(self, message: str) -> typing.NoReturn:
+        self.exit(1, f"error: {message}\n")
+
+
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(prog="trackmania-mac-hub", description=__doc__)
+    parser = _Parser(prog="trackmania-mac-hub", description=__doc__, allow_abbrev=False)
     subparsers = parser.add_subparsers(dest="command", required=True)
     subparsers.add_parser("snapshot", help="Print the schema 3 hub snapshot JSON")
     subparsers.add_parser("migrate", help="Move files of an earlier release into the data folder")
     subparsers.add_parser("titles", help='List titles as "id: name [status kind]"')
     subparsers.add_parser("diagnostics", help="Write a diagnostics zip for TRACKMANIA_MAC_TITLE")
-    sub_run = subparsers.add_parser("run", help="Run a title action through the shell flows")
+    sub_run = subparsers.add_parser(
+        "run", help="Run a title action through the shell flows", allow_abbrev=False
+    )
     sub_run.add_argument("title")
     sub_run.add_argument("action")
     sub_run.add_argument("--source", default=None)
@@ -29,7 +40,9 @@ def main(argv=None) -> int:
     sub_run.add_argument("--reset-app-name", action="store_true")
     sub_run.add_argument("--track-pack", default=None)
     sub_clean = subparsers.add_parser(
-        "clean", help="Remove cached downloads, unused runtimes or logs not in use"
+        "clean",
+        help="Remove cached downloads, unused runtimes or logs not in use",
+        allow_abbrev=False,
     )
     sub_clean.add_argument("kind")
 

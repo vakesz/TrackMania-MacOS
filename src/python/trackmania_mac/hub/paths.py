@@ -40,36 +40,51 @@ TITLE_ENV = (
 CLI_NAME = "trackmania-mac"
 
 
-def data_dir(home: typing.Optional[pathlib.Path] = None) -> pathlib.Path:
+def data_dir(home: pathlib.Path | None = None) -> pathlib.Path:
     """The one folder that holds every default location (see common.sh)."""
     return (home if home is not None else pathlib.Path.home()) / "Library" / "TrackManiaMacOS"
 
 
-def title_root(title_id: str, home: typing.Optional[pathlib.Path] = None) -> pathlib.Path:
+def title_root(title_id: str, home: pathlib.Path | None = None) -> pathlib.Path:
     """A title's default root: its prefix and its operation lock."""
     return data_dir(home) / "games" / title_id
 
 
-def saves_dir(home: typing.Optional[pathlib.Path] = None) -> pathlib.Path:
+def saves_dir(home: pathlib.Path | None = None) -> pathlib.Path:
     return data_dir(home) / "saves"
 
 
-def default_userdata(title_id: str, home: typing.Optional[pathlib.Path] = None) -> pathlib.Path:
+def default_userdata(title_id: str, home: pathlib.Path | None = None) -> pathlib.Path:
     """A title's default saves folder, the prefix's Windows Documents folder."""
     return saves_dir(home) / title_id
 
 
-def default_support(home: typing.Optional[pathlib.Path] = None) -> pathlib.Path:
+def default_support(home: pathlib.Path | None = None) -> pathlib.Path:
     """Holds runtime/, launchers/ and icons/; TRACKMANIA_MAC_SUPPORT overrides it."""
     return data_dir(home)
 
 
-def default_cache(home: typing.Optional[pathlib.Path] = None) -> pathlib.Path:
+def default_cache(home: pathlib.Path | None = None) -> pathlib.Path:
     return data_dir(home) / "cache"
 
 
-def log_dir(home: typing.Optional[pathlib.Path] = None) -> pathlib.Path:
+def log_dir(home: pathlib.Path | None = None) -> pathlib.Path:
     return data_dir(home) / "logs"
+
+
+# The actions that write a log in log_dir(), one file per title and action.
+LOG_ACTIONS = ("play", "configure")
+
+
+def log_name(title_id: str, action: str) -> str:
+    """The log file an app action writes: `<action>.log` for tmnf, else `<id>-<action>.log`.
+
+    title_log_name in src/shell/lib/common.sh is the shell copy;
+    tests/test_log_name.py keeps the two in step.
+    """
+    if title_id == "tmnf":
+        return f"{action}.log"
+    return f"{title_id}-{action}.log"
 
 
 def support_dir() -> pathlib.Path:
@@ -102,7 +117,7 @@ class TitlePaths(typing.NamedTuple):
     app_base: str = ""
     app_base_default: str = ""
     app_name_custom: bool = False
-    app_name_problem: typing.Optional[str] = None
+    app_name_problem: str | None = None
     # False: the executable's icon is unusable, so only the bundled art is used (registry game_icon).
     game_icon: bool = True
 
@@ -115,7 +130,7 @@ class TitlePaths(typing.NamedTuple):
         """Original per-title artwork shipped with the project (PNG in packaged builds)."""
         return registry.project_dir() / "assets" / "titles" / f"{self.title_id}.{suffix}"
 
-    def resolve_icon(self) -> typing.Tuple[typing.Optional[pathlib.Path], typing.Optional[str]]:
+    def resolve_icon(self) -> tuple[pathlib.Path | None, str | None]:
         """Game icon (unless the title opts out), else bundled PNG, else SVG, as (path, source)."""
         if self.game_icon and self.icon.is_file():
             return self.icon, "game"
@@ -183,14 +198,14 @@ def compute(title: registry.Title) -> TitlePaths:
     )
 
 
-def local_runtime_fallback() -> typing.Optional[pathlib.Path]:
+def local_runtime_fallback() -> pathlib.Path | None:
     candidate = registry.project_dir() / ".build" / "release" / "runtime"
     if (candidate / "bin" / "wine").is_file():
         return candidate
     return None
 
 
-def wine_binary(paths: TitlePaths) -> typing.Optional[pathlib.Path]:
+def wine_binary(paths: TitlePaths) -> pathlib.Path | None:
     if (paths.runtime / "bin" / "wine").is_file():
         return paths.runtime / "bin" / "wine"
     fallback = local_runtime_fallback()

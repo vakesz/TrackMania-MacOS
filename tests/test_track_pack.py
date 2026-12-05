@@ -363,7 +363,7 @@ class TrackPackTests(unittest.TestCase):
 
         def clash(folder, name):
             if name == "RACE":
-                raise game_saves.Skipped("{} holds 2 entries named RACE".format(folder))
+                raise game_saves.Skipped(f"{folder} holds 2 entries named RACE")
             return spelled(folder, name)
 
         with mock.patch.object(game_saves, "_spelled", side_effect=clash):
@@ -375,7 +375,7 @@ class TrackPackTests(unittest.TestCase):
         self.pack(
             [
                 entry("Downloaded/" + long_file),
-                entry("Downloaded/{}/a.Challenge.Gbx".format(long_folder)),
+                entry(f"Downloaded/{long_folder}/a.Challenge.Gbx"),
                 entry("Downloaded/good.Challenge.Gbx"),
             ]
         )

@@ -21,6 +21,8 @@ body:
         - TrackMania Nations Forever
         - TrackMania United Forever
         - TrackMania Nations ESWC
+        - TrackMania Sunrise eXtreme
+        - TrackMania Original
         - Other
     validations:
       required: true

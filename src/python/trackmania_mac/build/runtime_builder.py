@@ -21,6 +21,7 @@ from pathlib import Path
 
 from trackmania_mac.build.game_profile import generate
 from trackmania_mac.install import version as project_version
+from trackmania_mac.install.hashing import sha256_file
 from trackmania_mac.install.runtime_manifest import verify_runtime
 
 from trackmania_mac import markers
@@ -36,6 +37,7 @@ LOADED_PYTHON_INPUTS = {
         "src/python/trackmania_mac/build/runtime_builder.py",
         "src/python/trackmania_mac/build/game_profile.py",
         "src/python/trackmania_mac/install/__init__.py",
+        "src/python/trackmania_mac/install/hashing.py",
         "src/python/trackmania_mac/install/runtime_manifest.py",
         "src/python/trackmania_mac/install/version.py",
     )
@@ -194,14 +196,6 @@ def run(*args, cwd=ROOT, env=None, capture=False, title=None, quiet=False):
                 raise RuntimeError(f"{command[0]} failed with status {returncode}. Full log: {LOG}")
 
 
-def digest(path):
-    with Path(path).open("rb") as stream:
-        checksum = hashlib.sha256()
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            checksum.update(chunk)
-        return checksum.hexdigest()
-
-
 def write_json(path, value):
     with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as stream:
         temp = Path(stream.name)
@@ -229,7 +223,7 @@ def release_lock():
             with Progress("Waiting for the build lock"):
                 fcntl.flock(lock, fcntl.LOCK_EX)
         for name, expected in LOADED_PYTHON_INPUTS.items():
-            if not (ROOT / name).is_file() or digest(ROOT / name) != expected:
+            if not (ROOT / name).is_file() or sha256_file(ROOT / name) != expected:
                 raise RuntimeError(
                     f"Loaded Python input changed since startup: {name}. "
                     "Restart src/shell/tools/build-runtime.sh before building or packaging."
@@ -276,7 +270,7 @@ def inventory(root, exclude=lambda path: False):
             if stat.S_ISLNK(mode):
                 result[str(relative)] = ["link", os.readlink(path)]
             elif stat.S_ISREG(mode):
-                result[str(relative)] = ["file", stat.S_IMODE(mode), digest(path)]
+                result[str(relative)] = ["file", stat.S_IMODE(mode), sha256_file(path)]
             elif stat.S_ISDIR(mode):
                 result[str(relative)] = ["directory", stat.S_IMODE(mode)]
                 visit(path)
@@ -390,7 +384,7 @@ def prepared_identity(name):
         "schema": 2,
         "upstream": LOCK[name],
         "patches": [
-            [str(path.relative_to(ROOT)), digest(path)]
+            [str(path.relative_to(ROOT)), sha256_file(path)]
             for path in sorted((ROOT / "patches" / name).glob("*.patch"))
         ],
         "bundled": hashlib.sha256(
@@ -465,7 +459,7 @@ def build_inputs():
     files += list((ROOT / "config").rglob("*")) + list((ROOT / "patches").rglob("*.patch"))
     files += list((ROOT / "licenses").rglob("*")) + list((ROOT / "src").rglob("*"))
     inputs = {
-        str(path.relative_to(ROOT)): digest(path)
+        str(path.relative_to(ROOT)): sha256_file(path)
         for path in sorted(files)
         if path.is_file() and not build_path_excluded(path.relative_to(ROOT))
     }
@@ -543,7 +537,7 @@ def fetch(name):
     else:
         archive = BUILD / "downloads" / f"{name}-{spec['sha256']}.tar"
         archive.parent.mkdir(parents=True, exist_ok=True)
-        if not archive.exists() or digest(archive) != spec["sha256"]:
+        if not archive.exists() or sha256_file(archive) != spec["sha256"]:
             part = archive.with_suffix(".partial")
             # A failed download never leaves garbage that later partial
             # retries append to; every attempt starts from a clean file and
@@ -573,7 +567,7 @@ def fetch(name):
             except BaseException:
                 part.unlink(missing_ok=True)
                 raise
-            if digest(part) != spec["sha256"]:
+            if sha256_file(part) != spec["sha256"]:
                 part.unlink()
                 raise RuntimeError(f"SHA-256 verification failed for {name}")
             part.replace(archive)
@@ -854,17 +848,17 @@ def sidecar():
     shutil.copy2(build / "bin/x87sidecar", RUNTIME / "bin/x87sidecar")
 
 
+# MinGW flags for session.c; .github/workflows/check.yml builds it with the same ones.
+SESSION_CFLAGS = ("-municode", "-O2", "-Wall", "-Wextra", "-Werror")
+
+
 def session():
     build = WORK / "session"
     build.mkdir(parents=True, exist_ok=True)
     binary = build / markers.SESSION_EXE
     run(
         "x86_64-w64-mingw32-gcc",
-        "-municode",
-        "-O2",
-        "-Wall",
-        "-Wextra",
-        "-Werror",
+        *SESSION_CFLAGS,
         FILE_PREFIX_MAP,
         ROOT / "src/c/session.c",
         "-o",
@@ -963,7 +957,7 @@ def bundle_metadata():
             )
         },
         "patches": {
-            str(path.relative_to(ROOT)): digest(path)
+            str(path.relative_to(ROOT)): sha256_file(path)
             for path in sorted((ROOT / "patches").rglob("*.patch"))
         },
     }
@@ -1026,8 +1020,7 @@ def verify_no_build_paths():
     # binaries; this catches anything that still slips through, from any source.
     found = subprocess.run(
         ["grep", "-rlF", str(ROOT), str(RUNTIME)],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        capture_output=True,
         text=True,
         check=False,
     )
@@ -1126,7 +1119,7 @@ def package():
                 else:
                     source_archive(archive)
             checksum = archive.with_name(archive.name + ".sha256")
-            checksum.write_text(f"{digest(archive)}  {archive.name}\n")
+            checksum.write_text(f"{sha256_file(archive)}  {archive.name}\n")
             staged.append((archive, checksum))
         # Refuse publication if inputs were edited while the archives were written.
         if verify_completed() != complete:

@@ -175,7 +175,7 @@ import_disc_image() {
   mkdir -p "$TRACKMANIA_MAC_CACHE" || die "Cannot create $TRACKMANIA_MAC_CACHE"
   mount="$(mktemp -d "${TRACKMANIA_MAC_CACHE}/import-mount.XXXXXX")" || die "Cannot stage mount point."
   rmdir "$mount" || die "Cannot stage mount point."
-  printf -v cleanup 'hdiutil detach %q >/dev/null 2>&1 || true; rm -rf -- %q' "$mount" "$mount"
+  printf -v cleanup 'hdiutil detach %q >/dev/null 2>&1 || true; rmdir -- %q 2>/dev/null || true' "$mount" "$mount"
   # shellcheck disable=SC2064
   trap "$cleanup" EXIT
   hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$image" >/dev/null \
@@ -185,7 +185,7 @@ import_disc_image() {
   import_setup "$setup"
   hdiutil detach "$mount" >/dev/null 2>&1 || warn "Could not unmount $mount; eject it in Finder."
   trap - EXIT
-  rm -rf -- "$mount"
+  rmdir -- "$mount" 2>/dev/null || true
 }
 
 # is_inno_setup EXE — the setup program is an Inno Setup: its manifest, near
@@ -388,7 +388,7 @@ import_steam_folder() {
   # The copying walk is literal: no symlink ever leaves the chosen folder.
   symlink_files="$(find "$source" -type l 2>/dev/null | head -n 10)"
   if test -n "$symlink_files"; then
-    die "Refusing a source that contains symlinks:\n$symlink_files"
+    die "Refusing a source that contains symlinks:"$'\n'"$symlink_files"
   fi
 
   check_game_dir_chain
@@ -411,7 +411,7 @@ import_steam_folder() {
   ditto "$source" "$staging" || die "Cannot copy the game files."
   symlink_files="$(find "$staging" -type l 2>/dev/null | head -n 10)"
   if test -n "$symlink_files"; then
-    die "Refusing a copy that contains symlinks:\n$symlink_files"
+    die "Refusing a copy that contains symlinks:"$'\n'"$symlink_files"
   fi
   test -f "${staging}/${GAME_EXE#"${GAME_DIR}"/}" \
     || die "Copied, but the game executable is missing at $GAME_EXE."

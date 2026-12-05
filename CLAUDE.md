@@ -16,18 +16,19 @@ Runtime (patched Wine + D9VK + MoltenVK + x87sidecar) and native Swift hub app f
 
 ## Architecture rules
 
-- Layers: Swift hub → `trackmania-mac hub snapshot|run|migrate` → shell CLI (`src/shell/`) → Python (`src/python/trackmania_mac/`) → runtime. Each layer calls the one below and never duplicates its rules.
-- The Swift hub is a pure UI adapter: it only calls `trackmania-mac hub snapshot` (read-only, never starts Wine), `trackmania-mac hub run TITLE ACTION [--source PATH] [--runtime MODE]` and `trackmania-mac hub migrate`. No install logic in Swift. Contract: `docs/hub-app.md`; changing it means updating `hub/{snapshot,run}.py`, Swift `HubModels.swift`/`HubBackend.swift`, and both test suites.
+- Layers: Swift hub → `trackmania-mac hub snapshot|run|migrate|clean` → shell CLI (`src/shell/`) → Python (`src/python/trackmania_mac/`) → runtime. Each layer calls the one below and never duplicates its rules.
+- The Swift hub is a pure UI adapter: it only calls `trackmania-mac hub snapshot` (read-only, never starts Wine), `trackmania-mac hub run TITLE ACTION [flags]` (flags in `docs/hub-app.md`), `trackmania-mac hub migrate` and `trackmania-mac hub clean downloads|runtimes|logs`. No install logic in Swift. Contract: `docs/hub-app.md`; changing it means updating `hub/{snapshot,run,__main__}.py`, Swift `HubModels.swift`/`HubStorage.swift`/`HubBackend.swift`, `tests/fixtures/hub/snapshot.json` (regenerate with `UPDATE_HUB_FIXTURE=1 uv run --frozen --group test pytest -q tests/test_hub_backend.py -k fixture`) and both test suites.
 - `config/titles/*.json` is the only source of title facts: app names, bundle IDs, executables and installers (default paths derive from the title id; the `legacy_*` fields are read only by the migration). Swift sees it only via the snapshot. Set `TRACKMANIA_MAC_TITLE` before computing any title-dependent path.
 - Shell: prefix-mutating commands go through `require_owned_prefix` + `guard_prefix_operation`; close `TRACKMANIA_MAC_OPERATION_FD` before exec'ing wine/wineserver so a detached wineserver doesn't hold the lock.
 - Every default location is under `~/Library/TrackManiaMacOS` (`games/<id>/prefix`, `saves/<id>`, `runtime/<version>`, `launchers/`, `icons/`, `cache`, `logs`); `hub/paths.py` and `src/shell/lib/common.sh` compute them and must agree.
-- Python must run on 3.9 (ruff targets py39; use `from __future__ import annotations`).
+- Python 3.12 or newer (ruff and mypy target 3.12).
 
 ## Invariants enforced by tests/CI
 
 - `pyproject.toml` version == `trackmania-mac` version in `uv.lock` (run `uv lock` after bumping).
 - `REVISION` in `tests/test_x87_patch.py` == x87sidecar revision in `config/sources.json` (only CI catches this).
-- MinGW flags in `.github/workflows/check.yml` must match `runtime_builder.py` and `session/monitor.py`.
+- MinGW flags in `.github/workflows/check.yml` must match `runtime_builder.SESSION_CFLAGS` and `monitor.GAME_STATE_CFLAGS` (`tests/test_mingw_flags.py`).
+- `website/assets/titles/<id>.svg` is byte-identical to `assets/titles/<id>.svg`, and both issue forms list every supported title (`tests/test_title_assets.py`, `tests/test_issue_templates.py`).
 - Every `curl` under `src/` must pass `-q` as its first argument (`tests/test_supply_chain.py`).
 - Every title needs `assets/titles/<id>.svg`.
 - `tests/test_naming.py` fails on a stray old name (`tmnf` package or CLI, `TMNF_*`, `.tmnf-*`, `local.tmnf.*`, `MacTMNF`) outside its labelled allow-list. Only the title id `tmnf` and what derives from it keep the name.

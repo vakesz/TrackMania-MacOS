@@ -11,20 +11,20 @@ order to the exact revisions in `config/sources.json`.
 
 | Patch | Purpose | Regression coverage |
 | --- | --- | --- |
-| Wine 0001 | Lower legacy `texm3x3` instructions without changing eye-vector magnitude | Separate SPIR-V translation regression; Wine GPU path still needs qualification |
+| Wine 0001 | Lower legacy `texm3x3` instructions without changing eye-vector magnitude | No automated test; Wine GPU path still needs qualification |
 | Wine 0002 | Isolate multimedia timer state from the shared winmm lock | Direct multimedia-timer concurrency, reentry, cancellation and restart probe |
 | Wine 0005 | Avoid a wineserver round trip for empty alertable yields on Darwin while preserving APC delivery | 32-bit and 64-bit alertable-wait probes |
 | Wine 0006 | Accept legacy HLSL function targets used by Nations Forever materials | Shader probes |
 | Wine 0007 | Honor the legacy D3DX compiler flag | Shader probes; material appearance requires a manual game check |
 | Wine 0008 | Start x87sidecar through a cooperative per-process handshake | 32-bit and 64-bit precision probes |
 | Wine 0009 | Disable audio capture on macOS, so the game never opens a microphone | Audio probes |
-| Wine 0010 | Preserve certificate rejection errors and report WinHTTP secure-failure callbacks | Sync/async local TLS controls and rejection cases in isolated DLL overlays, both architectures |
-| Wine 0011 | Preserve unignored certificate errors and prevent reuse under a different validation policy | Combined-error, pool-policy and fault-injected lifetime checks, both modes/architectures |
+| Wine 0010 | Preserve certificate rejection errors and report WinHTTP secure-failure callbacks | Loopback WinHTTP certificate and callback probe (`smoke-network.sh`) |
+| Wine 0011 | Preserve unignored certificate errors and prevent reuse under a different validation policy | Connection-reuse checks in the same probe |
 | Wine 0012 | Compile SM2/SM3 loops bounded by an int uniform to `rep i#`, with the uniform in an integer register the game sets, so the car-skin vertex shader compiles | Shader probes |
 | D9VK 0003 | Correct promoted volume-texture destination slice stride | Manual GPU volume red/green and packed-format readback probe; no automated test |
 | D9VK 0004 | Preserve the eye vector in `texm3x3vspec` | Manual GPU volume/cube reflection check; no automated test |
 | MoltenVK 0001 | Reuse the dependency sources supplied in a source release | Source archive preparation |
-| x87sidecar 0001 | Scoped PC24/PC53 arithmetic and float-store rounding within a binary64-backed implementation, ported to 052944f | Bit-exact numeric, allocator, host-state and interruption probes |
+| x87sidecar 0001 | Scoped PC24/PC53 arithmetic and float-store rounding within a binary64-backed implementation | Bit-exact numeric, allocator, host-state and interruption probes |
 | x87sidecar 0002 | Skip the scoped FPCR write when the guest rounds to nearest and the host FPCR already gives the same results | The same probes in all translator modes |
 | x87sidecar 0003 | Skip the f32 operand check for values loaded from a 32-bit float | The same probes in all translator modes |
 | x87sidecar 0004 | Run PC24 IR runs in native single precision, falling back to the exact body on any out-of-range value | The same probes with the fast bodies on and off (`X87_PC24_RUNS=0`) |
@@ -34,14 +34,11 @@ order to the exact revisions in `config/sources.json`.
 The filename gaps are intentional. D9VK's two build patches were superseded by
 the pinned upstream update. Rejected experiments are not included in releases.
 
-The shader-profile probe also checks VS 1.1 declaration lengths; the former two
-failures were in the test parser. It has 38 profile cases against the tested
-Wine compilers and native SDK 30, including a vs_2_0 loop bounded by an
-int uniform, the form used by the car-skin light loops. That case checks for
-`rep` on the uniform's INT4 register and native's `{n, 0, 1, 0}` default. Explicit
-effect-target selection is corrected, but Wine's existing FX2 PixelShader
-assignment emission still blocks full effect output. That limitation is not
-hidden by the profile or GPU tests.
+The shader-profile probe (`smoke-shaders.sh`) checks VS 1.1 declaration lengths
+and a vs_2_0 loop bounded by an int uniform, the form used by the car-skin light
+loops: it looks for `rep` on the uniform's INT4 register and native's
+`{n, 0, 1, 0}` default. Known limit: Wine's FX2 PixelShader assignment emission
+still blocks full effect output, and neither the profile nor the GPU tests hide it.
 
 ## Numeric limits
 
@@ -49,27 +46,19 @@ Applies to: every title, because x87sidecar is on by default for all of them
 (`TRACKMANIA_MAC_X87=off` turns it off). The physics checks use `TmForever.exe`, so they
 cover the Forever games only.
 
-Since 0b7c5e5 the translator keeps x87 registers in their native 80-bit layout
-between translated runs and converts a slot to binary64 only where an
-instruction reads it as binary64. Arithmetic inside a run is binary64-backed.
-The verified PC24/PC53 rounding and float-store fixes do not provide general
-80-bit arithmetic or exponent retention. Patch 0004's single-precision bodies
-only run when every value is exactly an f32 and every result stays in the f32
-range; anything else continues in the exact binary64 body, so they compute
-the same results.
-Since 052944f an `fild m64` value that a run only stores with `fistp m64` or
-leaves on the stack keeps its integer bits in place of a binary64 value; 0004's
-bodies narrow and widen those bits exactly or leave for the exact body, so the
-integer still comes out bit for bit. Patch 0006 makes upstream's test check that
-under PC24.
-Patch 0005 reads a slot that holds anything other than a normal f32 value or a
-zero through the exact body as well. A possible follow-up would write the
-80-bit value straight into the slot when a run ends its reply, instead of
-leaving binary64 for the reply-end conversion (about 36 instructions on the
-hottest ESWC block); it changes the exact body and is not done.
-In the ESWC replay benchmark 0005 left the average unchanged (68.2 fps
-before and after, 1280x960, Cpu/Gpu synchro 3 Frames); frame times were
-slightly smoother (worst frame 25 ms against 31 ms).
+The translator keeps x87 registers in their native 80-bit layout between
+translated runs and converts a slot to binary64 only where an instruction reads
+it as binary64. Arithmetic inside a run is binary64-backed. The verified PC24/PC53
+rounding and float-store fixes do not provide general 80-bit arithmetic or
+exponent retention. Patch 0004's single-precision bodies only run when every value
+is exactly an f32 and every result stays in the f32 range; anything else
+continues in the exact binary64 body, so they compute the same results. Patch
+0005 reads a slot that holds anything other than a normal f32 value or a zero
+through the exact body as well. An `fild m64` value that a run only stores with
+`fistp m64` or leaves on the stack keeps its integer bits in place of a binary64
+value; 0004's bodies narrow and widen those bits exactly or leave for the exact
+body, so the integer comes out bit for bit. Patch 0006 makes upstream's test check
+that under PC24.
 PC64 remains an approximation; extreme underflow/overflow chains, full x87
 status-word exceptions and unmasked traps are not qualified. A value lost from
 the internal representation cannot be recovered by rounding its final store.
@@ -99,15 +88,10 @@ The remaining tuning overrides are retained pending controlled frame-time and
 visual comparisons, including the latency/throughput tradeoff of a one-frame queue.
 
 With the D9VK renderer, wined3d runs with `renderer=gdi` (its no-3D adapter).
-Nations Forever and its launcher call `DirectDrawCreateEx` during startup, and Wine's
-ddraw would otherwise create a wined3d OpenGL adapter that nothing renders
-with. That GL context work, spread over the main thread and the network-check
-splash thread, crashed about half of all launches under Rosetta. The 32-bit
-thread resumed in 64-bit mode at a 32-bit function entry, or the reverse in
-Wine's syscall thunk, always right after the GL vendor probe. Ten launches with
-the no-3D adapter showed no crash, and the game only needs ddraw for its 2D
-startup windows. Set `WINE_D3D_CONFIG` to add other wined3d options; the
-renderer setting is prepended.
+Wine's ddraw would otherwise create a wined3d OpenGL adapter that nothing renders
+with, and that GL setup crashed about half of all launches under Rosetta. The game
+needs ddraw only for its 2D startup windows. Set `WINE_D3D_CONFIG` to add other
+wined3d options; the renderer setting is prepended.
 
 The game and launcher use Wine's patched `d3dx9_30`, `d3dx9_31` and `d3dx9_43`
 compilers, including when CoreMod redirects shader compilation from one to
@@ -175,7 +159,7 @@ game runs, such as `lsass.exe` seen during a United Forever session. Such a proc
 is recognized only when its image is in native System32 and byte-equal to the
 runtime's own copy, and its retained parent is the verified `services.exe` that
 was already running when the session started. Anything else still running
-outside the job makes the result uncertain, as before. Rules:
+outside the job makes the result uncertain. Rules:
 `src/c/session_infrastructure.h`.
 
 `src/python/trackmania_mac/session/supervisor.py` preserves the reported unsigned Windows exit status before
@@ -217,7 +201,7 @@ know them.
 
 An existing 1.5.3 install upgrades through the normal update step, which
 replaces the whole ModLoader directory atomically. Mods or profiles added inside
-the TMLoader directory are lost, as before. Saves and the game install are not
+the TMLoader directory are lost. Saves and the game install are not
 touched. `doctor` and `status` also print the CoreMod version.
 
 Competition Patch 2.0 validates finished runs with an online server, so playing
@@ -396,29 +380,16 @@ is, so a file the launcher or the player wrote always wins. The file is written
 to a temporary file and hard-linked into place, so it is complete or absent. A
 seed that fails only warns: the game then starts with its own defaults.
 
-3 Frames, because it measured faster and smoother than the game's default,
-Immediate, in a scratch install: about 55 fps with stalls under Immediate,
-against about 68 fps and smooth play under 3 Frames, with the worst frame at
-31 ms. Windowed,
-because fullscreen changes the display mode, which blanked a second monitor in
-testing; TrackMania Settings can still switch to fullscreen. This is the game's
-own windowed mode, not the explorer virtual desktop that
+3 Frames, because it is faster and smoother than the game's default, Immediate.
+Windowed, because fullscreen changes the display mode, which blanked a second
+monitor in testing; TrackMania Settings can still switch to fullscreen. This is the
+game's own windowed mode, not the explorer virtual desktop that
 `TRACKMANIA_MAC_WINDOW_SIZE` selects.
 
-The `b01300d` chunk is there because, with only the first two chunks, the
-first start of a fresh install drew the stadium untextured (white), and the game
-then rewrote the file with `b01300d` holding `1 False 0 3 3 3 3 3`. After the
-player chose PC3 in the settings launcher, the file held `1 True 0 3 3 3 3 3`,
-the stadium was textured, and the game's benchmark file reported "Custom
-quality: Yes, Preset: None, Shader quality: PC3, Textures quality: PC3". Only
-the second token differed between the two states; what each token means is not
-known. PC2 shader quality draws the stadium untextured in this community build
+The `b01300d` chunk is there because, with only the first two chunks, the first
+start of a fresh install drew the stadium untextured. What its tokens mean is not
+known. PC2 shader quality also draws the stadium untextured in this community build
 because it lacks the PC2 shader files, which is a known limit.
-
-On a scratch copy of an installed prefix, the game started with the 252-byte
-seed, rewrote the file in full (1192 bytes) and kept `b01300d` as
-`1 True 0 3 3 3 3 3`. The first start of a fresh install with this seed has not
-been looked at yet.
 
 ### Nations ESWC launcher promo page
 
@@ -444,12 +415,6 @@ before it starts: `Launcher_CheckPeriodSeconds` = `0x7fffffff` (about 68 years),
 not written again, as with the Forever launcher's graphics-card spoof. Without
 `--settings` nothing is written.
 
-On a scratch copy of an installed prefix with a logging stand-in for the
-browser, the launcher started winebrowser with the promo address when the date
-was stale and the server's period was stored. With the seed applied it did not
-start winebrowser within 45 seconds, and the three values stayed as seeded. The
-launcher opened the page on the previous runtime as well.
-
 ## Account creation over TLS 1.0
 
 Applies to: Nations and United Forever.
@@ -467,23 +432,12 @@ turns TLS 1.0 off by default, so players there must re-enable it. The runtime
 needs no workaround because Wine's WinINet uses GnuTLS, which still negotiates
 TLS 1.0 and SHA-1 certificates here.
 
-An offline test keeps it that way. It serves the expired, untrusted test
-certificate on loopback with TLS 1.0 and those ciphers only, then runs a WinINet
-probe (`tests/inet_legacy.c`) that repeats the game's flags and retry. The probe
-must get HTTP 200, and the server must have negotiated TLS 1.0:
-
-```sh
-TRACKMANIA_MAC_TEST_RUNTIME=/absolute/path/to/runtime \
-  uv run --frozen --group test pytest -q tests/test_network_runtime.py
-```
-
-`make smoke` runs the same check in the selected prefix. Both skip with a reason
-when the local OpenSSL cannot serve TLS 1.0.
-
-When you bump Wine or GnuTLS, run this test before release. A failure means the
-new build dropped TLS 1.0, SHA-1 signatures or one of the ciphers, which breaks
-account creation. Check the Wine `secur32` and `schannel` GnuTLS priority string
-and the GnuTLS build options first.
+An offline test keeps it that way: it serves an expired, untrusted certificate on
+loopback with TLS 1.0 and those ciphers only, and a WinINet probe
+(`tests/inet_legacy.c`) that repeats the game's flags and retry must get HTTP 200
+(`tests/test_network_runtime.py`, also run by `make smoke`). When you bump Wine or
+GnuTLS, check that GnuTLS still negotiates TLS 1.0 and SHA-1 certificates; losing
+either breaks account creation.
 
 ## Setups without a launch option
 
@@ -523,10 +477,9 @@ cancelled. If install is killed outright, the next install removes the folder be
 it writes a new copy. If the copy cannot be written, install stops and no setup runs.
 After the setup closes, install still stops every Wine process in the prefix.
 
-innoextract reads the copy and its file checksums pass, and Setup 5.1.4 under Wine
-loads the rebuilt header and starts its wizard. You still accept the setup's
-licence agreement, but the game's licence may not allow changing its setup. The
-registry holds only the offset and the old and new value of the one byte.
+You still accept the setup's licence agreement, but the game's licence may not
+allow changing its setup. The registry holds only the offset and the old and new
+value of the one byte.
 
 Sunrise eXtreme installs from the Sunrise disc, whose setup ("TrackMania Sunrise
 1.4.6", Inno Setup data 5.0.4) has the same option on its last page: "Launch
@@ -544,8 +497,7 @@ when the setup ends, as for Nations ESWC. Another setup, from a different
 printing or language, runs unchanged with one line saying that its last page
 may offer to start the game: leave that unticked. Setup stops every Wine process
 in the prefix when it closes anyway. If the copy cannot be written, the import
-warns and also runs the setup unchanged. innoextract reads the Sunrise copy and
-its file checksums pass.
+warns and also runs the setup unchanged.
 
 ## Memory protection flag
 
@@ -560,17 +512,16 @@ self-modifying code. D9VK rewrites its large mapped vertex buffers every frame,
 so the game crawls.
 
 Nations ESWC has three such files: `TmNationsESWC.exe` (from the community
-build) and `binkw32.dll` and `unicows.dll` (from the official setup). In a
-scratch install the menu ran at about 12 fps. With the flag set on all three it
-ran at about 200 fps, with no crashes in the menu and short races.
+build) and `binkw32.dll` and `unicows.dll` (from the official setup).
 
 Sunrise eXtreme has six: `TmSunrise.exe` (from the community build),
 `TmSunriseLauncher.exe`, `binkw32.dll` and `unicows.dll` (from the retail
-setup), and `m4d.dll` and `msvcr71.dll` (from the official updates). In a
-scratch install its menu ran at 0.4 fps without the flag and at 160 to 200 fps
-with it on all six, so the flag is what makes the title playable.
+setup), and `m4d.dll` and `msvcr71.dll` (from the official updates).
 
-TrackMania Original has five; see "TrackMania Original" below.
+Without the flag the menu runs at about 1-12 fps, so the flag is what makes these
+titles playable.
+
+TrackMania Original has five (see [TrackMania Original](#trackmania-original)).
 
 The registry's `nx_compat` field lists the file names. After the overlay or the archive unpack,
 install runs `python -m trackmania_mac.install.pe_flags nx-compat GAME_DIR NAME...`,
@@ -613,16 +564,15 @@ The repository holds only our own code and the few bytes of the game that a
 patch checks before it writes anything.
 
 Nations ESWC's patch is described next, TrackMania Original's under
-"TrackMania Original" above.
+[TrackMania Original](#trackmania-original).
 
 ### Nations ESWC particle speed patch
 
-During the replay benchmark on an M1 Pro, about 58% of the Nations ESWC game
-thread's time went to one function, 0x80ff40 in `TmNationsESWC.exe`. For every
-particle of smoke, dust or sparks it builds a quad of four vertices that faces the
-camera and writes it into a Direct3D vertex buffer. It is x87 code, which Rosetta
-runs far slower than SSE code: x87sidecar turns each vertex into about 2,000 Arm
-instructions. The game ran at about 66 fps there.
+In the replay benchmark about 58% of the Nations ESWC game thread's time went to one
+function, 0x80ff40 in `TmNationsESWC.exe`. For every particle of smoke, dust or
+sparks it builds a quad of four vertices that faces the camera and writes it into a
+Direct3D vertex buffer. It is x87 code, which Rosetta runs far slower than SSE code:
+x87sidecar turns each vertex into about 2,000 Arm instructions.
 
 Install replaces the function's particle loop with SSE2 code that gives the same
 bits:
@@ -662,7 +612,7 @@ the three places in the game) and that the sources still assemble, but CI's olde
 binutils encodes some instructions differently, so CI does not compare the bytes.
 
 To check the patch against the game's own loop, run
-`python3 -m trackmania_mac.probes.eswc_sse_gate` with the game installed and closed.
+`python3 -m trackmania_mac.probes.eswc_sse_gate` (Python 3.12 or newer) with the game installed and closed.
 It maps the installed executable without running it and compares the patch with
 the x87 loop under stock Rosetta (exact x87) and under x87sidecar, on game-like
 particles and on edge cases (subnormal, huge, infinite and NaN values, colours
@@ -675,12 +625,7 @@ some edge cases (never on the game-like particles), and so do the particles the
 patch hands to it. A particle took about 2.7 µs with the x87 loop under
 x87sidecar and about 15 ns with the patch.
 
-The replay benchmark was run in the game with a prototype build of the same C
-code, linked instead of assembled (executable SHA-256 `a6ab62b0...`): the average
-went from 66 fps to 144 to 173 fps, the warm minimum was 50 fps, and the particles
-looked the same. The shipped build (`822def66...`) differs only in how the code is
-encoded, and passed the same harness run above; it has not been benchmarked in the
-game.
+The shipped build has not been benchmarked in the game.
 
 This patch holds only our own code and the 10 bytes of the game that it checks
 before it writes anything.
@@ -738,7 +683,7 @@ cannot run, so the hub does not install from the disc. It installs from a
 community repack instead: the "TrackMania Win10 Community Repack", a zip of an
 already installed game folder. The hub downloads it from a copy in the archive.org
 item `trackmania-original-win10-community-repack`, which it trusts only
-through the pinned size and SHA-256 (see `docs/download-links.md` for the
+through the pinned size and SHA-256 (see [download links](download-links.md) for the
 links, size and hash; the repack comes from My Abandonware). The registry's
 installer kind for it is `archive`.
 
@@ -758,9 +703,8 @@ How the import works:
 - The size and the left-over check run before the track pack downloads
   (`game_archive check`), so a wrong zip costs no download. The hash is checked
   by the unpack.
-- Then the files in `nx_compat` get the memory protection flag (see "Memory
-  protection flag"), the game executable is patched (see "Startup patch"
-  below), the settings file is seeded and the result is checked against the
+- Then the files in `nx_compat` get the memory protection flag (see [Memory
+  protection flag](#memory-protection-flag)), the game executable is patched (see [Startup patch](#startup-patch)), the settings file is seeded and the result is checked against the
   title's `game_exe_sha256`. What the hub leaves out is listed below.
 - The import runs no setup program and no update, so nothing in it needs Wine
   until the game is started.
@@ -823,7 +767,7 @@ before, and the first call never runs. The executable's SHA-256 is
 patch and 0933d3b0db8a0c6599b59a774222d202110cdb1d2b06fb91b0fc1e9be53b8776
 after it (`game_exe_sha256`). The launcher's quick bench ran the same
 executable, so the patch fixes it as well. The mechanism is the one in
-"Executable patches" below; the code is one jump, written by
+[Executable patches](#executable-patches); the code is one jump, written by
 `python -m trackmania_mac.build.tmo_version_call_builder`, which needs no
 compiler.
 
@@ -848,13 +792,17 @@ Applies to: TrackMania Sunrise eXtreme (`tm-sunrise-extreme`).
 The retail Sunrise disc and both official eXtreme updates ship the game
 protected by StarForce, which Wine cannot run. After the import runs the disc's
 setup and the updates, it unpacks a community build over the game folder (the
-registry's `overlay`, a zip pinned by hash, see `docs/download-links.md`): a
-`TmSunrise.exe` without StarForce and decrypted game files. The build's own
-`d3d9.dll`, a generic Direct3D 9 proxy, is skipped so that D9VK renders, and
-the StarForce files are removed. The overlay tool reads zip archives with the
-same checks as tar: it refuses symlinks (also those recorded in a zip entry's
-Unix attributes), encrypted entries and compression other than stored or
-deflate. The six files then get the memory protection flag (see above).
+registry's `overlay`, a zip pinned by hash, see
+[download links](download-links.md)). Everything in the zip is in the folder
+`Windows 10 patch`: a `TmSunrise.exe` without StarForce, 3,899 decrypted GameData
+and Resource files, a `readme.txt` and a third-party Direct3D 9 proxy `d3d9.dll`.
+The import skips the readme and the `d3d9.dll`, so that D9VK renders, and removes
+the StarForce files of the disc and the updates (`tms.exe`, `tms.dll`, `tms.dat`,
+`tms.msg`, `tmsunrise.dll`, `tmsunrise.dat`); the game runs without them. The
+overlay tool reads zip archives with the same checks as tar: it refuses symlinks
+(also those recorded in a zip entry's Unix attributes), encrypted entries and
+compression other than stored or deflate. The six files then get the memory
+protection flag (see above).
 
 The game asks for a player key in its launcher, like United Forever, and keeps
 the registered key in `Default.SystemConfig.Gbx` in the game folder. The import
@@ -907,13 +855,12 @@ TrackMania Sunrise 1.4.6, the retail game, protects its executable with
 StarForce, which needs a Windows kernel driver. Wine cannot load kernel
 drivers, so the game stops at the protection check.
 
-A search on 2026-11-28 found no official or community build of Sunrise 1.4.6
-without StarForce. archive.org's own copy of the Sunrise disc
-(https://archive.org/details/TMSunrise) says that a crack is needed on Windows 7
-and later, and the only other builds are no-CD cracks on crack sites. This
-project pins no crack for Sunrise. TrackMania Original installs from a
-community repack that no longer contains StarForce (see "TrackMania Original"
-above).
+No official or community build of Sunrise 1.4.6 without StarForce exists.
+archive.org's own copy of the Sunrise disc (https://archive.org/details/TMSunrise)
+says that a crack is needed on Windows 7 and later, and the only other builds are
+no-CD cracks on crack sites. This project pins no crack for Sunrise. TrackMania
+Original installs from a community repack that no longer contains StarForce (see
+[TrackMania Original](#trackmania-original)).
 
 Sunrise eXtreme is the free official update of the same game. It keeps
 Sunrise's Island, Bay and Coast environments, tracks and modes and adds more,
@@ -921,9 +868,6 @@ it installs from the same Sunrise disc, and a community build without StarForce,
 pinned by hash, exists for it (the overlay above). So the hub offers only
 eXtreme. What you give up is the exact 1.4.6 version and network play with
 plain Sunrise 1.4.6 players, whose official servers are offline anyway.
-
-Plain Sunrise was briefly in the hub as an unsupported title (#58) and was
-removed before any release, so no install needs to move.
 
 ## Troubleshooting
 
@@ -959,10 +903,12 @@ launcher; external Wine invocations do not participate in its operation lock.
   warmed laps on the same track and resolution. Loading time and menu FPS are
   not race benchmarks.
 - For a frame-rate report by game state, play with `make diag` and read the
-  report it prints when the game exits (`make report` shows it again,
-  `PYTHONPATH=src/python python3 -m trackmania_mac.session.report --list` lists earlier
-  sessions). The session goes to `play.log` in the logs folder with Wine's
-  `+fps` channel, about one line a second, and `trackmania_mac.session.monitor` adds window
+  report it prints when the game exits. Both `make diag` and `make report` follow
+  `TRACKMANIA_MAC_TITLE`. `make report` shows the report again; with Python 3.12 or
+  newer, `PYTHONPATH=src/python python3 -m trackmania_mac.session.report --list` lists
+  earlier sessions and `--log PATH` reads a specific log. The session goes to the
+  title's play log in the logs folder (`play.log` for Nations Forever,
+  `<title>-play.log` for the others) with Wine's `+fps` channel, about one line a second, and `trackmania_mac.session.monitor` adds window
   focus, power state and the busiest threads every five seconds. A small helper,
   `src/c/game-state.c`, reads the game's own state
   (menu, race, finish, replay and others) and the current map's name from its
@@ -972,9 +918,7 @@ launcher; external Wine invocations do not participate in its operation lock.
   MinGW, the state is reported as unknown. `TRACKMANIA_MAC_DIAG=on` enables the same
   logging for any launch from a checkout.
 - Avoid verbose Wine traces and MoltenVK performance logging during ordinary
-  play. Earlier diagnostic runs reduced menu performance severely.
+  play; they reduce menu performance severely.
 
-The local investigation established correct textures and audible game sound.
-The user reported smoother gameplay with the patched translator. The probes
-verify arithmetic and API behavior; they are not whole-game FPS benchmarks.
-Performance also depends on the Mac, Rosetta build, track and graphics settings.
+The probes verify arithmetic and API behavior; they are not whole-game FPS
+benchmarks. Performance also depends on the Mac, Rosetta build, track and graphics settings.

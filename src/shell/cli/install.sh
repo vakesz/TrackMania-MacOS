@@ -36,6 +36,20 @@ usage() {
   say 'Usage: install.sh [--runtime=auto|download|build] [directx|setup]'
 }
 
+# Titles that join an existing copy are set up with setup and import; install
+# only downloads. Refuse before any runtime or prefix work.
+reject_import_only_title() {
+  case "$TRACKMANIA_MAC_TITLE_INSTALLER" in
+    online|online-retail|online-trial) ;;
+    *)
+      die "Title $TRACKMANIA_MAC_TITLE joins an existing copy:
+run the shared platform setup, then use the hub's import action.
+  make setup
+  TRACKMANIA_MAC_TITLE=$TRACKMANIA_MAC_TITLE src/shell/cli/trackmania-mac import /path/to/existing-game-files"
+      ;;
+  esac
+}
+
 main() {
   local runtime_flag=0
   # The flag wins over TRACKMANIA_MAC_RUNTIME_SOURCE. It reaches the guarded re-exec through the environment.
@@ -63,6 +77,7 @@ main() {
     -h|--help) usage; return ;;
     *) die "Unknown installation command: $1" ;;
   esac
+  if test "${1:-}" != setup && test "${1:-}" != directx; then reject_import_only_title; fi
   validate_launch_options
   migrate_legacy_install
   validate_managed_layout || die "Unsafe installation layout."
@@ -82,27 +97,17 @@ main() {
   fi
 
   if test "${1:-}" != "setup"; then
-    case "$TRACKMANIA_MAC_TITLE_INSTALLER" in
-      online|online-retail|online-trial)
-        install_game
-        # A finished install stays installed; Play links what is left.
-        sync_game_save_links || warn "Some save folders in the game folder are not linked to the saves folder yet."
-        ensure_title_icon || warn "Could not extract the game icon for the hub."
-        install_directx_runtime
-        if title_has competition-patch; then
-          install_competition_patch
-        fi
-        if title_has openal; then
-          install_openal
-        fi
-        ;;
-      steam-copy|disk-image|archive)
-        die "Title $TRACKMANIA_MAC_TITLE joins an existing copy:
-run the shared platform setup, then use the hub's import action.
-  make setup
-  TRACKMANIA_MAC_TITLE=$TRACKMANIA_MAC_TITLE src/shell/cli/trackmania-mac import /path/to/existing-game-files"
-        ;;
-    esac
+    install_game
+    # A finished install stays installed; Play links what is left.
+    sync_game_save_links || warn "Some save folders in the game folder are not linked to the saves folder yet."
+    ensure_title_icon || warn "Could not extract the game icon for the hub."
+    install_directx_runtime
+    if title_has competition-patch; then
+      install_competition_patch
+    fi
+    if title_has openal; then
+      install_openal
+    fi
   else
     install_directx_runtime
   fi
@@ -129,31 +134,8 @@ run the shared platform setup, then use the hub's import action.
     return
   fi
 
-  case "$TRACKMANIA_MAC_TITLE_INSTALLER" in
-    online|online-retail|online-trial)
-      "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/cli/trackmania-mac" app
-      "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/cli/trackmania-mac" doctor
-      ;;
-    *)
-      say "Platform setup complete (runtime, prefix, DirectX, D9VK)."
-      say "Next, provide the existing game files:"
-      if test "$TRACKMANIA_MAC_TITLE_INSTALLER" = steam-copy; then
-        say "  TRACKMANIA_MAC_TITLE=$TRACKMANIA_MAC_TITLE src/shell/cli/trackmania-mac import /path/to/steamapps/common/game-folder"
-      elif test "$TRACKMANIA_MAC_TITLE_INSTALLER" = archive; then
-        say "  TRACKMANIA_MAC_TITLE=$TRACKMANIA_MAC_TITLE src/shell/cli/trackmania-mac import /path/to/game-archive.zip"
-        if title_has source-download; then
-          say "  or, to download the game archive: TRACKMANIA_MAC_TITLE=$TRACKMANIA_MAC_TITLE src/shell/cli/trackmania-mac import --download"
-        fi
-      else
-        say "  TRACKMANIA_MAC_TITLE=$TRACKMANIA_MAC_TITLE src/shell/cli/trackmania-mac import /path/to/retail-setup.dmg"
-        if title_has source-download; then
-          say "  or, to download the disc image: TRACKMANIA_MAC_TITLE=$TRACKMANIA_MAC_TITLE src/shell/cli/trackmania-mac import --download"
-        fi
-      fi
-      say "Imported installs then finish with: TRACKMANIA_MAC_TITLE=$TRACKMANIA_MAC_TITLE src/shell/cli/trackmania-mac app"
-      return
-      ;;
-  esac
+  "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/cli/trackmania-mac" app
+  "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/cli/trackmania-mac" doctor
   say "Run src/shell/cli/trackmania-mac play to start the game."
 }
 

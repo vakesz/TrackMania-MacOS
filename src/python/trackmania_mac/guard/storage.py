@@ -96,7 +96,7 @@ def locations() -> Locations:
     )
 
 
-def titles() -> typing.List[registry.Title]:
+def titles() -> list[registry.Title]:
     """Every readable registry entry; a broken one only keeps its installer."""
     loaded, _errors, _unreadable = registry.load_registry()
     return loaded
@@ -105,10 +105,10 @@ def titles() -> typing.List[registry.Title]:
 class _Sizer:
     """Apparent sizes, visiting at most `budget` entries across every call."""
 
-    def __init__(self, budget: typing.Optional[int] = None):
+    def __init__(self, budget: int | None = None):
         self.left = SIZE_BUDGET if budget is None else budget
 
-    def size(self, path: Path) -> typing.Optional[int]:
+    def size(self, path: Path) -> int | None:
         try:
             info = os.lstat(path)
         except OSError:
@@ -140,7 +140,7 @@ class _Sizer:
         return total
 
 
-def _total(sizes: typing.Iterable[typing.Optional[int]]) -> typing.Optional[int]:
+def _total(sizes: typing.Iterable[int | None]) -> int | None:
     total = 0
     for size in sizes:
         if size is None:
@@ -166,7 +166,7 @@ SOURCE_LABELS = {
 }
 
 
-def _installer_label(entry: Entry, roles: typing.Dict[str, str], title: registry.Title) -> str:
+def _installer_label(entry: Entry, roles: dict[str, str], title: registry.Title) -> str:
     name = entry.path.name
     if entry.verb == "prune":
         return ""
@@ -181,10 +181,10 @@ def _installer_label(entry: Entry, roles: typing.Dict[str, str], title: registry
         return UNFINISHED
     if uninstall.TOMBSTONE.fullmatch(name):
         return LEFTOVER
-    return "Unpacked {} installer".format(title.name)
+    return f"Unpacked {title.name} installer"
 
 
-def _shared_label(name: str) -> typing.Optional[str]:
+def _shared_label(name: str) -> str | None:
     partial = PARTIAL.fullmatch(name)
     base = partial.group("base") if partial else name
     for pattern, label in SHARED_DOWNLOADS:
@@ -194,7 +194,7 @@ def _shared_label(name: str) -> typing.Optional[str]:
     return None
 
 
-def _build_entries(cache: Path) -> typing.List[typing.Tuple[str, Entry]]:
+def _build_entries(cache: Path) -> list[tuple[str, Entry]]:
     """Source-build workspaces (install_wine_runtime with RUNTIME=build) in cache/build."""
     build = cache / "build"
     if not os.path.lexists(build):
@@ -221,14 +221,14 @@ def _build_entries(cache: Path) -> typing.List[typing.Tuple[str, Entry]]:
 
 def plan_downloads(
     cache: Path, entries: typing.Sequence[registry.Title]
-) -> typing.List[typing.Tuple[str, Entry]]:
+) -> list[tuple[str, Entry]]:
     """(label, entry) pairs in removal order; a prune or keep may carry an empty label."""
     if not os.path.lexists(cache):
         return []
     if cache.is_symlink() or not cache.is_dir():
-        raise ValueError("The downloads folder is not a plain folder: {}".format(cache))
+        raise ValueError(f"The downloads folder is not a plain folder: {cache}")
     root = managed_paths.safe_path(str(cache))
-    planned: typing.List[typing.Tuple[str, Entry]] = []
+    planned: list[tuple[str, Entry]] = []
     for title in entries:
         roles = {path.name: role for path, role in uninstall.download_cache_paths(title, root)}
         if not roles:
@@ -267,18 +267,16 @@ def plan_downloads(
 
 class Launcher(typing.NamedTuple):
     path: Path
-    settings: typing.Optional[typing.Dict[str, str]]
-    problem: typing.Optional[str]
+    settings: dict[str, str] | None
+    problem: str | None
 
 
-def launchers(support: Path) -> typing.List[Launcher]:
+def launchers(support: Path) -> list[Launcher]:
     """Every launcher folder this hub installed under SUPPORT, with its recorded settings."""
     candidates = []
     folder = support / "launchers"
     if folder.is_dir() and not folder.is_symlink():
         candidates += [folder / name for name in sorted(os.listdir(folder)) if name[:1] != "."]
-    # The shared launcher of the releases before one launcher per title.
-    candidates.append(support / "launcher")
     found = []
     for path in candidates:
         if path.is_symlink() or not path.is_dir() or not uninstall.has_marker(path, "LAUNCHER"):
@@ -303,7 +301,7 @@ def _launcher_version(path: Path) -> str:
     return project_version.read(path)
 
 
-def launcher_runtime(support: Path, title_id: str) -> typing.Optional[str]:
+def launcher_runtime(support: Path, title_id: str) -> str | None:
     """The runtime version a title's installed launcher uses.
 
     None when the title has no installed launcher, "unknown" when its settings cannot be read.
@@ -328,7 +326,7 @@ def launcher_runtime(support: Path, title_id: str) -> typing.Optional[str]:
 
 def runtimes_in_use(
     support: Path, current: str, found: typing.Sequence[Launcher]
-) -> typing.Tuple[typing.List[Path], typing.Optional[str]]:
+) -> tuple[list[Path], str | None]:
     """(runtime folders in use, why nothing may be removed or None)."""
     used = [support / "runtime" / current]
     for launcher in found:
@@ -347,20 +345,20 @@ def runtimes_in_use(
                 except (OSError, project_version.VersionError) as error:
                     reason = str(error)
         return used, (
-            "Cannot tell which runtime the launcher in {} uses ({}). "
-            "Reinstall its apps from the hub first.".format(launcher.path, reason)
+            f"Cannot tell which runtime the launcher in {launcher.path} uses ({reason}). "
+            "Reinstall its apps from the hub first."
         )
     return used, None
 
 
 class RuntimePlan(typing.NamedTuple):
-    entries: typing.List[Entry]
-    in_use: typing.List[str]
-    blocked: typing.Optional[str]
-    used: typing.List[Path]
+    entries: list[Entry]
+    in_use: list[str]
+    blocked: str | None
+    used: list[Path]
 
 
-def _identity(path: Path) -> typing.Optional[typing.Tuple[int, int]]:
+def _identity(path: Path) -> tuple[int, int] | None:
     try:
         info = os.stat(path)
     except OSError:
@@ -384,7 +382,7 @@ def plan_runtimes(support: Path, current: str, found: typing.Sequence[Launcher])
     if blocked is not None or not os.path.lexists(directory):
         return RuntimePlan([], in_use, blocked, used)
     if directory.is_symlink() or not directory.is_dir():
-        reason = "The runtime folder is not a plain folder: {}".format(directory)
+        reason = f"The runtime folder is not a plain folder: {directory}"
         return RuntimePlan([], in_use, reason, used)
     root = managed_paths.safe_path(str(directory))
     used_ids = {identity for identity in map(_identity, used) if identity is not None}
@@ -411,13 +409,13 @@ def plan_runtimes(support: Path, current: str, found: typing.Sequence[Launcher])
 
 def _log_files(
     directory: Path,
-) -> typing.Optional[typing.Tuple[Path, typing.Dict[str, typing.List[str]], typing.List[str]]]:
+) -> tuple[Path, dict[str, list[str]], list[str]] | None:
     if not os.path.lexists(directory):
         return None
     if directory.is_symlink() or not directory.is_dir():
-        raise ValueError("The logs folder is not a plain folder: {}".format(directory))
+        raise ValueError(f"The logs folder is not a plain folder: {directory}")
     resolved = managed_paths.safe_path(str(directory))
-    groups: typing.Dict[str, typing.List[str]] = {}
+    groups: dict[str, list[str]] = {}
     reports = []
     for child in sorted(os.listdir(resolved)):
         match = LOG.fullmatch(child)
@@ -428,7 +426,7 @@ def _log_files(
     return resolved, groups, reports
 
 
-def _log_lock(directory: Path, base: str) -> typing.Optional[int]:
+def _log_lock(directory: Path, base: str) -> int | None:
     """The lock a launch holds on BASE (app/launch.py), or None while one does.
 
     It is created when missing, as a launch would, so a launch that starts
@@ -439,7 +437,7 @@ def _log_lock(directory: Path, base: str) -> typing.Optional[int]:
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
-            raise ValueError("Unsafe lock file: {}".format(path))
+            raise ValueError(f"Unsafe lock file: {path}")
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as error:
@@ -471,7 +469,7 @@ def clean_logs(directory: Path, report: typing.Callable[[str], None]) -> int:
     for base, names in sorted(groups.items()):
         fd = _log_lock(resolved, base)
         if fd is None:
-            report("Kept {} (a game is writing it)".format(resolved / base))
+            report(f"Kept {resolved / base} (a game is writing it)")
             continue
         try:
             done += uninstall.remove([_file_entry(resolved / name) for name in names], report)
@@ -481,7 +479,7 @@ def clean_logs(directory: Path, report: typing.Callable[[str], None]) -> int:
     return done
 
 
-def logs_size(directory: Path, sizer: _Sizer) -> typing.Optional[int]:
+def logs_size(directory: Path, sizer: _Sizer) -> int | None:
     found = _log_files(directory)
     if found is None:
         return 0
@@ -495,7 +493,7 @@ def logs_size(directory: Path, sizer: _Sizer) -> typing.Optional[int]:
 
 def _prefixes(
     where: Locations, entries: typing.Sequence[registry.Title], found: typing.Sequence[Launcher]
-) -> typing.List[Path]:
+) -> list[Path]:
     """Every prefix an operation could hold: each title's, each folder in games/,
     and each prefix a launcher records. Only those whose folder exists can be locked."""
     candidates = [hub_paths.title_root(title.id) / "prefix" for title in entries]
@@ -520,7 +518,7 @@ def _prefixes(
     return prefixes
 
 
-def _lock(where: Locations, entries, found) -> typing.List[int]:
+def _lock(where: Locations, entries, found) -> list[int]:
     fds = operation_guard.acquire_prefixes(_prefixes(where, entries, found))
     try:
         app = operation_guard.app_lock_path(create=True)
@@ -562,7 +560,7 @@ def clean(kind: str, report: typing.Callable[[str], None] = print) -> int:
     refuses, OSError or RuntimeError when removal fails.
     """
     if kind not in KINDS:
-        raise ValueError("Unknown cleanup {!r}: use downloads, runtimes or logs.".format(kind))
+        raise ValueError(f"Unknown cleanup {kind!r}: use downloads, runtimes or logs.")
     where = locations()
     if kind == "logs":
         return clean_logs(where.logs, report)
@@ -581,7 +579,7 @@ def clean(kind: str, report: typing.Callable[[str], None] = print) -> int:
             planned, bounds = result.entries, _limits(where, entries, result.used)
         for entry in planned:
             if not uninstall._printable(str(entry.path)) or not uninstall._printable(entry.reason):
-                raise ValueError("Unsafe path in the cleanup plan: {!r}".format(str(entry.path)))
+                raise ValueError(f"Unsafe path in the cleanup plan: {str(entry.path)!r}")
             if entry.verb != "keep":
                 bounds.check(entry)
         return uninstall.remove(planned, report)
@@ -593,7 +591,7 @@ def clean(kind: str, report: typing.Callable[[str], None] = print) -> int:
 # --- Snapshot --------------------------------------------------------------
 
 
-def preview() -> typing.Optional[dict]:
+def preview() -> dict | None:
     """The snapshot's `storage` object, or None when it cannot be computed. Never raises."""
     try:
         where = locations()
@@ -616,7 +614,7 @@ def preview() -> typing.Optional[dict]:
             ],
         }
     except Exception as error:  # noqa: BLE001
-        problems.append("Cannot list the downloads: {}".format(error))
+        problems.append(f"Cannot list the downloads: {error}")
     runtimes: dict = {"current": current, "items": [], "inUse": [current], "blocked": None}
     try:
         plan = plan_runtimes(where.support, current, launchers(where.support))
@@ -633,13 +631,13 @@ def preview() -> typing.Optional[dict]:
             blocked=plan.blocked,
         )
     except Exception as error:  # noqa: BLE001
-        runtimes["blocked"] = "Cannot check the runtimes: {}".format(error)
+        runtimes["blocked"] = f"Cannot check the runtimes: {error}"
         problems.append(runtimes["blocked"])
     logs: dict = {"bytes": None, "path": str(where.logs)}
     try:
         logs["bytes"] = logs_size(where.logs, sizer)
     except Exception as error:  # noqa: BLE001
-        problems.append("Cannot list the logs: {}".format(error))
+        problems.append(f"Cannot list the logs: {error}")
     return {
         "downloads": downloads,
         "runtimes": runtimes,
@@ -648,7 +646,7 @@ def preview() -> typing.Optional[dict]:
     }
 
 
-def main(argv: typing.Optional[typing.List[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("command", choices=("clean",))
     parser.add_argument("kind")
@@ -658,7 +656,7 @@ def main(argv: typing.Optional[typing.List[str]] = None) -> int:
             print("Nothing to remove.")
         return 0
     except operation_guard.Busy:
-        print("error: {}".format(BUSY), file=sys.stderr)
+        print(f"error: {BUSY}", file=sys.stderr)
         return operation_guard.EXIT_BUSY
     except (
         OSError,
@@ -669,7 +667,7 @@ def main(argv: typing.Optional[typing.List[str]] = None) -> int:
     ) as error:
         message = str(error)
         shown = message if uninstall._printable(message) else repr(message)
-        print("error: {}".format(shown), file=sys.stderr)
+        print(f"error: {shown}", file=sys.stderr)
         return 1
 
 

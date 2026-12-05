@@ -44,9 +44,9 @@ def _same(left: Path, right: Path) -> bool:
         return False
 
 
-def _taken(title: registry.Title, titles: typing.Sequence[registry.Title]) -> typing.Dict[str, str]:
+def _taken(title: registry.Title, titles: typing.Sequence[registry.Title]) -> dict[str, str]:
     """{key: other title's name} for every app name another title has or would have."""
-    taken: typing.Dict[str, str] = {}
+    taken: dict[str, str] = {}
     for other in titles:
         if other.id == title.id:
             continue
@@ -69,7 +69,7 @@ def _move(source: Path, target: Path) -> None:
         managed_paths.rename_exclusive(source, target)
 
 
-def _write_name(root: Path, base: typing.Optional[str]) -> None:
+def _write_name(root: Path, base: str | None) -> None:
     """Record BASE in ROOT's app-name file atomically, or remove the file for None."""
     path = root / names.FILE
     if base is None:
@@ -79,7 +79,7 @@ def _write_name(root: Path, base: typing.Optional[str]) -> None:
             pass
         return
     root.mkdir(parents=True, exist_ok=True)
-    temporary = root / ".{}.{}".format(names.FILE, secrets.token_hex(4))
+    temporary = root / f".{names.FILE}.{secrets.token_hex(4)}"
     descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
     try:
         with os.fdopen(descriptor, "wb") as stream:
@@ -95,7 +95,7 @@ def _write_name(root: Path, base: typing.Optional[str]) -> None:
         raise
 
 
-def rename(root: str, game_app: str, settings_app: str, name: typing.Optional[str]) -> Result:
+def rename(root: str, game_app: str, settings_app: str, name: str | None) -> Result:
     """Give the title's apps the names NAME gives (None: the registry's).
 
     Raises ValueError/OSError (or RegistryError) and changes nothing when a
@@ -140,7 +140,7 @@ def rename(root: str, game_app: str, settings_app: str, name: typing.Optional[st
     if all(source.name == target.name for source, target in pairs) and file_current:
         return Result(targets[0], targets[1], False)
 
-    moved: typing.List[typing.Tuple[Path, Path]] = []
+    moved: list[tuple[Path, Path]] = []
     try:
         for source, target in pairs:
             if source.name == target.name:
@@ -158,7 +158,7 @@ def rename(root: str, game_app: str, settings_app: str, name: typing.Optional[st
     return Result(targets[0], targets[1], bool(moved))
 
 
-def main(argv: typing.Optional[typing.List[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("command", choices=("rename",))
     parser.add_argument("root")

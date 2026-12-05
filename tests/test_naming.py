@@ -34,7 +34,7 @@ PATTERNS = {
 
 # Each entry: why it may keep an old name, and (file glob, line regex or None for
 # the whole file). Drop an entry and the test names every line it covered.
-ALLOWED: typing.Dict[str, typing.List[typing.Tuple[str, typing.Optional[str]]]] = {
+ALLOWED: dict[str, list[tuple[str, str | None]]] = {
     "legacy-names modules: the one place each layer recognises earlier names": [
         ("src/shell/lib/legacy.sh", None),
         ("src/python/trackmania_mac/legacy.py", None),
@@ -63,7 +63,7 @@ def allowed(path: str, line: str) -> bool:
     return False
 
 
-def scan(root: Path, paths: typing.Iterable[str]) -> typing.List[str]:
+def scan(root: Path, paths: typing.Iterable[str]) -> list[str]:
     """`path:line: kind` for every old name outside ALLOWED."""
     found = []
     rules = {kind: re.compile(pattern) for kind, pattern in PATTERNS.items()}
@@ -77,11 +77,11 @@ def scan(root: Path, paths: typing.Iterable[str]) -> typing.List[str]:
         for number, line in enumerate(text.splitlines(), 1):
             for kind, rule in rules.items():
                 if rule.search(line) and not allowed(path, line):
-                    found.append("{}:{}: {}".format(path, number, kind))
+                    found.append(f"{path}:{number}: {kind}")
     return found
 
 
-def project_files() -> typing.List[str]:
+def project_files() -> list[str]:
     result = subprocess.run(
         ["git", "-C", str(ROOT), "ls-files", "-co", "--exclude-standard"],
         capture_output=True,

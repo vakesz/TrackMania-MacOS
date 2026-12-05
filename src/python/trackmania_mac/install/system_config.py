@@ -83,13 +83,13 @@ PC3_QUALITY_TOKENS = ["1", "True", "0", "3", "3", "3", "3", "3"]
 _INT_MAX = 0x7FFFFFFF
 
 
-def _chunk(ident: str, tokens: typing.List[str]) -> typing.List[str]:
+def _chunk(ident: str, tokens: list[str]) -> list[str]:
     """A text-GBX chunk: id, skip marker, byte length of its tokens with CRLFs, tokens."""
     length = sum(len(token.encode("ascii")) + 2 for token in tokens)
     return [ident, SKIP, str(length)] + tokens
 
 
-def _size(settings: typing.Mapping[str, object]) -> typing.Tuple[int, int]:
+def _size(settings: typing.Mapping[str, object]) -> tuple[int, int]:
     # Signed 32-bit GBX integers, the limits game_profile.generate checks too:
     # an encoding limit, not a claim about resolutions the game supports.
     values = []
@@ -113,7 +113,7 @@ def text_2006(settings: typing.Mapping[str, object]) -> bytes:
     return TEXT_2006_HEADER + "\r\n".join(tokens).encode("ascii")
 
 
-GENERATORS: typing.Dict[str, typing.Callable[[typing.Mapping[str, object]], bytes]] = {
+GENERATORS: dict[str, typing.Callable[[typing.Mapping[str, object]], bytes]] = {
     "text-2006": text_2006,
 }
 
@@ -124,7 +124,7 @@ def generate(format_name: str, settings: typing.Mapping[str, object]) -> bytes:
     return GENERATORS[format_name](settings)
 
 
-def _read_small_file(path: pathlib.Path) -> typing.Optional[bytes]:
+def _read_small_file(path: pathlib.Path) -> bytes | None:
     """The bytes of a regular file of at most MAX_READ bytes, never through a symlink."""
     try:
         descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -228,7 +228,7 @@ def seed(game_dir: str, name: str, data: bytes) -> bool:
             os.unlink(temporary)
 
 
-def main(argv: typing.Optional[typing.List[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
     command = commands.add_parser("seed")

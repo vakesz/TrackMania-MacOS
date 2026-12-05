@@ -243,6 +243,62 @@ def _user_reg_has(lines, header, name, literal):
     return keys == 1 and values == 1
 
 
+MAC_DRIVER_KEY = r"HKCU\Software\Wine\Mac Driver"
+
+
+def _retina_value(prefix):
+    """RetinaMode as user.reg records it ("" when it records none); None if unsure."""
+    text = _settled_user_reg(prefix)
+    if text is None:
+        return None
+    header = "[" + MAC_DRIVER_KEY[len("HKCU\\") :].replace("\\", "\\\\") + "]"
+    inside = False
+    for line in text.split("\n"):
+        if line.startswith("["):
+            inside = line == header or line.startswith(header + " ")
+        elif inside and line.startswith('"RetinaMode"='):
+            return line[len('"RetinaMode"=') :]
+    return ""
+
+
+def _retina_command(prefix, retina):
+    """The `reg` command that makes RetinaMode match RETINA, or None for none.
+
+    The Mac driver reads RetinaMode only from this key, never per program, and
+    expects every process in the prefix to agree (dlls/winemac.drv/macdrv_main.c).
+    "on" always asks for "y" (_unapplied drops it when user.reg has it). "off"
+    removes a value the driver reads as on (its IS_OPTION_TRUE: y, t or 1 first)
+    and leaves the registry alone otherwise, also when user.reg cannot be trusted.
+    """
+    if retina == "on":
+        return ["reg", "add", MAC_DRIVER_KEY, "/v", "RetinaMode", "/t", "REG_SZ", "/d", "y", "/f"]
+    if retina == "off":
+        value = _retina_value(prefix)
+        if value and value.startswith('"') and value[1:2].lower() in ("y", "t", "1"):
+            return ["reg", "delete", MAC_DRIVER_KEY, "/v", "RetinaMode", "/f"]
+    return None
+
+
+def _wait_for_server(server, env, deadline, interrupted):
+    """Wait until the prefix's wineserver, started by a registry write, has exited."""
+    process = subprocess.Popen(
+        [str(server), "-w"],
+        env=env,
+        close_fds=True,
+        start_new_session=True,
+        stdin=subprocess.DEVNULL,
+    )
+    try:
+        status = _wait(process, deadline, interrupted, "Wine preparation deadline expired")
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+    # As in _cleanup: 1 also means no server was running.
+    if status not in (0, 1):
+        raise ValueError("wineserver -w failed with status {}".format(status))
+
+
 def _unapplied(prefix, preparation):
     """Drop `reg add` commands whose value user.reg already holds, exactly."""
     wanted = [(args, _user_reg_expectation(args)) for args in preparation]
@@ -365,6 +421,7 @@ def run(
     redirect=None,
     redirect_except=(),
     cwd=None,
+    retina=None,
 ):
     """Return 0/1 for a confirmed target exit; raise on supervision failure.
 
@@ -378,6 +435,10 @@ def run(
     stopped unless one of its arguments starts with a redirect_except switch;
     the prefix is then shut down and run returns REDIRECTED.
     Optional audio/settings registry writes share the native startup deadline.
+    retina "on" sets the Wine Mac driver's RetinaMode; "off" removes a RetinaMode
+    that is on and writes nothing otherwise. When either changed the registry,
+    the prefix's wineserver is waited for before the launch, so no Wine process
+    the registry write started keeps the old value (see _retina_command).
     main() maps failures to CLI dispositions. Call on the main thread because
     run and stop temporarily handle SIGINT, SIGTERM and SIGHUP.
     """
@@ -389,6 +450,8 @@ def run(
         raise ValueError("run requires an executable")
     if audio not in (None, "on", "off"):
         raise ValueError("Audio must be on or off")
+    if retina not in (None, "on", "off"):
+        raise ValueError("Retina must be on or off")
     if type(settings) is not bool:
         raise ValueError("Settings must be a boolean")
     if settings and PureWindowsPath(command[0]).name in ("", ".", ".."):
@@ -458,6 +521,9 @@ def run(
                         "/f",
                     ]
                 )
+            retina_command = _retina_command(prefix, retina)
+            if retina_command is not None:
+                preparation.append(retina_command)
             if settings:
                 # The Nvidia PCI spoof was qualified only for these launchers
                 # (TMNF and its TMU sibling share the binary; Sunrise eXtreme).
@@ -488,7 +554,8 @@ def run(
                         preparation.append(
                             ["reg", "add", key, "/v", name, "/t", "REG_DWORD", "/d", value, "/f"]
                         )
-            for registry_args in _unapplied(prefix, preparation):
+            unapplied = _unapplied(prefix, preparation)
+            for registry_args in unapplied:
                 _check_interrupt(interrupted)
                 if time.monotonic() >= startup_deadline:
                     raise TimeoutError("Wine preparation deadline expired")
@@ -518,6 +585,8 @@ def run(
                             raise RuntimeError("Wine preparation process could not be stopped")
                 if status:
                     raise ValueError("Wine preparation failed with status {}".format(status))
+            if retina_command is not None and any(args is retina_command for args in unapplied):
+                _wait_for_server(server, env, startup_deadline, interrupted)
             _check_interrupt(interrupted)
             remaining = startup_deadline - time.monotonic()
             if remaining <= 0:
@@ -661,6 +730,7 @@ def main(argv=None):
     launch.add_argument("--watch", action="append", default=[])
     launch.add_argument("--desktop")
     launch.add_argument("--audio", choices=("on", "off"))
+    launch.add_argument("--retina", choices=("on", "off"))
     launch.add_argument("--settings", action="store_true")
     launch.add_argument("--redirect")
     launch.add_argument("--redirect-except", action="append", default=[])
@@ -687,6 +757,7 @@ def main(argv=None):
             args.redirect,
             args.redirect_except,
             args.cwd,
+            args.retina,
         )
     except InterruptedError as error:
         _log(error.args[1] if len(error.args) > 1 else str(error))

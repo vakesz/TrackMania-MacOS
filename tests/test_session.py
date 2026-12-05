@@ -494,6 +494,41 @@ class SessionTests(unittest.TestCase):
         self.last_reg_args = [call["args"] for call in calls if call["args"][0] == "reg"]
         return [call["args"][4] for call in calls if call["args"][0] == "reg"], result
 
+    MAC_DRIVER_KEY = r"Software\\Wine\\Mac Driver"
+
+    def test_retina_is_written_only_when_it_changes_and_then_waits_for_the_server(self):
+        cases = (
+            # (option, RetinaMode in user.reg, expected reg action, waited)
+            ("on", None, "add", True),
+            ("on", '"y"', None, False),
+            ("off", None, None, False),
+            ("off", '"n"', None, False),
+            ("off", '"Y"', "delete", True),
+            ("off", '"1"', "delete", True),
+        )
+        for option, value, action, waited in cases:
+            with self.subTest(option=option, value=value):
+                (self.home / "server.jsonl").unlink(missing_ok=True)
+                if value is None:
+                    self.write_user_reg((self.DRIVERS_KEY, ['"Audio"="coreaudio"']))
+                else:
+                    self.write_user_reg((self.MAC_DRIVER_KEY, ['"RetinaMode"=' + value]))
+                writes, _ = self.registry_writes(("--retina", option))
+                self.assertEqual(writes, ["RetinaMode"] if action else [])
+                if action:
+                    self.assertEqual(self.last_reg_args[0][1], action)
+                    self.assertEqual(self.last_reg_args[0][2], r"HKCU\Software\Wine\Mac Driver")
+                options = [call["option"] for call in self.server_calls()]
+                self.assertEqual(options, (["-w"] if waited else []) + ["-k", "-w"])
+
+    def test_no_retina_option_never_touches_the_mac_driver(self):
+        self.write_user_reg((self.MAC_DRIVER_KEY, ['"RetinaMode"="y"']))
+        writes, _ = self.registry_writes(("--audio", "on"))
+        self.assertNotIn("RetinaMode", writes)
+        self.assertEqual([call["option"] for call in self.server_calls()], ["-k", "-w"])
+        result = self.cli(options=["--retina", "maybe"])
+        self.assertEqual(result.returncode, 2)
+
     def test_values_already_in_user_reg_are_not_written_again(self):
         self.full_user_reg()
         self.assertEqual(self.registry_writes()[0], [])

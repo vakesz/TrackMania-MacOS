@@ -19,7 +19,7 @@ struct TrackManiaHubApp: App {
     var body: some Scene {
         Window("TrackMania Mac", id: "hub") {
             HubRootView(model: model, updates: updates, showWelcome: $showWelcome)
-                .frame(minWidth: 900, minHeight: 600)
+                .frame(minWidth: 760, minHeight: 520)
                 .modifier(QuietWindowTitle())
                 .onAppear { appDelegate.model = model }
         }

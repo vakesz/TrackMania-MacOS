@@ -61,20 +61,26 @@ struct IncludesRow: View {
     let items: [String]
 
     var body: some View {
-        HStack(spacing: HubSpacing.xxSmall + 2) {
-            ForEach(items, id: \.self) { item in
-                Text(item)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .padding(.horizontal, HubSpacing.xSmall)
-                    .padding(.vertical, 3)
-                    .background(.quaternary.opacity(0.6), in: Capsule())
-            }
+        // In a narrow window the badges stack rather than cut their text.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: HubSpacing.xxSmall + 2) { badges }
+            VStack(alignment: .leading, spacing: HubSpacing.xxSmall) { badges }
         }
         .help(String(localized: "Installed with the game"))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(String(localized: "Includes \(items.formatted(.list(type: .and)))"))
+    }
+
+    private var badges: some View {
+        ForEach(items, id: \.self) { item in
+            Text(item)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .padding(.horizontal, HubSpacing.xSmall)
+                .padding(.vertical, 3)
+                .background(.quaternary.opacity(0.6), in: Capsule())
+        }
     }
 }
 

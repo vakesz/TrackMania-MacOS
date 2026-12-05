@@ -110,7 +110,11 @@ run the shared platform setup, then use the hub's import action.
   "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/cli/trackmania-mac" d9vk
   if test "${1:-}" = "setup"; then
     say "Platform setup complete (runtime, prefix, DirectX, D9VK)."
-    say "Provide the retail game image, then run src/shell/cli/trackmania-mac doctor to verify."
+    case "$TRACKMANIA_MAC_TITLE_INSTALLER" in
+      steam-copy) say "Provide the Steam game folder, then run src/shell/cli/trackmania-mac doctor to verify." ;;
+      archive) say "Provide the game archive, then run src/shell/cli/trackmania-mac doctor to verify." ;;
+      *) say "Provide the retail game image, then run src/shell/cli/trackmania-mac doctor to verify." ;;
+    esac
     return
   fi
 

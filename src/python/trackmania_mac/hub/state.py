@@ -184,11 +184,12 @@ def _game_ready(title: registry.Title, paths: hub_paths.TitlePaths, prefix: path
         and title.game_exe_sha256
         and not _pin_ok(paths.game_exe, title.game_exe_sha256)
     ):
-        again = (
-            "Install from the archive again"
-            if title.installer == registry.ARCHIVE_INSTALLER
-            else "Run the retail installer again"
-        )
+        if title.source_url:
+            again = "Choose Download and Install again"
+        elif title.installer == registry.ARCHIVE_INSTALLER:
+            again = "Install from the archive again"
+        else:
+            again = "Run the retail installer again"
         return Probe(
             False,
             f"Installed; the remaining install steps are not finished. {again} to finish them.",

@@ -712,7 +712,9 @@ class HubBackendTests(unittest.TestCase):
             paths = mock.Mock(game_exe=game)
             unfinished = state._game_ready(title, paths, prefix)
             self.assertFalse(unfinished.ready)
-            self.assertIn("Install from the archive again", unfinished.note)
+            self.assertIn("Choose Download and Install again", unfinished.note)
+            picked = state._game_ready(title._replace(source_url=None), paths, prefix)
+            self.assertIn("Install from the archive again", picked.note)
             pinned = title._replace(game_exe_sha256=hashlib.sha256(b"unflagged").hexdigest())
             self.assertTrue(state._game_ready(pinned, paths, prefix).ready)
 

@@ -248,8 +248,9 @@ title's `source_url`).
     The root folder is "TrackMania Original Exchange tracks". It is unofficial
     and trusted only through its pinned hash. The hub keeps it as
     `TrackMania-Original-Exchange-tracks.zip` in its cache.
-  - 25322 entries, 24698 of them `.Challenge.Gbx` files. The hub unpacks only
-    those, into the saves folder's `GameData/Tracks/Challenges/Downloaded`, and
+  - 25322 entries, 24698 of them `.Challenge.Gbx` files; 11 of those have
+    names that start with a dot and are skipped. The hub unpacks the other
+    24687 into the saves folder's `GameData/Tracks/Challenges/Downloaded` and
     skips the rest. The tracks it unpacks are about 129 MB.
 - See "TrackMania Original" in `docs/runtime.md` for what the import does.
 

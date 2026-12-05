@@ -60,6 +60,8 @@ def main(argv=None) -> int:
                 "--window-size": arguments.window_size,
                 "--audio": arguments.audio,
                 "--x87": arguments.x87,
+                "--resolution": arguments.resolution,
+                "--frame-rate": arguments.frame_rate,
             },
             app_name=arguments.app_name,
             reset_app_name=arguments.reset_app_name,

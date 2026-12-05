@@ -10,7 +10,9 @@ action: a fresh install would otherwise start beside the old one.
 
 `storage` (trackmania_mac.guard.storage) sizes what the Settings window can clean,
 and each title's `launchOptions` are the game defaults its installed launcher
-records; both are read without running anything. `appNames` are the names of
+records; both are read without running anything. `controllers`
+(trackmania_mac.hub.controllers) lists the connected controllers Wine can pass
+to the games; it asks `ioreg` for about a second at most and never starts Wine. `appNames` are the names of
 its installed apps, which `rename-apps` changes (trackmania_mac.app.names).
 """
 
@@ -24,8 +26,10 @@ from trackmania_mac.app import launcher_config
 from trackmania_mac.guard import relocate
 from trackmania_mac.guard import storage
 from trackmania_mac.guard import uninstall
+from trackmania_mac.install import display_config
 from trackmania_mac.install import version as project_version
 
+from . import controllers
 from . import paths as hub_paths
 from . import registry
 from . import state
@@ -134,7 +138,12 @@ LAUNCH_FIELDS = (
     ("AUDIO", "audio"),
     ("X87", "x87"),
     ("RENDERER", "renderer"),
+    ("RESOLUTION", "resolution"),
+    ("FRAME_RATE", "frameRate"),
 )
+# A launcher whose own code has this file applies the display presets; an older
+# one ignores them until the apps are updated.
+PRESETS_MODULE = pathlib.Path("src/python/trackmania_mac/install/display_config.py")
 REINSTALL = "Reinstall the Game and Settings apps from the hub to change them here."
 
 
@@ -178,6 +187,22 @@ def launch_options(launcher: pathlib.Path) -> typing.Optional[dict]:
 
 
 NO_LAUNCHER = "The launcher support files are missing. " + REINSTALL
+
+
+def display_presets(title: registry.Title, paths: hub_paths.TitlePaths) -> dict:
+    """Whether the Resolution preset can change this title's settings file, and
+    whether its installed launcher applies the display presets at all.
+
+    Only the file's header is read: a file the game wrote in a form the hub
+    cannot change (the Forever engine's compressed body, say) is unsupported.
+    """
+    found = display_config.target(title, str(paths.game_dir), str(paths.userdata))
+    try:
+        supported = found is not None and display_config.editable(found)
+    except (OSError, ValueError):
+        supported = False
+    ready = paths.launcher.is_dir() and (paths.launcher / PRESETS_MODULE).is_file()
+    return {"resolutionSupported": supported, "presetsReady": ready}
 
 
 def app_names(
@@ -259,6 +284,8 @@ def title_payload(
     active = state.session_active(resolved.prefix)
     removal = uninstall.preview(title, resolved)
     options = launch_options(resolved.launcher)
+    if options is not None:
+        options.update(display_presets(title, resolved))
     return {
         "id": title.id,
         "name": title.name,
@@ -394,6 +421,7 @@ def snapshot() -> dict:
             "hubVersion": _hub_version(),
             "migration": moving,
             "storage": storage.preview(),
+            "controllers": controllers.payload(),
             "titles": [],
             "error": str(failure),
         }
@@ -414,6 +442,7 @@ def snapshot() -> dict:
         "hubVersion": _hub_version(),
         "migration": moving,
         "storage": storage.preview(),
+        "controllers": controllers.payload(),
         "titles": payloads,
     }
     if error is not None:

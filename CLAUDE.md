@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Runtime (patched Wine + D9VK + MoltenVK + x87sidecar) and native Swift hub app for a collection of TrackMania games on Apple Silicon. `tmnf` (Nations Forever), `tmu` (United Forever), `tmn-eswc` (Nations ESWC), `tm-sunrise-extreme` (Sunrise eXtreme) and `tm-original` (TrackMania Original) are the supported title ids, and the others are unsupported.
+Runtime (patched Wine + D9VK + DXVK d3d11/dxgi + MoltenVK + x87sidecar) and native Swift hub app for a collection of TrackMania games on Apple Silicon. `tmnf` (Nations Forever), `tmu` (United Forever), `tmn-eswc` (Nations ESWC), `tm-sunrise-extreme` (Sunrise eXtreme) and `tm-original` (TrackMania Original) and `tm-2020` (Trackmania 2020, through Ubisoft Connect) are the supported title ids, and the others are unsupported.
 
 ## Commands
 
@@ -17,7 +17,7 @@ Runtime (patched Wine + D9VK + MoltenVK + x87sidecar) and native Swift hub app f
 ## Architecture rules
 
 - Layers: Swift hub → `trackmania-mac hub snapshot|run|migrate|clean` → shell CLI (`src/shell/`) → Python (`src/python/trackmania_mac/`) → runtime. Each layer calls the one below and never duplicates its rules.
-- The Swift hub is a pure UI adapter: it only calls `trackmania-mac hub snapshot` (read-only, never starts Wine), `trackmania-mac hub run TITLE ACTION [flags]` (flags in `docs/hub-app.md`), `trackmania-mac hub migrate` and `trackmania-mac hub clean downloads|runtimes|logs`. No install logic in Swift. Contract: `docs/hub-app.md`; changing it means updating `hub/{snapshot,run,__main__}.py`, Swift `HubModels.swift`/`HubStorage.swift`/`HubBackend.swift`, `tests/fixtures/hub/snapshot.json` (regenerate with `UPDATE_HUB_FIXTURE=1 uv run --frozen --group test pytest -q tests/test_hub_backend.py -k fixture`) and both test suites.
+- The Swift hub is a pure UI adapter: it only calls `trackmania-mac hub snapshot` (read-only, never starts Wine), `trackmania-mac hub run TITLE ACTION [flags]` (flags in `docs/hub-app.md`, including `--openplanet on|off` for `install`), `trackmania-mac hub migrate` and `trackmania-mac hub clean downloads|runtimes|logs`. No install logic in Swift. Contract: `docs/hub-app.md`; changing it means updating `hub/{snapshot,run,__main__}.py`, Swift `HubModels.swift`/`HubStorage.swift`/`HubBackend.swift`, `tests/fixtures/hub/snapshot.json` (regenerate with `UPDATE_HUB_FIXTURE=1 uv run --frozen --group test pytest -q tests/test_hub_backend.py -k fixture`) and both test suites.
 - `config/titles/*.json` is the only source of title facts: app names, bundle IDs, executables and installers (default paths derive from the title id; the `legacy_*` fields are read only by the migration). Swift sees it only via the snapshot. Set `TRACKMANIA_MAC_TITLE` before computing any title-dependent path.
 - Shell: prefix-mutating commands go through `require_owned_prefix` + `guard_prefix_operation`; close `TRACKMANIA_MAC_OPERATION_FD` before exec'ing wine/wineserver so a detached wineserver doesn't hold the lock.
 - Every default location is under `~/Library/TrackManiaMacOS` (`games/<id>/prefix`, `saves/<id>`, `runtime/<version>`, `launchers/`, `icons/`, `cache`, `logs`); `hub/paths.py` and `src/shell/lib/common.sh` compute them and must agree.
@@ -34,6 +34,11 @@ Runtime (patched Wine + D9VK + MoltenVK + x87sidecar) and native Swift hub app f
 - `tests/test_naming.py` fails on a stray old name (`tmnf` package or CLI, `TMNF_*`, `.tmnf-*`, `local.tmnf.*`, `MacTMNF`) outside its labelled allow-list. Only the title id `tmnf` and what derives from it keep the name.
 - Names of earlier releases are recognised only in `src/python/trackmania_mac/legacy.py`, `src/shell/lib/legacy.sh` and `src/swift/Sources/TrackManiaHub/HubLegacy.swift` (the current marker names are in `trackmania_mac/markers.py`); the allow-list also covers the registry's `legacy_*` fields and test fixtures.
 - Runtime patches apply in sorted filename order from `patches/<component>/`.
+- `patches/dxvk-x32/0001-*.patch` and `patches/dxvk-x64/0001-*.patch` are byte-identical (the two components exist so each gets the right patch set in sorted order).
+- The `connect-idle.c` MinGW flags in `.github/workflows/check.yml` must match `runtime_builder.CONNECT_IDLE_CFLAGS`.
+- The Ubisoft Connect and Openplanet installers are the only downloads not pinned by hash (`install/unpinned.py`): https, a host allow-list and an Authenticode check instead. Say so in `docs/download-links.md` and label the exception in `tests/test_supply_chain.py`. Pin everything else.
+- Every Wine patch that changes behaviour for older titles has an off-switch, set in `src/shell/lib/common.sh` for titles without the `wine_fast_paths` registry flag. A new global Wine patch needs a switch and a line there.
+- `~/Documents` is read only while migrating a Trackmania2020-MacOS install, never at install, because the read triggers macOS's privacy prompt.
 
 ## Conventions
 

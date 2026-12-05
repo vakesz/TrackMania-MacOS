@@ -5,7 +5,7 @@ Mac hub, installs and launches a collection of TrackMania titles and sets up
 what they need: a patched Windows compatibility layer (Wine), DirectX and, for
 Nations and United Forever, the Competition Patch. You don't need Windows, a
 virtual machine or developer tools. Nations Forever, United Forever, Nations
-ESWC, Sunrise eXtreme and TrackMania Original are supported and the other games
+ESWC, Sunrise eXtreme, TrackMania Original and Trackmania (2020) are supported and the other games
 are listed but unsupported (see
 [Which games work?](#which-games-work)).
 
@@ -22,8 +22,9 @@ Games and Microsoft DirectX are downloaded from their original hosts or supplied
 by you. They are not redistributed here.
 
 > [!NOTE]
-> Looking for Trackmania 2020? [Trackmania2020-MacOS](https://github.com/V-Roman-V/Trackmania2020-MacOS) is a separate community project, inspired by this one.  
-> It isn't part of this hub for now, but it could be integrated later.
+> Trackmania (2020) installs through Ubisoft Connect and needs a Ubisoft account. Read
+> [Trackmania (2020)](docs/tm-2020.md), including [About the sign-in](docs/tm-2020.md#about-the-sign-in),
+> before you install it.
 
 ## What you need
 
@@ -93,14 +94,16 @@ rate overlay enabled (`DXVK_HUD=fps,frametimes`).
 | TrackMania 2 Stadium (`tm-stadium`) | 🔴 |
 | TrackMania 2 Valley (`tm-valley`) | 🔴 |
 | TrackMania 2 Lagoon (`tm-lagoon`) | 🔴 |
-| Trackmania 2020 (`tm-2020`) | 🔴 |
+| Trackmania (2020) (`tm-2020`) | 🟢 |
 
 🟢 **Supported**: the game installs and plays, and changes are developed and
 checked against it. 🟠 **Provisional**: the title installs, but graphics, copy
 protection, online play and full gameplay have not been tested enough under
 Wine to call it supported; no title is provisional today. 🔴 **Unsupported**:
 the title is listed for completeness but is not expected to run yet. See [the
-hub guide](docs/hub-app.md) for where each game comes from and other details.
+hub guide](docs/hub-app.md) for where each game comes from and other details,
+and [Trackmania (2020)](docs/tm-2020.md) for the one title that installs
+through Ubisoft Connect.
 Reports of what works and what doesn't on a supported title are welcome as
 [issues](https://github.com/vakesz/TrackMania-MacOS/issues).
 
@@ -376,7 +379,9 @@ This project's own scripts, tests and build tooling use the MIT license; see
 code retain their upstream licenses, and each runtime archive carries their
 notices in its `licenses` directory next to the corresponding source archive
 (see [licenses/README.md](licenses/README.md)). The license does not cover the
-TrackMania games, Competition Patch, CoreMod, DirectX or Apple software.
+TrackMania games, Competition Patch, CoreMod, Ubisoft Connect, Openplanet, DirectX or Apple software.
+The Trackmania (2020) patches and helper come from Trackmania2020-MacOS and
+keep its licenses (see [licenses/README.md](licenses/README.md)).
 OpenAL Soft (LGPL 2.1 or later) is downloaded from its official release during
 installation, not bundled; its license is installed next to it in the game
 directory.
@@ -393,6 +398,8 @@ This runtime is thin glue over other people's hard work. With gratitude to:
 - [athei](https://github.com/athei)'s [x87sidecar](https://github.com/athei/x87sidecar) and cooperative Wine handshake, which keep the Forever games' 24-bit x87 math intact under Rosetta.
 - [donadigo](https://donadigo.com)'s TrackMania Competition Patch, and [tomashu](https://tomashu.pages.dev)'s TMLoader and CoreMod, which make online play current.
 - GnuTLS, Nettle, GMP, libtasn1, libunistring, FreeType and mingw-w64, which the runtime links or is built with.
+- [Trackmania2020-MacOS](https://github.com/V-Roman-V/Trackmania2020-MacOS) for the Trackmania (2020) support: its Wine patches, DXVK patches, Ubisoft Connect idle helper, sign-in workaround and how to set up Connect under Wine. See [licenses/README.md](licenses/README.md).
+- [MetalSharp](https://github.com/metalsharp/MetalSharp) for working out the sign-in workaround, and [Openplanet](https://openplanet.dev) for its plugin platform.
 - Nadeo and Ubisoft for the TrackMania games.
 
 Trademarks and game content belong to their owners. This is an unofficial community project, not affiliated with Nadeo or Ubisoft.

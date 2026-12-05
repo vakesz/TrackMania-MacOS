@@ -869,6 +869,68 @@ pinned by hash, exists for it (the overlay above). So the hub offers only
 eXtreme. What you give up is the exact 1.4.6 version and network play with
 plain Sunrise 1.4.6 players, whose official servers are offline anyway.
 
+## Trackmania (2020)
+
+Applies to: `tm-2020`, the one title that runs Ubisoft Connect and a 64-bit game
+through DXVK's d3d11 and dxgi. Older titles keep their D3D9 path. The patches
+below come from Trackmania2020-MacOS, rebased onto this runtime's pinned Wine.
+Each has an off-switch, and `lib/common.sh` sets the switches in the environment
+of every title without the `wine_fast_paths` registry flag (all other titles), so
+those run as before. A value you set yourself wins. A smoke pass of every older
+title on this runtime is still needed.
+<!-- T6: confirm the switch names and the rule against the final common.sh and patches -->
+
+### Wine patches
+
+- **Wine 0013, Rosetta far call return.** <!-- T6: per-patch paragraph from t2-runtime: what it changes, why, off-switch WINE_WOW64_FAR_JMP=1, probe -->
+- **Wine 0014, drawing on other processes' windows.** <!-- T6: per-patch paragraph from t2-runtime -->
+- **Wine 0015, WebGL on d3d11 for Connect's GPU process.** <!-- T6: per-patch paragraph from t2-runtime -->
+- **Wine 0016, batched Vulkan calls.** <!-- T6: per-patch paragraph from t2-runtime; off-switch WINEVULKAN_NO_BATCH -->
+- **Wine 0017, counter without a system call.** <!-- T6: per-patch paragraph from t2-runtime; off-switch WINE_QPC_NO_TSC -->
+- **Wine 0018, immediate queue wait from shared memory.** <!-- T6: per-patch paragraph from t2-runtime; off-switch WINE_MSGWAIT_ASK_SERVER -->
+
+### DXVK patches
+
+`d3d11.dll` and `dxgi.dll` are built from the same DXVK revision as D9VK, as the
+components `dxvk-x32` and `dxvk-x64`.
+
+- **dxvk-x32 and dxvk-x64 0001, adapter description.** <!-- T6: per-patch paragraph from t2-runtime: the whole description is copied so the spoofed GPU name reaches the page -->
+- **dxvk-x64 0002, shader forms Metal rejects.** <!-- T6: per-patch paragraph from t2-runtime -->
+- **dxvk-x64 0003, stand-in vertex shaders for two geometry shaders.** <!-- T6: per-patch paragraph from t2-runtime; Metal has no geometry shaders -->
+- **dxvk-x64 0004, descriptor sets in batches.** <!-- T6: per-patch paragraph from t2-runtime -->
+
+### DXVK settings
+
+`config/dxvk.conf` has two sections for this title. `[UplayWebCore.exe]` makes
+Connect's browser report an AMD Radeon RX 6800 XT, turns the state cache off in
+Connect's folder and turns async shader compilation off, which would otherwise skip
+WebGL draws during the sign-in check. `[Trackmania.exe]` keeps async on for the
+game, which sees your Mac's real graphics. See
+[About the sign-in](tm-2020.md#about-the-sign-in) for why.
+
+### Ubisoft Connect idle helper
+
+`trackmania-mac-connect-idle.exe` runs beside Connect while you play. Connect
+keeps redrawing its window behind the game, which cost more than a CPU core, and
+the helper stops that while the game is running.
+<!-- T6: confirm what the helper does exactly (minimises the window? only while Trackmania.exe runs?) -->
+Play starts it, and a named mutex keeps a second copy from starting.
+
+### MoltenVK
+
+This runtime pins a different MoltenVK revision from the one the upstream project
+measured on (v1.4.2), so its frame rates may differ.
+<!-- T6: confirm revisions; ours 5189f8de per DESIGN D.6 -->
+
+### Other settings for this title
+
+Connect runs in a prefix with the OpenGL renderer, no crash dialog, and Connect's
+browser composited in software. Play does not use the x87 translator, the session
+supervisor or a virtual desktop. Connect's output goes to a log file that
+diagnostics reports leave out, because it can hold account details and download
+links.
+<!-- T6: confirm the connect log file name and registry values against the final connect.sh -->
+
 ## Troubleshooting
 
 Start with `make doctor`, which checks the title in `TRACKMANIA_MAC_TITLE` (default

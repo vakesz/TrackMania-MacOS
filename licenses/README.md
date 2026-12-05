@@ -26,3 +26,17 @@ recorded in `build-info.json`.
 
 The build also collects the licenses and notices from each bundled library's
 pinned source tree. Review compiler runtime notices when updating the toolchain.
+
+## Code and patches from Trackmania2020-MacOS
+
+The Trackmania (2020) support uses code and patches from
+[Trackmania2020-MacOS](https://github.com/V-Roman-V/Trackmania2020-MacOS). That
+project splits its license: scripts, tests and tools are MIT, and patches keep the
+license of the code they change. The same split applies here:
+
+- MIT, under the notice in `Trackmania2020-MacOS.txt`: `src/c/connect-idle.c` and
+  the probes ported from that project.
+- LGPL-2.1-or-later, the license of Wine: `patches/wine/0013` to `0018`.
+- zlib, the license of DXVK: `patches/dxvk-x32` and `patches/dxvk-x64`.
+
+`Trackmania2020-MacOS.txt` is that project's notice, copied unchanged.

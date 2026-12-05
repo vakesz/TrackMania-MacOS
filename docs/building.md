@@ -20,7 +20,8 @@ bundled inside the download.
   inside the app bundle at package time; `assets/branding/` holds the hub icon,
   an Icon Composer document that the packager compiles with `actool` (Xcode 26
   or later).
-- `src/c/` holds the Windows session helper source.
+- `src/c/` holds the Windows helper sources: the session helper and the
+  Ubisoft Connect idle helper.
 - `src/python/trackmania_mac/` holds the Python packages: `app` (icon extraction,
   app launcher), `build` (runtime build), `guard` (locks, uninstall and the move
   out of earlier releases' folders), `hub` (snapshot, run and migrate backend),
@@ -161,6 +162,29 @@ warns that a compromised release could replace both files.
 An installed runtime is never replaced; remove it while the game is closed to
 install again with another mode. `build` needs the prerequisites above and
 cannot be combined with `TRACKMANIA_MAC_RUNTIME_ARCHIVE`.
+
+### Components for Trackmania (2020)
+
+Trackmania (2020) needs DXVK's `d3d11.dll` and `dxgi.dll` (the Direct3D 9 titles
+use only `d3d9.dll`) and a small Windows helper for Ubisoft Connect.
+
+- `config/sources.json` has two DXVK components, `dxvk-x32` and `dxvk-x64`, both
+  pinned to the same revision as `d9vk`. They are separate because the 32-bit
+  `dxgi.dll` that Connect's browser loads needs only the first patch, while the
+  64-bit game needs all four, and patches apply in sorted order from
+  `patches/<component>/`. `patches/dxvk-x32/0001-*.patch` and
+  `patches/dxvk-x64/0001-*.patch` must stay byte-identical, which a test checks.
+  `patches/dxvk-x64/standin-shaders.c` is the source of the stand-in shader
+  bytecode the third patch embeds; it is never applied.
+- `runtime_builder.py` builds them in the `dxvk` step into
+  `lib/dxvk/x32/` and `lib/dxvk/x64/` (only `d3d11.dll` and `dxgi.dll`). The
+  `d9vk` step, and so `d3d9.dll`, is unchanged.
+- `src/c/connect-idle.c` is built in the `connect-idle` step with
+  `x86_64-w64-mingw32-gcc` into `libexec/trackmania-mac-connect-idle.exe`. Its flags
+  (`CONNECT_IDLE_CFLAGS`) must match the "Compile connect-idle.c" step in
+  `.github/workflows/check.yml`, which `tests/test_mingw_flags.py` checks.
+- The runtime manifest lists all five files, so a runtime without them is refused.
+<!-- T6: confirm step names and file names against the final runtime_builder.py -->
 
 ### Compare x87sidecar builds
 

@@ -57,6 +57,7 @@ The Swift interface is an adapter over four shell commands:
 ```sh
 trackmania-mac hub snapshot
 trackmania-mac hub run TITLE ACTION [--source ABSOLUTE_PATH] [--runtime download|build] [--include-saves]
+    [--openplanet on|off]
 trackmania-mac hub run TITLE set-defaults [--window-size fullscreen|WxH] [--audio on|off] [--x87 on|off]
     [--resolution game|native|retina] [--frame-rate game|display|60|unlimited]
 trackmania-mac hub run TITLE rename-apps --app-name=NAME | --reset-app-name
@@ -74,7 +75,10 @@ before title-dependent paths are calculated. This prevents one title from using
 another title's prefix or game path. The `install` and `install-platform`
 actions are the ones that can carry `runtimeChoice: true`, and only they accept
 `--runtime`; it is the only way `run` sets `TRACKMANIA_MAC_RUNTIME_SOURCE`,
-which is never inherited from the hub's environment. Only the `uninstall`
+which is never inherited from the hub's environment. Only `install` accepts
+`--openplanet on|off`, and only for a title with the Openplanet component; it is the
+only way `run` sets `TRACKMANIA_MAC_OPENPLANET`, which is never inherited from the
+hub's environment either (see [Trackmania (2020)](#trackmania-2020)). Only the `uninstall`
 action accepts `--include-saves`, and only `set-defaults` accepts
 `--window-size`, `--audio`, `--x87`, `--resolution` and `--frame-rate` (see
 [Settings](#settings)), and only
@@ -123,7 +127,14 @@ and `null` for the other live fields.
   [Titles](#titles) and at the top of this page.
 - `engine`: the registry's engine name, shown on the title's page.
 - `kind`: the installer kind: `online`, `online-retail`, `online-trial`,
-  `steam-copy`, `disk-image` or `archive`.
+  `steam-copy`, `disk-image`, `archive` or `ubisoft-connect`.
+- `settingsLabel`: the name the hub shows for the title's second app, the registry's
+  `settings_app_label`, or `"Settings"` when it has none. Trackmania (2020) uses
+  `"Ubisoft Connect"`.
+- `installNotice`: `{"text", "url"}` or `null`. A notice the hub shows once, before an
+  install starts (see [Trackmania (2020)](#trackmania-2020)). `url` may be `null`.
+- `openplanet`: `{"enabled": bool}` for a title that offers Openplanet, else `null`.
+  `enabled` is the player's current choice.
 - `icon`, `iconSource`, `locations`: described above.
 - `sessionActive`: `true` only while Wine's server lock for the title's prefix
   is held; it shows **Stop Game**.
@@ -131,24 +142,29 @@ and `null` for the other live fields.
 - `state`: probe name to `{"ready": bool, "note": text}` (`note` is left out
   when empty) for `runtime`, `prefix`, `directx`, `renderer`, `game`,
   `gameApp`, `settingsApp` and, once the game files are in place for a title
-  with a CD key, `cdKey`.
+  with a CD key, `cdKey`. A title of kind `ubisoft-connect` has no `directx` and no
+  `renderer`; it has `connect` and, with the Openplanet choice on, `openplanet`
+  instead (see [Trackmania (2020)](#trackmania-2020)).
 - `apps`: `{"game", "settings"}`, the paths of the two installed apps (empty
   strings in an error entry).
 - `removal`: what **Uninstall…** removes (see
   [Uninstalling a title](#uninstalling-a-title)).
 - `launchOptions`, `appNames`: see [Game defaults](#game-defaults) and
-  [App names](#app-names); `null` until the apps are installed.
+  [App names](#app-names); `null` until the apps are installed, and always `null` for
+  kind `ubisoft-connect`.
 - `actions`: the actions offered now, in order.
 
-Each action is `{"id", "label", "primary", "kind", "runtimeChoice"}`. `primary`
+Each action is `{"id", "label", "primary", "kind", "runtimeChoice", "openplanetChoice"}`. `primary`
 marks the one the hub shows as its main button. `kind` groups it in the
 **⋯** menu: `install`, `import` or `apps` (setup), `verify` or `maintenance`,
 and `destructive`. A client places an unknown kind with setup.
 `runtimeChoice` is `true` for `install` and `install-platform` while the
 runtime is not installed; the hub then asks whether to download or build it and
-passes `--runtime`. The action ids are `install`, `update`,
-`install-platform`, `install-apps`, `install-download`, `import`, `doctor`,
-`diagnostics`, `stop` and `uninstall`. `set-defaults` and `rename-apps` are
+passes `--runtime`. `openplanetChoice` is `true` for the `install` action of a title
+that offers Openplanet; the hub then shows an "Also install Openplanet" checkbox in
+the install sheet and passes `--openplanet`. The action ids are `install`, `update`,
+`install-platform`, `install-apps`, `install-download`, `import`, `openplanet`,
+`check-download`, `doctor`, `diagnostics`, `stop` and `uninstall`. `set-defaults` and `rename-apps` are
 never listed; `run` accepts them when the title's `launchOptions` or
 `appNames` say they can be changed.
 
@@ -336,6 +352,7 @@ next Update; only the paths they record change.
 | --- | --- | --- | --- |
 | Nations Forever (`tmnf`) | free Nadeo download | Competition Patch and CoreMod | supported |
 | United Forever (`tmu`) | pinned official retail installer; asks for a serial key | Competition Patch and CoreMod | supported |
+| Trackmania (2020) (`tm-2020`) | Ubisoft Connect, which downloads and updates the game | Ubisoft Connect, then the game | supported |
 | Original (`tm-original`) | the community repack zip of the installed game (kind `archive`; the hub downloads it from archive.org, trusted only through its pinned size and hash) and a 101 MB zip pack of about 24,700 community tracks; asks for a serial key | its own game executable | supported |
 | Sunrise eXtreme (`tm-sunrise-extreme`) | pinned copy of the Sunrise disc image on archive.org (you click through its setup), then the pinned official eXtreme 1.5.0 update and 1.5.1 patch, a community StarForce-free build and about 9,000 community tracks; asks for a serial key | its own game executable | supported |
 | TrackMania 2 Canyon (`tm-canyon`) | pinned official ManiaPlanet trial | its own game executable | unsupported |
@@ -344,7 +361,6 @@ next Update; only the paths they record change.
 | TrackMania 2 Stadium (`tm-stadium`) | pinned official ManiaPlanet trial | its own game executable | unsupported |
 | TrackMania 2 Valley (`tm-valley`) | pinned official ManiaPlanet trial | its own game executable | unsupported |
 | TrackMania 2 Lagoon (`tm-lagoon`) | pinned official ManiaPlanet trial | its own game executable | unsupported |
-| Trackmania 2020 (`tm-2020`) | existing Trackmania game folder | its own game executable | unsupported |
 
 A title with the `online` installer kind (Nations Forever, Nations ESWC)
 offers install and, once its prefix exists, update; install also writes the app
@@ -363,8 +379,8 @@ help it run are welcome.
 Each title entry also carries `link`, a related page shown under its notes, as
 `{"label": "...", "url": "https://..."}`, or `null`. It comes from the
 registry's optional `link_url` (https only) and `link_label` (one line, at most
-60 characters), which are set together or not at all. Trackmania 2020 uses it
-for the separate Trackmania2020-MacOS project. The hub opens only https links.
+60 characters), which are set together or not at all. Trackmania (2020) uses it
+for the project its support is based on. The hub opens only https links.
 
 Each title entry also carries `installerNote`, text or `null`, from the registry's
 optional `installer_note` (one line, at most 300 characters, disk-image and
@@ -417,6 +433,109 @@ shows them as badges under the title's status line.
 `config/titles/*.json` is the sole authority for title paths, app names and
 bundle identifiers; each title's prefix marker is derived from its id. The shell
 reads the registry; Swift only renders the machine-readable snapshot.
+
+## Trackmania (2020)
+
+Trackmania (2020) (`tm-2020`, installer kind `ubisoft-connect`) is the one title
+the hub does not install itself. The hub installs Ubisoft Connect into the
+title's Wine prefix; the player signs in there, and Connect downloads and
+updates the game. The player page is [tm-2020.md](tm-2020.md). This section
+lists what differs in the contract.
+
+**Second app.** The title's two apps are **Trackmania (2020)** and **Ubisoft
+Connect** (the registry's `settings_app_name`). The snapshot's `settingsLabel`
+is `"Ubisoft Connect"`, and the hub uses it for the button that opens the second
+app. Renaming the apps is not supported for this kind, so `appNames` is `null`.
+
+**Install notice.** `installNotice` carries the text of the sign-in notice and a
+link to [About the sign-in](tm-2020.md#about-the-sign-in). Before the first
+install the hub shows the notice once. It remembers the text it showed, so it
+asks again only when the text changes. The command line prints the notice once at
+the start of an install instead, because it has no prompt.
+
+**State items.** `directx` and `renderer` are absent: Connect and the game use
+DXVK's d3d11 and dxgi, which the runtime provides, not D9VK. In their place:
+
+- `connect` is ready when `UbisoftConnect.exe` is in the prefix.
+- `game` is ready when `Trackmania.exe` is in the game folder that Connect
+  recorded for the game (`locations.gameDir`). Until then its note says to open
+  Ubisoft Connect, sign in and install the game there. When Connect installed the
+  game outside the prefix, the note says so and the game is not ready, because the
+  hub cannot manage it.
+- `openplanet` appears only when the Openplanet choice is on and the game is ready.
+  It is ready when the marker in the prefix records the current `Trackmania.exe`
+  and `Openplanet.dll` is in the game folder, and its note names the version. It
+  never keeps Play off.
+
+**Actions.** `install` (**Install**, or **Install or Repair** once the prefix
+exists) carries `runtimeChoice` while the runtime is missing, and `openplanetChoice`.
+`openplanet` (**Reinstall Openplanet**, kind `maintenance`) is offered while the
+choice is on and the game is ready. `check-download` (**Check Download Server**,
+kind `verify`) is always offered. `update`, `install-platform`, `install-apps`,
+`import` and `install-download` are not offered: Connect updates the game, and
+**Install or Repair** repairs the apps. `set-defaults` and `rename-apps` are
+refused, with a message that says why, because `launchOptions` and `appNames` are
+`null`. `hub run TITLE openplanet` and `hub run TITLE check-download` take no
+flags.
+
+**Openplanet choice.** The registry's `openplanet: true` means the title offers
+Openplanet. The choice is per install: the install sheet shows "Also install
+Openplanet", ticked on a first install and preset to the current choice on
+**Install or Repair**, and passes `--openplanet on|off`. Left out, the flag keeps
+the current choice, which is on for a first install. The install stores the choice
+in the title root (`.trackmania-mac-openplanet-choice`) and the snapshot reports
+it as `openplanet.enabled`. While it is off, Play never installs or refreshes
+Openplanet and the `openplanet` state item is left out.
+<!-- T6: confirm what turning it off on a reinstall does to an installed Openplanet (its own uninstaller, or one line saying how to remove it) -->
+
+**Play.** Play starts Ubisoft Connect with the game's launch link
+(`uplay://launch/5595/0`), and Connect starts the game. The Connect app opens
+Connect without the link. Connect stays running in the menu bar after the game
+exits, so the shell that started it keeps the title's lock until the prefix is
+idle. While it holds the lock, `sessionActive` is `true` and the hub shows **Stop
+Game**; every other action returns 75. If Play is pressed while Connect is
+already running, the hub does not take the lock again: the command hands the link
+to the running Connect. A small helper that ships with the runtime keeps Connect's
+window from redrawing behind the game, which would cost a CPU core.
+
+**Openplanet refresh.** With the choice on, each Play checks Openplanet's version
+page, and downloads and installs the new version when the game executable changed
+or a newer version exists. A network, download or signature failure prints one
+warning and Play goes on with what is installed; it never blocks Play. Connect
+may update the game when Play starts it, so Openplanet then catches up on the
+next Play.
+<!-- T6: confirm the refresh policy against the final install/unpinned.py -->
+
+**Downloads that are not pinned.** The Ubisoft Connect installer and Openplanet
+have no fixed hash, because both vendors publish "latest" files. They are the
+exception to the pinned-hash rule, and are checked as
+[download-links.md](download-links.md#unpinned-downloads) describes. Everything
+else the hub downloads is still pinned.
+
+**Where files live.** Connect, its sign-in and the game are in the prefix. The
+game's settings, maps and replays (the Windows Documents `Trackmania` folder)
+and Openplanet's user data are in the title's saves folder, `saves/tm-2020`, which an uninstall keeps unless you choose
+to remove saves too.
+<!-- T6: confirm Openplanet's user folder (saves/tm-2020/OpenplanetNext, linked from the prefix); needs human confirmation -->
+Install never reads `~/Documents`: Documents is copied only while migrating an
+install of the earlier project, so people without one never see the macOS
+privacy prompt for it.
+
+**Uninstall** removes the prefix, so Connect, its sign-in, the game and
+Openplanet's program files go, and keeps the saves folder. **Clean downloads**
+removes the cached Connect and Openplanet installers.
+
+**Moving from Trackmania2020-MacOS.** An install made by that project
+(`~/Games/TM2020`) is moved into the hub's folder the next time the hub or a
+command runs, with the rules in [Moving from an earlier
+release](#moving-from-an-earlier-release): the prefix is renamed into
+`games/tm-2020/prefix`, so the game is not downloaded again and Connect stays
+signed in, and its Documents and Openplanet folders are copied into `saves/tm-2020`.
+After a successful move its app, runtime, launcher scripts, cache and logs are
+deleted. The title then shows **Install or Repair**, which installs the runtime and
+the apps. If the Windows user name inside the prefix differs from the current one,
+the move warns that you may have to sign in again and does not change it.
+<!-- T6: confirm against the final relocate.py: what is kept when games/tm-2020/prefix already exists -->
 
 ## Retail import
 

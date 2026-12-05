@@ -191,3 +191,38 @@ title's `source_url`).
     24687 into the saves folder's `GameData/Tracks/Challenges/Downloaded` and
     skips the rest. The tracks it unpacks are about 129 MB.
 - See [TrackMania Original](runtime.md#trackmania-original) for what the import does.
+
+## Unpinned downloads
+
+Trackmania (2020) installs two programs whose vendors publish a "latest" file
+that changes without notice, so the registry and `config/pins.json` cannot pin a
+hash for them. They are the only downloads in the hub that are not pinned.
+Everything else on this page is trusted only through a pinned size and hash.
+
+The hub checks these two before it runs them. The download must come over https,
+and every redirect too, from a host on a short list in
+`src/python/trackmania_mac/install/unpinned.py`; the file must be a Windows
+program; and its Authenticode signature must verify against macOS's trust store
+and name the expected publisher. Revocation and timestamp countersignatures are
+not checked, so an expired signing certificate fails. A file that fails any check
+is not run.
+
+- Ubisoft Connect installer: https://static3.cdn.ubi.com/orbit/launcher_installer/UbisoftConnectInstaller.exe
+  - From Ubisoft; the hub installs it silently into the title's own Wine prefix.
+  - Why unpinned: Ubisoft replaces this file with each Connect release, and a
+    pinned hash would stop the install within weeks.
+  - Expected signer: <!-- T6: confirm the signer O= that T3 observed from the real installer -->
+- Openplanet installer: https://cdn.openplanet.dev/builds/next/OpenplanetNext_VERSION.exe
+  - Which VERSION is current is read from https://openplanet.dev/download/next.
+    That page is only parsed, never run, and `openplanet.dev` is allowed for it
+    alone.
+  - Why unpinned: Openplanet ships a new build for most game updates, and the hub
+    refreshes it before Play, so the hash cannot be known in advance.
+  - <!-- T6: confirm whether the Openplanet installer is Authenticode-signed (decision Q4). If not, say here that it is trusted through https and the host list only. -->
+  - Only installed when you leave "Also install Openplanet" on.
+- The game itself is not downloaded by the hub. Ubisoft Connect downloads and
+  updates it from Ubisoft's servers; **Check Download Server** tests whether your
+  network reaches them (see [Trackmania (2020)](tm-2020.md#troubleshooting)).
+- The hub never reads `~/Documents` while installing. Settings, maps and replays of
+  an install made by Trackmania2020-MacOS are copied only while its install is
+  moved into the hub's folder.

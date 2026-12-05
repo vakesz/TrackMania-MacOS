@@ -926,8 +926,7 @@ source components, `dxvk-x32` and `dxvk-x64`, so their patches never reach
 `d3d9.dll`.
 
 - **0001, in both components: adapter description.** The whole adapter description
-  is copied; it was cut in half, which would clip the graphics card name the sign-in
-  workaround reports. `tests/dxgi-adapter.c` checks the full name through the 32-bit
+  is copied; it was cut in half. `tests/dxgi-adapter.c` checks the full name through the 32-bit
   DLLs. `dxvk-x32`, which Connect's browser uses, has only this patch, because that
   is the build that passed sign-in.
 - **dxvk-x64 0002: shader forms Metal rejects.** Avoids two forms: `SV_Coverage`
@@ -935,8 +934,7 @@ source components, `dxvk-x32` and `dxvk-x64`, so their patches never reach
 - **dxvk-x64 0003: stand-in vertex shaders for two geometry shaders.** Metal has no
   geometry shaders, and two of the game's lighting passes need them. The source of
   the stand-in bytecode is `patches/dxvk-x64/standin-shaders.c`.
-- **dxvk-x64 0004: descriptor sets in batches.** Fetches descriptor sets in batches,
-  which saves work on the game's busiest thread.
+- **dxvk-x64 0004: descriptor sets in batches.** Fetches descriptor sets in batches.
 
 ### DXVK settings
 

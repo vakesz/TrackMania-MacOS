@@ -109,6 +109,13 @@ run the shared platform setup, then use the hub's import action.
 
   "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/cli/trackmania-mac" d9vk
   if test "${1:-}" = "setup"; then
+    # The prefix now holds this runtime's D9VK, so apps installed by an earlier
+    # release, which still use that release's runtime, could no longer start
+    # the game. Install them again from this release.
+    if managed_launcher_present; then
+      say "Updating the Game and Settings apps to runtime $RUNTIME_VERSION."
+      "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/cli/trackmania-mac" app
+    fi
     say "Platform setup complete (runtime, prefix, DirectX, D9VK)."
     if title_has source-download; then
       say "Download and install the game (trackmania-mac import --download), then run src/shell/cli/trackmania-mac doctor to verify."

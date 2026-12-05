@@ -156,6 +156,11 @@ writing. They wait until no game or install is running.
 window size), sound and x87 acceleration. Quit the game first; the change
 applies the next time it starts and stays when you update the apps.
 
+**The game stopped starting after I updated the hub.** Apps installed by an
+earlier release keep using that release's runtime. Open the hub, select the
+game and choose **Repair Game and Settings Apps** (or **Install or Repair**
+for a downloaded game). **Install Shared Platform** updates the apps as well.
+
 **Something went wrong.** In the hub, select the game, click **⋯ > Create
 diagnostics report** (also in the **Game** menu) and attach the zip, which is
 written to the logs folder (**⋯ > Open Logs Folder**, or **Game > Open Logs

@@ -105,10 +105,22 @@ changes what another title's apps launch.
 The apps run only the Python bundled in that launcher (`python/bin/python3`),
 never another `python3`. Apps installed from a source checkout have none, so
 they show an alert and exit. `gameApp` and `settingsApp` are then not ready,
-with a note saying the launcher files are incomplete. An imported title offers
-`install-apps` labelled **Repair Game and Settings Apps**; an online title's
-**Install or Repair** reinstalls the apps as well. **Uninstall…** stays
-available.
+with a note saying the launcher files are incomplete.
+
+An app's launcher records the runtime it starts, `runtime/<version>` in the
+data folder, so apps installed by an earlier release keep that release's
+runtime after the hub is updated. Setting up the shared platform again puts
+this release's D9VK into the prefix, which that runtime no longer matches, so
+the apps could not start the game. `gameApp` and `settingsApp` are then not
+ready either, with a note that names both runtime versions. A launcher that
+records a runtime outside the versioned folders, or whose settings cannot be
+read, is not checked this way. **Install Shared Platform** (`install-platform`)
+reinstalls a title's installed apps itself once the prefix is set up, and
+Play and **Run Checks** name the mismatch instead of reporting D9VK as missing.
+
+In both cases an imported title offers `install-apps` labelled **Repair Game
+and Settings Apps**; an online title's **Install or Repair** reinstalls the
+apps as well. **Uninstall…** stays available.
 
 Each title entry also carries `locations`, the folders the hub can show or
 open. `userdata` is the title's saves folder:

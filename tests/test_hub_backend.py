@@ -719,22 +719,30 @@ class HubBackendTests(unittest.TestCase):
             self.assertTrue(state._game_ready(pinned, paths, prefix).ready)
 
     def test_apps_whose_launcher_cannot_start_are_offered_a_repair(self):
-        broken = state.Probe(False, state.BROKEN_LAUNCHER)
         ready = {
             name: state.Probe(True, "")
             for name in ("runtime", "prefix", "directx", "renderer", "game")
         }
-        items = {**ready, "gameApp": broken, "settingsApp": broken}
+        for broken in (
+            state.Probe(False, state.BROKEN_LAUNCHER, repair=True),
+            state.Probe(False, state.outdated_launcher_note("0.7.0", "0.8.0"), repair=True),
+        ):
+            items = {**ready, "gameApp": broken, "settingsApp": broken}
+            actions = snapshot._actions(registry.get("tm-turbo"), items)
+            self.assertEqual(actions[0]["id"], "install-apps")
+            self.assertEqual(actions[0]["label"], "Repair Game and Settings Apps")
+            self.assertTrue(actions[0]["primary"])
+            self.assertIn("uninstall", [action["id"] for action in actions])
+            # An online title's primary Install or Repair reinstalls the apps too.
+            actions = snapshot._actions(registry.get("tmnf"), items)
+            self.assertEqual(actions[0]["label"], "Install or Repair")
+            self.assertNotIn("install-apps", [action["id"] for action in actions])
+            self.assertIn("uninstall", [action["id"] for action in actions])
+        # Apps that are only missing are installed, not repaired.
+        missing = state.Probe(False, "")
+        items = {**ready, "gameApp": missing, "settingsApp": missing}
         actions = snapshot._actions(registry.get("tm-turbo"), items)
-        self.assertEqual(actions[0]["id"], "install-apps")
-        self.assertEqual(actions[0]["label"], "Repair Game and Settings Apps")
-        self.assertTrue(actions[0]["primary"])
-        self.assertIn("uninstall", [action["id"] for action in actions])
-        # An online title's primary Install or Repair reinstalls the apps too.
-        actions = snapshot._actions(registry.get("tmnf"), items)
-        self.assertEqual(actions[0]["label"], "Install or Repair")
-        self.assertNotIn("install-apps", [action["id"] for action in actions])
-        self.assertIn("uninstall", [action["id"] for action in actions])
+        self.assertEqual(actions[0]["label"], "Install Game and Settings Apps")
 
     def test_unmanaged_or_symlinked_app_is_not_ready(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -768,6 +776,54 @@ class HubBackendTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             titles = {t["id"]: t for t in json.loads(result.stdout)["titles"]}
             self.assertTrue(titles["tm-turbo"]["state"]["gameApp"]["ready"])
+
+    def test_apps_on_an_earlier_releases_runtime_are_not_ready(self):
+        current = project_version.read(ROOT)
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            result = self.run_hub("snapshot", home=home)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            titles = {t["id"]: t for t in json.loads(result.stdout)["titles"]}
+            for app in titles["tm-turbo"]["apps"].values():
+                contents = Path(app) / "Contents"
+                executable = contents / "MacOS/TrackManiaMac"
+                executable.parent.mkdir(parents=True)
+                (contents / ".trackmania-mac-app").touch()
+                (contents / "Info.plist").write_text("<plist/>")
+                executable.write_text("#!/bin/sh\nexit 0\n")
+                executable.chmod(0o755)
+            python = write_launcher_python(home, "tm-turbo")
+            launcher = python.parents[2]
+            (launcher / ".trackmania-mac-launcher").touch()
+            config = launcher / "config/installation.sh"
+            config.parent.mkdir()
+
+            def record_runtime(value):
+                config.write_text(
+                    "".join(
+                        f'if test -z "${{TRACKMANIA_MAC_{key}:-}}"; then '
+                        f"export TRACKMANIA_MAC_{key}={word}; fi\n"
+                        for key, word in (("TITLE", "tm-turbo"), ("RUNTIME", value))
+                    )
+                )
+                result = self.run_hub("snapshot", home=home)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                titles = {t["id"]: t for t in json.loads(result.stdout)["titles"]}
+                return titles["tm-turbo"]["state"]
+
+            runtimes = home / "Library/TrackManiaMacOS/runtime"
+            items = record_runtime(runtimes / "0.0.1")
+            note = state.outdated_launcher_note("0.0.1", current)
+            for name in ("gameApp", "settingsApp"):
+                self.assertEqual(items[name], {"ready": False, "note": note})
+
+            # The runtime of this release; one outside the versioned folders,
+            # which is the user's own choice; settings that cannot be read,
+            # which launchOptions reports instead.
+            for value in (runtimes / current, home / "my-runtime", "$(true)"):
+                items = record_runtime(value)
+                for name in ("gameApp", "settingsApp"):
+                    self.assertEqual(items[name], {"ready": True}, value)
 
     def test_bad_registry_entry_is_contained_per_title(self):
         with tempfile.TemporaryDirectory() as directory:

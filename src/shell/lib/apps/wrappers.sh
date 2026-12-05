@@ -8,11 +8,10 @@
 # shellcheck source=src/shell/lib/plist.sh
 . "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/lib/plist.sh"
 
-# Ownership markers: an app wrapper's Contents and a launcher folder carry one.
+# Ownership marker of an app wrapper's Contents (a launcher folder's is in common.sh).
 readonly APP_MARKER=.trackmania-mac-app
 # The wrapper's executable (CFBundleExecutable), and so its process name.
 readonly WRAPPER_EXECUTABLE=TrackManiaMac
-readonly LAUNCHER_MARKER=.trackmania-mac-launcher
 # Settings an installed launcher records in config/installation.sh, in order.
 readonly LAUNCHER_SETTINGS=(TRACKMANIA_MAC_TITLE TRACKMANIA_MAC_ROOT TRACKMANIA_MAC_PREFIX TRACKMANIA_MAC_USERDATA TRACKMANIA_MAC_SUPPORT TRACKMANIA_MAC_RUNTIME
   TRACKMANIA_MAC_LAUNCHER TRACKMANIA_MAC_APP TRACKMANIA_MAC_SETTINGS_APP TRACKMANIA_MAC_WINDOW_SIZE TRACKMANIA_MAC_AUDIO TRACKMANIA_MAC_X87 TRACKMANIA_MAC_RENDERER
@@ -36,12 +35,6 @@ resolve_app_icon() {
   else
     rm -f "$out"
   fi
-}
-
-# has_marker DIR MARKER LEGACY — DIR carries MARKER or an earlier release's
-# LEGACY name as a plain file; a symlink under either name means not ours.
-has_marker() {
-  test ! -L "$1/$2" && test ! -L "$1/$3" && { test -f "$1/$2" || test -f "$1/$3"; }
 }
 
 check_app_target() {
@@ -196,8 +189,7 @@ install_app() {
   # Refresh the cached game icon before anything is replaced.
   ensure_title_icon || warn "Could not extract the game icon for $TRACKMANIA_MAC_TITLE; using the bundled artwork."
   is_safe_managed_path "$TRACKMANIA_MAC_LAUNCHER" || die "Unsafe launcher path: $TRACKMANIA_MAC_LAUNCHER"
-  if test -d "$TRACKMANIA_MAC_LAUNCHER" && test ! -L "$TRACKMANIA_MAC_LAUNCHER" \
-    && has_marker "$TRACKMANIA_MAC_LAUNCHER" "$LAUNCHER_MARKER" "$LEGACY_LAUNCHER_MARKER"; then
+  if managed_launcher_present; then
     previous="${TRACKMANIA_MAC_LAUNCHER}/config/installation.sh"
   fi
   mkdir -p "$(dirname "$TRACKMANIA_MAC_LAUNCHER")"

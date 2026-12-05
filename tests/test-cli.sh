@@ -189,6 +189,27 @@ fi
 
 test ! -s "$CALL_LOG"
 
+# A prefix holding another installed runtime's D9VK names the runtime mismatch
+# and the hub step that fixes it: repairing the apps when the prefix is newer.
+PREFIX_D9VK="${FAKE_PREFIX}/drive_c/windows/syswow64/d3d9.dll"
+for other in 999.0.0 0.0.1; do
+  mkdir -p "${TRACKMANIA_MAC_SUPPORT}/runtime/${other}/lib/d9vk"
+  printf 'd9vk of %s' "$other" >"${TRACKMANIA_MAC_SUPPORT}/runtime/${other}/lib/d9vk/d3d9.dll"
+done
+cp "${TRACKMANIA_MAC_SUPPORT}/runtime/999.0.0/lib/d9vk/d3d9.dll" "$PREFIX_D9VK"
+if mismatch_output="$("${PROJECT_DIR}/src/shell/cli/trackmania-mac" play-vanilla 2>&1)"; then
+  echo "play-vanilla unexpectedly succeeded with another runtime's D9VK" >&2
+  exit 1
+fi
+grep -q 'the Wine prefix was set up for runtime 999.0.0. Open the TrackMania Mac hub and repair the Game and Settings apps' <<<"$mismatch_output"
+cp "${TRACKMANIA_MAC_SUPPORT}/runtime/0.0.1/lib/d9vk/d3d9.dll" "$PREFIX_D9VK"
+mismatch_output="$("${PROJECT_DIR}/src/shell/cli/trackmania-mac" play-vanilla 2>&1)" || true
+grep -q 'set up for runtime 0.0.1. Open the TrackMania Mac hub and set up the shared platform again' <<<"$mismatch_output"
+test ! -s "$CALL_LOG"
+mismatch_output="$("${PROJECT_DIR}/src/shell/cli/trackmania-mac" doctor 2>&1)" || true
+grep -q 'set up for runtime 0.0.1. Open the TrackMania Mac hub' <<<"$mismatch_output"
+rm -rf "${TRACKMANIA_MAC_SUPPORT}/runtime" "$PREFIX_D9VK"
+
 : >"$CALL_LOG"
 "${PROJECT_DIR}/src/shell/cli/trackmania-mac" d9vk >/dev/null
 cmp -s "$FAKE_D9VK" "${FAKE_PREFIX}/drive_c/windows/syswow64/d3d9.dll"

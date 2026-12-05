@@ -52,7 +52,7 @@ doctor() {
   local wine_version=""
   local wow64_version=""
   local sidecar="${ROSETTA_X87_PATH:-$TRACKMANIA_MAC_SIDECAR}"
-  local title_name title_short game_expected_sha
+  local title_name title_short game_expected_sha prefix_runtime
 
   validate_launch_options
   title_name="$TRACKMANIA_MAC_TITLE_NAME"
@@ -191,6 +191,9 @@ doctor() {
   if test "$TRACKMANIA_MAC_RENDERER" = "d9vk"; then
     if d9vk_is_installed; then
       say "D9VK: installed in the prefix ($(sha256_file "$PREFIX_D9VK_DLL" | cut -c1-12))"
+    elif prefix_runtime="$(d9vk_prefix_runtime)"; then
+      warn "$(d9vk_mismatch_message "$prefix_runtime")"
+      failures=$((failures + 1))
     elif test -f "$TRACKMANIA_MAC_D9VK_DLL"; then
       warn "D9VK is built but not installed in the prefix; run src/shell/cli/trackmania-mac d9vk"
       failures=$((failures + 1))

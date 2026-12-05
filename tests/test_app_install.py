@@ -170,6 +170,36 @@ class AppInstallTests(unittest.TestCase):
         self.assertIn("returned", result.stdout)
         self.assertEqual(project_version.read(self.launcher), "fixture-current")
 
+    def test_platform_setup_refreshes_only_installed_apps(self):
+        # The prefix steps are stubbed; the CLI the setup calls (d9vk, app) logs
+        # its arguments instead of running.
+        log = self.home / "cli.log"
+        cli = self.project / "src/shell/cli/trackmania-mac"
+        cli.write_text('#!/bin/bash\nprintf \'%s\\n\' "$*" >>"$CLI_LOG"\n')
+        script = """. ./src/shell/cli/install.sh
+validate_launch_options() { :; }; migrate_legacy_install() { :; }
+validate_managed_layout() { :; }; trackmania_mac_python() { :; }
+guard_prefix_operation() { :; }; require_macos() { :; }; install_rosetta() { :; }
+install_wine_runtime() { :; }; initialize_prefix() { :; }; install_directx_runtime() { :; }
+main setup"""
+        for installed in (True, False):
+            with self.subTest(installed=installed):
+                if not installed:
+                    shutil.rmtree(self.launcher)
+                log.write_text("")
+                result = subprocess.run(
+                    ["/bin/bash", "-euc", script],
+                    cwd=self.project,
+                    env=dict(self.env, CLI_LOG=str(log)),
+                    text=True,
+                    capture_output=True,
+                    timeout=SUBPROCESS_TIMEOUT,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("Platform setup complete", result.stdout)
+                expected = ["d9vk", "app"] if installed else ["d9vk"]
+                self.assertEqual(log.read_text().splitlines(), expected)
+
     def test_refresh_carries_a_bundled_python_into_installed_app_support(self):
         bundled = self.project / "python/bin/python3"
         bundled.parent.mkdir(parents=True)

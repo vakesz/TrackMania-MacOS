@@ -15,8 +15,9 @@ import typing
 
 from . import paths as hub_paths
 from . import registry
-from trackmania_mac.guard import managed_paths, operation_guard, uninstall
+from trackmania_mac.guard import managed_paths, operation_guard, storage, uninstall
 from trackmania_mac.install import modloader, system_config
+from trackmania_mac.install import version as project_version
 
 __all__ = ["install_key", "probe", "session_active"]
 
@@ -24,6 +25,9 @@ __all__ = ["install_key", "probe", "session_active"]
 class Probe(typing.NamedTuple):
     ready: bool
     note: str
+    # The title's apps are installed but must be installed again; the hub's
+    # install-apps action then reads as a repair. Not part of the payload.
+    repair: bool = False
 
     def payload(self) -> dict:
         value: dict[str, object] = {"ready": self.ready}
@@ -308,11 +312,41 @@ def _launcher_python_ready(launcher: pathlib.Path) -> bool:
         return False
 
 
-def _app_probe(app: pathlib.Path, launcher_ok: bool) -> Probe:
+def outdated_launcher_note(used: str, current: str) -> str:
+    return (
+        f"These apps use runtime {used} from an earlier version of the hub; this hub "
+        f"uses runtime {current}. Install the apps again to update them."
+    )
+
+
+def _launcher_runtime_problem(paths: hub_paths.TitlePaths, title_id: str) -> typing.Optional[str]:
+    """The note for a launcher that uses another release's runtime, or None.
+
+    install_app records the runtime path the shell computes by default,
+    runtime/<release version> in the data folder (common.sh, paths.compute), so
+    its version name says which release's runtime the apps start. Once the
+    shared platform of this release is set up, the prefix holds this runtime's
+    D9VK, and the earlier runtime no longer matches it. A launcher whose
+    settings cannot be read, or that records a runtime outside the versioned
+    folders, is left to the other checks.
+    """
+    try:
+        used = storage.launcher_runtime(paths.support, title_id)
+        current = hub_paths.runtime_version()
+    except (OSError, ValueError, project_version.VersionError):
+        return None
+    if used is None or not storage.RUNTIME_VERSION.fullmatch(used) or used == current:
+        return None
+    return outdated_launcher_note(used, current)
+
+
+def _app_probe(app: pathlib.Path, launcher_ok: bool, outdated: typing.Optional[str]) -> Probe:
     if not _app_ready(app):
         return Probe(False, "")
     if not launcher_ok:
-        return Probe(False, BROKEN_LAUNCHER)
+        return Probe(False, BROKEN_LAUNCHER, repair=True)
+    if outdated:
+        return Probe(False, outdated, repair=True)
     return Probe(True, "")
 
 
@@ -327,14 +361,15 @@ def probe(
     resolved = paths if paths is not None else hub_paths.compute(title)
     wine = hub_paths.wine_binary(resolved)
     launcher_ok = _launcher_python_ready(resolved.launcher)
+    outdated = _launcher_runtime_problem(resolved, title.id)
     items = {
         "runtime": _runtime_ready(wine),
         "prefix": _prefix_ready(title, resolved.prefix),
         "directx": _directx_ready(resolved.prefix),
         "renderer": _renderer_ready(resolved.prefix, wine),
         "game": _game_ready(title, resolved, resolved.prefix),
-        "gameApp": _app_probe(resolved.app, launcher_ok),
-        "settingsApp": _app_probe(resolved.settings_app, launcher_ok),
+        "gameApp": _app_probe(resolved.app, launcher_ok, outdated),
+        "settingsApp": _app_probe(resolved.settings_app, launcher_ok, outdated),
     }
     if (title.cd_key_in_nadeo_ini or title.cd_key_in_system_config) and resolved.game_exe.is_file():
         items["cdKey"] = _cd_key_ready(title, resolved)

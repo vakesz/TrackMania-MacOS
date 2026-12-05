@@ -184,7 +184,10 @@ use only `d3d9.dll`) and a small Windows helper for Ubisoft Connect.
   (`CONNECT_IDLE_CFLAGS`) must match the "Compile connect-idle.c" step in
   `.github/workflows/check.yml`, which `tests/test_mingw_flags.py` checks.
 - The runtime manifest lists all five files, so a runtime without them is refused.
-<!-- T6: confirm step names and file names against the final runtime_builder.py -->
+- `--only dxvk` builds both DXVK components, and `--only connect-idle` builds the
+  helper alone, like `session`. The build order is d9vk, dxvk, sidecar, session,
+  connect-idle, bundle. The source archive grows by two more d9vk trees.
+- `connect-idle.c` builds with `-O2 -mwindows -Wall -Wextra -Werror`.
 
 ### Compare x87sidecar builds
 

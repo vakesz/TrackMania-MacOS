@@ -878,49 +878,86 @@ Each has an off-switch, and `lib/common.sh` sets the switches in the environment
 of every title without the `wine_fast_paths` registry flag (all other titles), so
 those run as before. A value you set yourself wins. A smoke pass of every older
 title on this runtime is still needed.
-<!-- T6: confirm the switch names and the rule against the final common.sh and patches -->
+Each patch below has an off-switch, except 0014 and 0015, which only change
+what Ubisoft Connect does. `lib/common.sh` sets the four switches (to 1) in the
+environment of every title without the `wine_fast_paths` registry flag, which is
+every title but this one, so those titles run as before. A switch is "set to any
+value", and a value you set yourself wins. The full build, `make smoke` (which now
+includes `smoke-connect.sh`) and a play check of each older title still need a human.
 
 ### Wine patches
 
-- **Wine 0013, Rosetta far call return.** <!-- T6: per-patch paragraph from t2-runtime: what it changes, why, off-switch WINE_WOW64_FAR_JMP=1, probe -->
-- **Wine 0014, drawing on other processes' windows.** <!-- T6: per-patch paragraph from t2-runtime -->
-- **Wine 0015, WebGL on d3d11 for Connect's GPU process.** <!-- T6: per-patch paragraph from t2-runtime -->
-- **Wine 0016, batched Vulkan calls.** <!-- T6: per-patch paragraph from t2-runtime; off-switch WINEVULKAN_NO_BATCH -->
-- **Wine 0017, counter without a system call.** <!-- T6: per-patch paragraph from t2-runtime; off-switch WINE_QPC_NO_TSC -->
-- **Wine 0018, immediate queue wait from shared memory.** <!-- T6: per-patch paragraph from t2-runtime; off-switch WINE_MSGWAIT_ASK_SERVER -->
+- **Wine 0013, far call return (wow64cpu).** Under Rosetta, 32-bit processes enter
+  64-bit code with a far call and return with a far return, not a far jump. A far
+  jump can leave the translator in 32-bit mode, and Connect's browser processes
+  crashed. The patch reaches every 32-bit process. `WINE_WOW64_FAR_JMP` (any value)
+  keeps the far jump. `smoke-connect.sh` runs a 32-bit Direct3D 11 probe both ways.
+- **Wine 0014, drawing on other processes' windows (win32u).** Drawing on a window
+  that another process owns goes to a local surface, and the changed pixels are sent
+  to the owner, which copies them onto the window. Without it Connect's
+  software-composited main window stayed empty. It has no switch, because a process
+  that draws on its own windows is unchanged. It costs two copies per frame.
+- **Wine 0015, WebGL on Direct3D 11 (kernelbase).** In
+  `UplayWebCore.exe --type=gpu-process`, `--use-angle=swiftshader-webgl` is replaced
+  by `--use-angle=d3d11`, so WebGL runs on DXVK. The sign-in page rejects
+  SwiftShader, and Connect ignores Chromium switches. Nothing else is affected.
+- **Wine 0016, batched Vulkan calls (winevulkan).** 64-bit programs queue Vulkan
+  calls that return nothing and send them across with the next call that returns
+  something. Each crossing costs about 390 ns under Rosetta. `make_vulkan` is
+  patched too, so regenerating the thunks keeps the change; regenerating from
+  vk.xml 1.4.363 gave no difference. `WINEVULKAN_NO_BATCH` (any value) turns it off.
+  `tests/vulkan-batch-draw.c` must give the same picture and compute result both ways.
+- **Wine 0017, counter without a system call (ntdll).** In 64-bit programs under
+  Rosetta, `QueryPerformanceCounter` reads `rdtsc` plus a per-process offset without
+  crossing to the Unix side. It checks itself against the system counter once a
+  second and never goes backwards. `WINE_QPC_NO_TSC` (any value) turns it off.
+  `tests/qpc-counter.c` must pass both ways.
+- **Wine 0018, immediate queue wait from shared memory (win32u).** A
+  `MsgWaitForMultipleObjectsEx` with no handles and no timeout is answered from the
+  queue's shared memory when nothing is pending, instead of asking wineserver, which
+  takes about 9 µs. Alertable waits and everything else still go to the server.
+  `WINE_MSGWAIT_ASK_SERVER` (any value) turns it off. `tests/message-wait.c` must
+  print the same answers both ways.
 
 ### DXVK patches
 
-`d3d11.dll` and `dxgi.dll` are built from the same DXVK revision as D9VK, as the
-components `dxvk-x32` and `dxvk-x64`.
+`d3d11.dll` and `dxgi.dll` are built from the same revision as D9VK, as two
+source components, `dxvk-x32` and `dxvk-x64`, so their patches never reach
+`d3d9.dll`.
 
-- **dxvk-x32 and dxvk-x64 0001, adapter description.** <!-- T6: per-patch paragraph from t2-runtime: the whole description is copied so the spoofed GPU name reaches the page -->
-- **dxvk-x64 0002, shader forms Metal rejects.** <!-- T6: per-patch paragraph from t2-runtime -->
-- **dxvk-x64 0003, stand-in vertex shaders for two geometry shaders.** <!-- T6: per-patch paragraph from t2-runtime; Metal has no geometry shaders -->
-- **dxvk-x64 0004, descriptor sets in batches.** <!-- T6: per-patch paragraph from t2-runtime -->
+- **0001, in both components: adapter description.** The whole adapter description
+  is copied; it was cut in half. `tests/dxgi-adapter.c` checks the full name through the 32-bit
+  DLLs. `dxvk-x32`, which Connect's browser uses, has only this patch, because that
+  is the build that passed sign-in.
+- **dxvk-x64 0002: shader forms Metal rejects.** Avoids two forms: `SV_Coverage`
+  passed to a function, and a mip query on a multisampled texture.
+- **dxvk-x64 0003: stand-in vertex shaders for two geometry shaders.** Metal has no
+  geometry shaders, and two of the game's lighting passes need them. The source of
+  the stand-in bytecode is `patches/dxvk-x64/standin-shaders.c`.
+- **dxvk-x64 0004: descriptor sets in batches.** Fetches descriptor sets in batches.
 
 ### DXVK settings
 
 `config/dxvk.conf` has two sections for this title. `[UplayWebCore.exe]` makes
-Connect's browser report an AMD Radeon RX 6800 XT, turns the state cache off in
-Connect's folder and turns async shader compilation off, which would otherwise skip
-WebGL draws during the sign-in check. `[Trackmania.exe]` keeps async on for the
-game, which sees your Mac's real graphics. See
+Connect's browser report an AMD Radeon RX 6800 XT, and turns the state cache and
+async shader compilation off: Connect's folder is not ours to write in, and async
+would skip WebGL draws during the sign-in check. `[Trackmania.exe]` keeps async on
+for the game, which sees your Mac's real graphics. See
 [About the sign-in](tm-2020.md#about-the-sign-in) for why.
 
 ### Ubisoft Connect idle helper
 
-`trackmania-mac-connect-idle.exe` runs beside Connect while you play. Connect
-keeps redrawing its window behind the game, which cost more than a CPU core, and
-the helper stops that while the game is running.
-<!-- T6: confirm what the helper does exactly (minimises the window? only while Trackmania.exe runs?) -->
-Play starts it, and a named mutex keeps a second copy from starting.
+`trackmania-mac-connect-idle.exe` (in the runtime's `libexec`) minimises Connect's
+window while `Trackmania.exe` runs and restores it afterwards, without activating
+any window. It ends two minutes after Connect is gone. Connect redraws its window
+behind the game: the upstream project measured it at about 120% of a CPU core with
+the window open and 1% minimised. Play starts the helper, and a named mutex keeps a
+second copy from starting.
 
 ### MoltenVK
 
-This runtime pins a different MoltenVK revision from the one the upstream project
-measured on (v1.4.2), so its frame rates may differ.
-<!-- T6: confirm revisions; ours 5189f8de per DESIGN D.6 -->
+This runtime's MoltenVK is `5189f8de`. The upstream project measured on v1.4.2, so
+its frame rates may differ.
 
 ### Other settings for this title
 

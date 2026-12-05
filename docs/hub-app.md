@@ -486,13 +486,17 @@ the current choice, which is on for a first install. The install stores the choi
 in the title root (`.trackmania-mac-openplanet-choice`) and the snapshot reports
 it as `openplanet.enabled`. While it is off, Play never installs or refreshes
 Openplanet and the `openplanet` state item is left out.
-<!-- T6: confirm what turning it off on a reinstall does to an installed Openplanet (its own uninstaller, or one line saying how to remove it) -->
+Turning it off on **Install or Repair** while Openplanet is installed runs its own
+uninstaller, `OpenplanetUninstall.exe /S` in the game's folder, and waits for it
+for up to 120 seconds. If there is no uninstaller, the command says to delete
+`Openplanet.dll`, `dinput8.dll` and the `Openplanet` folder in the game's folder
+yourself, and stops refreshing it.
 
 **Play.** Play starts Ubisoft Connect with the game's launch link
 (`uplay://launch/5595/0`), and Connect starts the game. The Connect app opens
 Connect without the link. Connect stays running in the menu bar after the game
-exits, so the shell that started it keeps the title's lock until the prefix is
-idle. While it holds the lock, `sessionActive` is `true` and the hub shows **Stop
+exits. Play returns at once; a background process keeps the title's lock until
+Connect and Wine exit, and **Stop Game** ends it. While it holds the lock, `sessionActive` is `true` and the hub shows **Stop
 Game**; every other action returns 75. If Play is pressed while Connect is
 already running, the hub does not take the lock again: the command hands the link
 to the running Connect. A small helper that ships with the runtime keeps Connect's
@@ -504,7 +508,6 @@ or a newer version exists. A network, download or signature failure prints one
 warning and Play goes on with what is installed; it never blocks Play. Connect
 may update the game when Play starts it, so Openplanet then catches up on the
 next Play.
-<!-- T6: confirm the refresh policy against the final install/unpinned.py -->
 
 **Downloads that are not pinned.** The Ubisoft Connect installer and Openplanet
 have no fixed hash, because both vendors publish "latest" files. They are the
@@ -514,9 +517,10 @@ else the hub downloads is still pinned.
 
 **Where files live.** Connect, its sign-in and the game are in the prefix. The
 game's settings, maps and replays (the Windows Documents `Trackmania` folder)
-and Openplanet's user data are in the title's saves folder, `saves/tm-2020`, which an uninstall keeps unless you choose
-to remove saves too.
-<!-- T6: confirm Openplanet's user folder (saves/tm-2020/OpenplanetNext, linked from the prefix); needs human confirmation -->
+are in the title's saves folder, `saves/tm-2020`, which an uninstall keeps unless
+you choose to remove saves too. Openplanet's user data is planned to live there
+too, in `saves/tm-2020/OpenplanetNext`, linked from the Wine profile; that
+location is not yet confirmed.
 Install never reads `~/Documents`: Documents is copied only while migrating an
 install of the earlier project, so people without one never see the macOS
 privacy prompt for it.
@@ -532,10 +536,18 @@ release](#moving-from-an-earlier-release): the prefix is renamed into
 `games/tm-2020/prefix`, so the game is not downloaded again and Connect stays
 signed in, and its Documents and Openplanet folders are copied into `saves/tm-2020`.
 After a successful move its app, runtime, launcher scripts, cache and logs are
-deleted. The title then shows **Install or Repair**, which installs the runtime and
-the apps. If the Windows user name inside the prefix differs from the current one,
-the move warns that you may have to sign in again and does not change it.
-<!-- T6: confirm against the final relocate.py: what is kept when games/tm-2020/prefix already exists -->
+deleted, but only the exact files that project makes; anything else is kept and
+listed. The profile's Documents link is pointed at the saves folder, and its other
+host-folder links (Desktop, Downloads, Music, Pictures, Videos) become empty
+folders. The DXVK cache moves into the prefix. The title then shows **Install or
+Repair**, which installs the runtime and the apps; nothing is downloaded again and
+there is no new sign-in. If the Windows user name inside the prefix differs from the
+current one, the move warns that you may have to sign in again and does not change it.
+
+If the hub already has a `games/tm-2020/prefix`, or the old prefix is on another
+disk or carries another ownership marker, the old install is kept where it is and
+listed, and nothing else is blocked; the other project's app keeps working with it.
+Only the default locations are looked for.
 
 ## Retail import
 

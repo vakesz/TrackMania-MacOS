@@ -48,9 +48,10 @@ struct ActionBar: View {
                     if command == .registerKey {
                         Button(HubUIText.registerKeyButton) { model.perform(command, for: title) }
                     } else {
-                        Button("Settings") { model.perform(command, for: title) }
+                        Button(title.settingsButtonLabel) { model.perform(command, for: title) }
                     }
                 }
+                .buttonStyle(.bordered)
                 .controlSize(.large)
                 .disabled(!model.isEnabled(command, for: title))
             }

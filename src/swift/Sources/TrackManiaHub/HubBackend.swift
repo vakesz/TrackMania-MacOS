@@ -174,7 +174,7 @@ final class HubBackend: Sendable {
                              windowSize: String? = nil, audio: Bool? = nil, x87: Bool? = nil,
                              resolution: String? = nil, frameRate: String? = nil,
                              appName: String? = nil, resetAppName: Bool = false,
-                             trackPack: Bool? = nil) -> [String] {
+                             trackPack: Bool? = nil, openplanet: Bool? = nil) -> [String] {
         var arguments = ["hub", "run", titleID, actionID]
         if let source {
             arguments += ["--source", source.path]
@@ -196,6 +196,9 @@ final class HubBackend: Sendable {
         }
         if let trackPack {
             arguments += ["--track-pack", trackPack ? "on" : "off"]
+        }
+        if let openplanet {
+            arguments += ["--openplanet", openplanet ? "on" : "off"]
         }
         return arguments
     }
@@ -238,6 +241,7 @@ final class HubBackend: Sendable {
              windowSize: String? = nil, audio: Bool? = nil, x87: Bool? = nil,
              resolution: String? = nil, frameRate: String? = nil,
              appName: String? = nil, resetAppName: Bool = false, trackPack: Bool? = nil,
+             openplanet: Bool? = nil,
              handle: HubCommandHandle = HubCommandHandle(),
              onOutput: @escaping @Sendable (String) -> Void = { _ in }) async throws -> HubCommandResult {
         let result = try await run(
@@ -246,7 +250,7 @@ final class HubBackend: Sendable {
                                          windowSize: windowSize, audio: audio, x87: x87,
                                          resolution: resolution, frameRate: frameRate,
                                          appName: appName, resetAppName: resetAppName,
-                                         trackPack: trackPack),
+                                         trackPack: trackPack, openplanet: openplanet),
             handle: handle, onOutput: onOutput)
         guard result.status == 0 else { throw HubBackendError.commandFailed(result) }
         return result

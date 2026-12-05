@@ -151,7 +151,7 @@ class HubBackendTests(unittest.TestCase):
             self.assertEqual(titles["tm-original"]["sourceSize"], None)
             self.assertEqual(
                 [(action["id"], action["label"]) for action in eswc["actions"]],
-                [("install", "Install or repair")],
+                [("install", "Install or Repair")],
             )
 
     def test_retail_game_is_not_ready_until_its_updates_are_recorded(self):
@@ -935,7 +935,7 @@ class HubBackendTests(unittest.TestCase):
             [
                 {
                     "id": "install-disc",
-                    "label": "Download and install",
+                    "label": "Download and Install",
                     "primary": True,
                     "kind": "install",
                 }
@@ -1031,6 +1031,35 @@ class HubBackendTests(unittest.TestCase):
                 {"tm-sunrise-extreme"},
             )
 
+    def test_action_labels_are_title_case(self):
+        small = {"a", "an", "and", "for", "from", "of", "or", "the", "to"}
+        labels = set()
+        for title in registry.load_all():
+            for ready in (False, True):
+                items = {
+                    name: state.Probe(ready, "")
+                    for name in (
+                        "runtime",
+                        "prefix",
+                        "directx",
+                        "renderer",
+                        "game",
+                        "gameApp",
+                        "settingsApp",
+                    )
+                }
+                for removable in (False, True):
+                    for active in (False, True):
+                        for action in snapshot._actions(title, items, active, removable):
+                            labels.add(action["label"])
+        self.assertIn("Install or Repair", labels)
+        for label in labels:
+            words = label.rstrip("…").split()
+            for index, word in enumerate(words):
+                if index and word in small:
+                    continue
+                self.assertTrue(word[:1].isupper(), f"{label!r}: {word!r}")
+
     def test_includes_names_what_the_install_adds(self):
         pin = registry.pins()
         self.assertEqual(
@@ -1039,7 +1068,7 @@ class HubBackendTests(unittest.TestCase):
         )
         self.assertEqual(
             snapshot._includes(registry.get("tm-sunrise-extreme")),
-            ["Official patch 1.5.1", "About 9,000 community tracks"],
+            ["Official patch 1.5.1", "Build without StarForce", "About 9,000 community tracks"],
         )
         self.assertEqual(snapshot._includes(registry.get("tm-original")), [])
         with tempfile.TemporaryDirectory() as directory:

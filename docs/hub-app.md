@@ -301,11 +301,16 @@ tracks (for example `about 9,000 community tracks`) and `size` is the
 download's size in bytes; neither is part of `sourceSize`, because the pack is
 optional.
 
+Action labels in the snapshot are Title Case (`Run Checks`, `Install or
+Repair`); the hub builds its own status wording around them, such as
+`Finished` or `Failed: reason` under an action's name.
+
 Each title entry's `includes` lists short names of what an install adds to the
 base game, derived from the registry and `config/pins.json`: the pinned
 Competition Patch and CoreMod versions for a title that runs through ModLoader,
 `Official patch <game_version>` (or `Official updates`) for a title with
-`updates`, and the track pack's label. It is `[]` when there are none. The hub
+`updates`, the overlay's optional `label` (for example `Build without
+StarForce`), and the track pack's label. It is `[]` when there are none. The hub
 shows them as badges under the title's status line.
 
 `config/titles/*.json` is the sole authority for title paths, app names and
@@ -336,7 +341,7 @@ order, and each one that finishes is recorded in
 succeeded is recorded without running it again, because an update that is
 already in refuses to run. If an update stops, the
 game state says the updates are not finished and the hub offers the retail
-installer (or "Download and install") again: choose the same disc or setup
+installer (or "Download and Install") again: choose the same disc or setup
 file, and the import skips the setup and runs only the updates that are not
 recorded yet.
 
@@ -346,7 +351,7 @@ files, see `docs/runtime.md`). The import runs them after the updates and then
 checks the game executable against the registry's pinned build. Until the
 executable is that build, the game state says the remaining install steps are
 not finished and the hub offers the retail installer (or "Download and
-install") again; that import skips the setup too and repeats only the steps
+Install") again; that import skips the setup too and repeats only the steps
 after it.
 
 A retail title may also have a track pack (Sunrise eXtreme: about 9,000
@@ -366,7 +371,7 @@ leaves the pack out unless `TRACKMANIA_MAC_TRACK_PACK=on` is set.
 A disk-image title whose registry entry pins a copy of its disc image
 (`source_url`, `source_sha256` and `source_size`; Sunrise eXtreme: the Sunrise
 disc image on archive.org, see `docs/download-links.md`) gets the
-`install-disc` action, "Download and install", instead of import, with no file
+`install-disc` action, "Download and Install", instead of import, with no file
 picker and no question about the tracks. It runs `trackmania-mac import
 --download-disc` with the track pack on: the disc image downloads and is
 verified first, before the other downloads and the setup, and is then imported
@@ -384,7 +389,7 @@ next primary action.
 
 ## Diagnostics
 
-The action **Create diagnostics report** (`diagnostics`, in the **⋯** menu) is
+The action **Create Diagnostics Report** (`diagnostics`, in the **⋯** menu) is
 offered once a title's prefix exists. It writes one zip,
 `diagnostics-<id>-<stamp>.zip`, to the logs folder, and the report is meant to
 be attached to a bug report. It holds:

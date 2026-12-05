@@ -44,7 +44,7 @@ by you. They are not redistributed here.
    **System Settings > Privacy & Security**, scroll down and click
    **Open Anyway**. You only have to do this once.
 4. **Pick a game** in the sidebar. If you're not sure, choose TrackMania
-   Nations Forever, which is free, and click **Install or repair**. United
+   Nations Forever, which is free, and click **Install or Repair**. United
    Forever, Nations ESWC and Sunrise eXtreme are supported too; United Forever
    and Sunrise eXtreme need your CD key.
    Choose **Download prebuilt (recommended)** when asked how to get the

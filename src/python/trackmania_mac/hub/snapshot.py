@@ -41,18 +41,18 @@ def _actions(
 ) -> typing.List[dict]:
     actions = _base_actions(title, items)
     if items["prefix"].ready:
-        actions.append({"id": "doctor", "label": "Run checks", "primary": False, "kind": "verify"})
+        actions.append({"id": "doctor", "label": "Run Checks", "primary": False, "kind": "verify"})
         actions.append(
             {
                 "id": "diagnostics",
-                "label": "Create diagnostics report",
+                "label": "Create Diagnostics Report",
                 "primary": False,
                 "kind": "maintenance",
             }
         )
         if session_active:
             actions.append(
-                {"id": "stop", "label": "Stop game", "primary": False, "kind": "maintenance"}
+                {"id": "stop", "label": "Stop Game", "primary": False, "kind": "maintenance"}
             )
     # Offered whenever the title left anything behind: a prefix, its apps or
     # launcher, or only its saves after an uninstall that kept them.
@@ -71,13 +71,13 @@ def _base_actions(title: registry.Title, items: typing.Dict[str, state.Probe]) -
     game = items["game"].ready
     if title.downloads:
         label = {
-            "online": "Install or repair",
-            "online-retail": "Download and install",
-            "online-trial": "Install trial",
+            "online": "Install or Repair",
+            "online-retail": "Download and Install",
+            "online-trial": "Install Trial",
         }[title.installer]
         actions = [action("install", label, primary=True, kind="install")]
         if prefix and title.installer == "online":
-            actions.append(action("update", "Check for updates", kind="verify"))
+            actions.append(action("update", "Check for Updates", kind="verify"))
         return actions
     if title.installer in ("steam-copy", "disk-image"):
         actions = []
@@ -86,14 +86,14 @@ def _base_actions(title: registry.Title, items: typing.Dict[str, state.Probe]) -
         )
         if not platform_ready:
             actions.append(
-                action("install-platform", "Install shared platform", primary=True, kind="install")
+                action("install-platform", "Install Shared Platform", primary=True, kind="install")
             )
         if game:
             if not (items["gameApp"].ready and items["settingsApp"].ready):
                 actions.append(
                     action(
                         "install-apps",
-                        "Install Game and Settings apps",
+                        "Install Game and Settings Apps",
                         primary=not actions,
                         kind="apps",
                     )
@@ -102,13 +102,13 @@ def _base_actions(title: registry.Title, items: typing.Dict[str, state.Probe]) -
         if platform_ready and "disc-download" in title.components:
             # Downloads the pinned disc image and everything after it; no picker.
             actions.append(
-                action("install-disc", "Download and install", primary=not actions, kind="install")
+                action("install-disc", "Download and Install", primary=not actions, kind="install")
             )
         elif platform_ready:
             label = (
-                "Copy from an existing Steam install"
+                "Copy from an Existing Steam Install"
                 if title.installer == "steam-copy"
-                else "Run a retail installer"
+                else "Run a Retail Installer"
             )
             actions.append(action("import", label, primary=not actions, kind="import"))
         return actions
@@ -241,6 +241,8 @@ def _includes(title: registry.Title) -> typing.List[str]:
         includes.append(
             f"Official patch {title.game_version}" if title.game_version else "Official updates"
         )
+    if title.overlay is not None and title.overlay.label:
+        includes.append(title.overlay.label)
     if title.track_pack is not None:
         label = title.track_pack.label
         includes.append(label[:1].upper() + label[1:])

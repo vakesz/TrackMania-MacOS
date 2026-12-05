@@ -863,6 +863,72 @@ def remap_links(prefix, mapping):
     return changed
 
 
+# Profile folders Wine links to the account's own folders, by the host folder's name.
+_HOST_PROFILE_FOLDERS = (
+    ("Desktop", "Desktop"),
+    ("Downloads", "Downloads"),
+    ("Music", "Music"),
+    ("Pictures", "Pictures"),
+    ("Videos", "Videos"),
+    ("Videos", "Movies"),
+)
+
+
+def adopt_port_profile(prefix, userdata, home, title=None):
+    """Give a prefix another project made the profile setup_documents gives a new one.
+
+    In each profile, a Documents or My Documents link to exactly HOME/Documents
+    (or the account's home folder's) is pointed at USERDATA, and Desktop,
+    Downloads, Music, Pictures and Videos links to the matching host folder
+    become empty folders. Links are only read with readlink, never followed, so
+    the host folders (and macOS's privacy prompts for them) are never touched.
+    Each change swaps the new entry in (renamex_np RENAME_SWAP), so the name is
+    never missing. Anything else stays. Returns the paths that changed.
+    """
+    check_prefix(str(prefix), title=title)
+    prefix = safe_path(str(prefix))
+    userdata = Path(userdata)
+    homes = {str(Path(home)), pwd.getpwuid(os.getuid()).pw_dir}
+    changed: list[Path] = []
+    users = prefix / "drive_c/users"
+    if users.is_symlink() or not users.is_dir():
+        return changed
+    for profile in sorted(users.iterdir()):
+        if profile.is_symlink() or not profile.is_dir():
+            continue
+        for name in ("Documents", "My Documents"):
+            path = profile / name
+            if not path.is_symlink() or os.readlink(path) not in {
+                os.path.join(base, "Documents") for base in homes
+            }:
+                continue
+            temporary = path.with_name(f".{path.name}{markers.RELINK_INFIX}.{os.urandom(4).hex()}")
+            os.symlink(userdata, temporary, target_is_directory=True)
+            try:
+                swap(temporary, path)
+            except BaseException:
+                temporary.unlink()
+                raise
+            temporary.unlink()
+            changed.append(path)
+        for name, host in _HOST_PROFILE_FOLDERS:
+            path = profile / name
+            if not path.is_symlink() or os.readlink(path) not in {
+                os.path.join(base, host) for base in homes
+            }:
+                continue
+            temporary = path.with_name(f".{path.name}{markers.RELINK_INFIX}.{os.urandom(4).hex()}")
+            temporary.mkdir()
+            try:
+                swap(temporary, path)
+            except BaseException:
+                temporary.rmdir()
+                raise
+            temporary.unlink()
+            changed.append(path)
+    return changed
+
+
 # Exit status of prefix-layout when the prefix is fine but the layout is not.
 # Any other failure (status 1) is a prefix failure, as for the `prefix` command.
 LAYOUT_FAILED = 3

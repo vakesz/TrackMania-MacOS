@@ -3,7 +3,9 @@
 The project was renamed from `tmnf` to `trackmania-mac` (package trackmania_mac,
 CLI trackmania-mac, settings TRACKMANIA_MAC_*). Only the title id `tmnf` and what
 derives from it keep that name, and old names may appear only where an explicit,
-labelled entry of ALLOWED says why. Markdown, LICENSE, website/, .claude/ and the
+labelled entry of ALLOWED says why. The same holds for the folders, settings and app
+of an install of another project that a title takes over (legacy.PORTS); that
+project's name alone, in an attribution, is not one of them. Markdown, LICENSE, website/, .claude/ and the
 issue templates are maintained separately and not scanned.
 """
 
@@ -30,6 +32,10 @@ PATTERNS = {
     "repository name": r"(?i:mactmnf)",
     "file prefix map": r"=/tmnf\b",
     "wrapper executable": r"MacOS/TMNF\b|<string>TMNF</string>|\.TMNF\.XXXXXX",
+    "earlier port": (
+        r"Games/TM2020\b|\bTM2020_[A-Z]|(?:Application Support|Caches)/Trackmania2020\b"
+        r"|local\.trackmania2020-macos\b|trackmania2020-macos-\S*runtime|Trackmania 2020\.app"
+    ),
 }
 
 # Each entry: why it may keep an old name, and (file glob, line regex or None for
@@ -103,9 +109,13 @@ class NamingTests(unittest.TestCase):
             (root / "src/module.py").write_text(
                 "import tmnf.hub\nlocal.tmnf.game\nMACTMNF_X\nContents/MacOS/TMNF\n"
             )
+            (root / "src/port.py").write_text(
+                'home / "Games/TM2020"\n"$TM2020_ROOT"\nlocal.trackmania2020-macos.connect\n'
+                "# Based on Trackmania2020-MacOS\n"
+            )
             (root / "src/legacy.sh").write_text("TMNF_FOO\n")
             (root / "notes.md").write_text("TMNF_FOO\n")
-            found = scan(root, ["src/tool.sh", "src/module.py", "notes.md"])
+            found = scan(root, ["src/tool.sh", "src/module.py", "src/port.py", "notes.md"])
         self.assertEqual(
             found,
             [
@@ -113,6 +123,9 @@ class NamingTests(unittest.TestCase):
                 "src/module.py:2: bundle id",
                 "src/module.py:3: repository name",
                 "src/module.py:4: wrapper executable",
+                "src/port.py:1: earlier port",
+                "src/port.py:2: earlier port",
+                "src/port.py:3: earlier port",
                 "src/tool.sh:1: env prefix",
                 "src/tool.sh:2: marker or tombstone",
             ],

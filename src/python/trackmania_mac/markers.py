@@ -40,3 +40,5 @@ LOG_MONITOR = "trackmania-mac-mon:"
 LOG_RUN = "trackmania-mac-run:"
 # The app wrappers' executable (CFBundleExecutable), and so their process name.
 WRAPPER_EXECUTABLE = "TrackManiaMac"
+# The Ubisoft Connect idle helper in a runtime's libexec/ (src/c/connect-idle.c).
+CONNECT_IDLE_EXE = "trackmania-mac-connect-idle.exe"

@@ -161,6 +161,13 @@ jobs:
           x86_64-w64-mingw32-gcc -municode -O2 -Wall -Wextra -Werror \
             "-ffile-prefix-map=${GITHUB_WORKSPACE}=/trackmania-mac" \
             src/c/session.c -o "${RUNNER_TEMP}/trackmania-mac-session.exe"
+      - name: Compile connect-idle.c
+        # Flags must match runtime_builder.CONNECT_IDLE_CFLAGS; tests/test_mingw_flags.py enforces it.
+        run: |
+          set -euo pipefail
+          x86_64-w64-mingw32-gcc -O2 -mwindows -Wall -Wextra -Werror \
+            "-ffile-prefix-map=${GITHUB_WORKSPACE}=/trackmania-mac" \
+            src/c/connect-idle.c -o "${RUNNER_TEMP}/trackmania-mac-connect-idle.exe"
       - name: Compile game-state.c
         # Flags must match monitor.GAME_STATE_CFLAGS; tests/test_mingw_flags.py enforces it.
         run: |

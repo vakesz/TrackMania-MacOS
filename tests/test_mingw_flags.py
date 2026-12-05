@@ -41,6 +41,12 @@ class MingwFlagTests(unittest.TestCase):
         self.assertEqual(flags(command), flags(list(runtime_builder.SESSION_CFLAGS)))
         self.assertTrue(any(t.startswith(PREFIX_MAP) for t in command))
 
+    def test_connect_idle_flags_match_the_build(self):
+        command = compile_command("Compile connect-idle.c")
+        self.assertIn("src/c/connect-idle.c", command)
+        self.assertEqual(flags(command), flags(list(runtime_builder.CONNECT_IDLE_CFLAGS)))
+        self.assertTrue(any(t.startswith(PREFIX_MAP) for t in command))
+
     def test_game_state_flags_match_the_monitor(self):
         command = compile_command("Compile game-state.c")
         self.assertIn("src/c/game-state.c", command)

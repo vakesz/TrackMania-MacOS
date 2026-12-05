@@ -448,7 +448,10 @@ class SessionTests(unittest.TestCase):
             with self.subTest(exe=exe):
                 self.assertEqual(sections[exe].get("d3d9.customVendorId"), "10de")
                 self.assertEqual(int(sections[exe]["d3d9.customDeviceId"], 16), int(device, 16))
-        self.assertEqual(set(sections) - set(session.LAUNCHER_GPU_SPOOF), set())
+        # Every d3d9 spoof is a launcher's; the d3d11 sections (Ubisoft Connect, Trackmania
+        # (2020)) are DXVK's own and never reach the wined3d renderers.
+        d3d9_spoofs = {exe for exe, keys in sections.items() if "d3d9.customVendorId" in keys}
+        self.assertEqual(d3d9_spoofs - set(session.LAUNCHER_GPU_SPOOF), set())
 
     def test_audio_and_settings_flags_are_independent(self):
         for options, count in ((["--audio", "off"], 1), (["--settings"], 2)):

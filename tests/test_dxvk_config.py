@@ -46,6 +46,23 @@ class RenderTests(unittest.TestCase):
                     {k: v for k, v in rendered.items() if k}, {k: v for k, v in base.items() if k}
                 )
 
+    def test_connect_and_trackmania_sections(self):
+        # Only Connect's browser reports another GPU, and it never skips draws (sign-in check).
+        found = sections(BASE)
+        self.assertEqual(
+            found["[UplayWebCore.exe]"],
+            [
+                "dxgi.customVendorId = 1002",
+                "dxgi.customDeviceId = 73bf",
+                'dxgi.customDeviceDesc = "AMD Radeon RX 6800 XT"',
+                "dxvk.enableStateCache = False",
+                "dxvk.enableAsync = False",
+            ],
+        )
+        self.assertEqual(found["[Trackmania.exe]"], ["dxvk.enableAsync = True"])
+        spoofs = [k for k, v in found.items() if any(o.startswith("dxgi.custom") for o in v)]
+        self.assertEqual(spoofs, ["[UplayWebCore.exe]"])
+
     def test_a_file_without_sections_or_final_newline(self):
         self.assertEqual(
             dxvk_config.render("a = 1", "unlimited"),

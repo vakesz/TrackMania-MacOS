@@ -418,7 +418,7 @@ def toolchain_identity(only=None):
         "automake",
         "glslangValidator",
     )
-    if only == "session":
+    if only in HELPERS:
         tools = ("x86_64-w64-mingw32-gcc",)
     identity = {
         "tools": {
@@ -429,7 +429,7 @@ def toolchain_identity(only=None):
             for name in tools
         }
     }
-    if only == "session":
+    if only in HELPERS:
         return identity
     return dict(
         identity,
@@ -830,6 +830,43 @@ def d9vk():
     shutil.copy2(build / "src/d3d9/d3d9.dll", RUNTIME / "lib/d9vk/d3d9.dll")
 
 
+# d3d11.dll and dxgi.dll for Ubisoft Connect and Trackmania (2020). Each is its own source
+# component at the d9vk pin, so its patches never reach d3d9.dll: the 32-bit build (Connect's
+# browser) has only patches/dxvk-x32, the 64-bit build all of patches/dxvk-x64.
+DXVK_BUILDS = (("x32", "dxvk-x32", "build-win32.txt"), ("x64", "dxvk-x64", "build-win64.txt"))
+
+
+def dxvk():
+    for bits, component, cross in DXVK_BUILDS:
+        source = fetch(component)
+        build = WORK / component
+        if not (build / "build.ninja").exists():
+            run(
+                "meson",
+                "setup",
+                "--cross-file",
+                source / cross,
+                "--buildtype=release",
+                "-Doptimization=3",
+                build,
+                source,
+                title=f"{component}: meson setup",
+            )
+        run(
+            "ninja",
+            "-C",
+            build,
+            f"-j{JOBS}",
+            "src/dxgi/dxgi.dll",
+            "src/d3d11/d3d11.dll",
+            title=f"{component}: ninja d3d11.dll dxgi.dll -j{JOBS}",
+        )
+        target = RUNTIME / "lib/dxvk" / bits
+        target.mkdir(parents=True, exist_ok=True)
+        for name in ("d3d11", "dxgi"):
+            shutil.copy2(build / f"src/{name}/{name}.dll", target / f"{name}.dll")
+
+
 def sidecar():
     source = fetch("x87sidecar")
     build = WORK / "x87sidecar"
@@ -848,6 +885,9 @@ def sidecar():
     shutil.copy2(build / "bin/x87sidecar", RUNTIME / "bin/x87sidecar")
 
 
+# Steps that only compile one MinGW helper: they need no upstream sources, and keep their
+# own compiler cache under WORK, so running one alone never discards the full build's.
+HELPERS = ("session", "connect-idle")
 # MinGW flags for session.c; .github/workflows/check.yml builds it with the same ones.
 SESSION_CFLAGS = ("-municode", "-O2", "-Wall", "-Wextra", "-Werror")
 
@@ -868,6 +908,28 @@ def session():
     )
     (RUNTIME / "libexec").mkdir(parents=True, exist_ok=True)
     shutil.copy2(binary, RUNTIME / "libexec" / markers.SESSION_EXE)
+
+
+# MinGW flags for connect-idle.c; .github/workflows/check.yml builds it with the same ones.
+CONNECT_IDLE_CFLAGS = ("-O2", "-mwindows", "-Wall", "-Wextra", "-Werror")
+
+
+def connect_idle():
+    build = WORK / "connect-idle"
+    build.mkdir(parents=True, exist_ok=True)
+    binary = build / markers.CONNECT_IDLE_EXE
+    run(
+        "x86_64-w64-mingw32-gcc",
+        *CONNECT_IDLE_CFLAGS,
+        FILE_PREFIX_MAP,
+        ROOT / "src/c/connect-idle.c",
+        "-o",
+        binary,
+        cwd=build,
+        title="connect-idle: x86_64-w64-mingw32-gcc connect-idle.c",
+    )
+    (RUNTIME / "libexec").mkdir(parents=True, exist_ok=True)
+    shutil.copy2(binary, RUNTIME / "libexec" / markers.CONNECT_IDLE_EXE)
 
 
 def relocate():
@@ -1141,7 +1203,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--only",
-        choices=["fetch", "deps", "wine", "d9vk", "sidecar", "session", "bundle", "package"],
+        choices=[
+            "fetch",
+            "deps",
+            "wine",
+            "d9vk",
+            "dxvk",
+            "sidecar",
+            "session",
+            "connect-idle",
+            "bundle",
+            "package",
+        ],
     )
     args = parser.parse_args()
     if args.only == "package":
@@ -1180,15 +1253,18 @@ def build_runtime(only):
         ),
         ("wine", wine, "Wine, Unix side plus i386 and x86_64 PE DLLs"),
         ("d9vk", d9vk, "D9VK d3d9.dll"),
+        ("dxvk", dxvk, "DXVK d3d11.dll and dxgi.dll, 32- and 64-bit"),
         ("sidecar", sidecar, "x87 sidecar"),
         ("session", session, "session helper"),
+        ("connect-idle", connect_idle, "Ubisoft Connect idle helper"),
         ("bundle", relocate, "relocatable runtime tree"),
     ]
     # Prepare sources before discarding compiler output so a failed fetch keeps the cache.
-    for name in () if only == "session" else LOCK:
+    components = {"sidecar": ("x87sidecar",), "dxvk": tuple(c for _, c, _ in DXVK_BUILDS)}
+    for name in () if only in HELPERS else LOCK:
         if (
             only in (None, "deps")
-            or name == {"sidecar": "x87sidecar"}.get(only, only)
+            or name in components.get(only, (only,))
             or (SOURCES / name).exists()
         ):
             fetch(name)
@@ -1200,7 +1276,7 @@ def build_runtime(only):
     prepared = hashed_snapshot("Hashing the project and prepared source trees", required=False)
     identity = {"inputs": inputs, "toolchain": toolchain, "sources": prepared["upstream"]}
     # The helper-only toolchain must not replace or invalidate the full-build cache.
-    work = WORK / "session" if only == "session" else WORK
+    work = WORK / only if only in HELPERS else WORK
     stamp = work / ".trackmania-mac-work.json"
     try:
         previous = json.loads(stamp.read_text())

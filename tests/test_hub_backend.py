@@ -30,6 +30,15 @@ CLI = ROOT / "src/shell/cli/trackmania-mac"
 FAKE_SUNRISE_KEY = "TEST0-FAKE0-KEY00-00000"
 
 
+def write_launcher_python(home, title_id):
+    """The bundled Python a packaged hub copies into TITLE_ID's launcher."""
+    python = home / "Library/TrackManiaMacOS/launchers" / title_id / state.LAUNCHER_PYTHON
+    python.parent.mkdir(parents=True, exist_ok=True)
+    python.write_text("#!/bin/sh\n")
+    python.chmod(0o755)
+    return python
+
+
 def sunrise_system_config(key):
     """A text Default.SystemConfig.Gbx whose key chunk 0x0B005012 holds KEY."""
     chunk = system_config._chunk
@@ -630,6 +639,24 @@ class HubBackendTests(unittest.TestCase):
         )
         self.assertTrue(actions[0]["primary"])
 
+    def test_apps_whose_launcher_cannot_start_are_offered_a_repair(self):
+        broken = state.Probe(False, state.BROKEN_LAUNCHER)
+        ready = {
+            name: state.Probe(True, "")
+            for name in ("runtime", "prefix", "directx", "renderer", "game")
+        }
+        items = {**ready, "gameApp": broken, "settingsApp": broken}
+        actions = snapshot._actions(registry.get("tm-turbo"), items)
+        self.assertEqual(actions[0]["id"], "install-apps")
+        self.assertEqual(actions[0]["label"], "Repair Game and Settings Apps")
+        self.assertTrue(actions[0]["primary"])
+        self.assertIn("uninstall", [action["id"] for action in actions])
+        # An online title's primary Install or Repair reinstalls the apps too.
+        actions = snapshot._actions(registry.get("tmnf"), items)
+        self.assertEqual(actions[0]["label"], "Install or Repair")
+        self.assertNotIn("install-apps", [action["id"] for action in actions])
+        self.assertIn("uninstall", [action["id"] for action in actions])
+
     def test_unmanaged_or_symlinked_app_is_not_ready(self):
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory)
@@ -648,6 +675,16 @@ class HubBackendTests(unittest.TestCase):
             executable.parent.mkdir()
             executable.write_text("#!/bin/sh\nexit 0\n")
             executable.chmod(0o755)
+            # The wrapper runs only the launcher's bundled Python; an app
+            # installed from a source checkout has none and cannot start.
+            result = self.run_hub("snapshot", home=home)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            titles = {t["id"]: t for t in json.loads(result.stdout)["titles"]}
+            game_app = titles["tm-turbo"]["state"]["gameApp"]
+            self.assertFalse(game_app["ready"])
+            self.assertEqual(game_app["note"], state.BROKEN_LAUNCHER)
+
+            write_launcher_python(home, "tm-turbo")
             result = self.run_hub("snapshot", home=home)
             self.assertEqual(result.returncode, 0, result.stderr)
             titles = {t["id"]: t for t in json.loads(result.stdout)["titles"]}
@@ -1258,6 +1295,7 @@ class HubBackendTests(unittest.TestCase):
                 )
             (contents / "MacOS/TrackManiaMac").write_text("#!/bin/bash\n")
             (contents / "MacOS/TrackManiaMac").chmod(0o755)
+        write_launcher_python(Path(os.environ["HOME"]), title_id)
         return [apps / name for name in names]
 
     def test_app_names_follow_the_installed_apps_and_launcher(self):
@@ -1316,10 +1354,15 @@ class HubBackendTests(unittest.TestCase):
             names = snapshot.title_payload(tmu)["appNames"]
             self.assertEqual((names["custom"], names["editable"]), (True, True))
             self.assertIn("Reset it", names["reason"])
-            # Without a launcher the apps cannot be renamed.
-            shutil.rmtree(launcher)
+            # Without the launcher's settings the apps cannot be renamed.
+            shutil.rmtree(launcher / "config")
+            (launcher / ".trackmania-mac-launcher").unlink()
             names = snapshot.title_payload(tmu)["appNames"]
             self.assertFalse(names["editable"])
+            # Without the launcher at all the apps cannot start: they need
+            # installing again, so they have no names to change.
+            shutil.rmtree(launcher)
+            self.assertIsNone(snapshot.title_payload(tmu)["appNames"])
 
     def test_rename_apps_runs_the_rename_command(self):
         apps = Path(os.environ["HOME"]) / "Applications"

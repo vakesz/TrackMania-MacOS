@@ -90,10 +90,8 @@ def _base_actions(title: registry.Title, items: typing.Dict[str, state.Probe]) -
         actions = [action("install", label, primary=True, kind="install")]
         if prefix and title.installer == "online":
             actions.append(action("update", "Check for Updates", kind="verify"))
-        # Installed apps that cannot start (see state.BROKEN_LAUNCHER) are
-        # repaired on their own, without running the whole install again.
-        if game and _apps_broken(items):
-            actions.append(action("install-apps", _APPS_REPAIR, kind="apps"))
+        # Install or Repair also reinstalls apps that cannot start
+        # (state.BROKEN_LAUNCHER), so online titles need no separate action.
         return actions
     if title.installer in ("steam-copy", "disk-image"):
         actions = []

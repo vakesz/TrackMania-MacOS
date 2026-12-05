@@ -104,10 +104,10 @@ changes what another title's apps launch.
 The apps run only the Python bundled in that launcher (`python/bin/python3`),
 never another `python3`. Apps installed from a source checkout have none, so
 they show an alert and exit. `gameApp` and `settingsApp` are then not ready,
-with a note saying the launcher files are incomplete, and the title offers
-`install-apps` labelled **Repair Game and Settings Apps**. Online titles offer it
-next to their install action, so the apps are repaired without installing the
-game again. **Uninstall…** stays available as well.
+with a note saying the launcher files are incomplete. An imported title offers
+`install-apps` labelled **Repair Game and Settings Apps**; an online title's
+**Install or Repair** reinstalls the apps as well. **Uninstall…** stays
+available.
 
 Each title entry also carries `locations`, the folders the hub can show or
 open. `userdata` is the title's saves folder:

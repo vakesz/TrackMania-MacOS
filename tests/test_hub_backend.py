@@ -645,19 +645,17 @@ class HubBackendTests(unittest.TestCase):
             name: state.Probe(True, "")
             for name in ("runtime", "prefix", "directx", "renderer", "game")
         }
-        for title_id in ("tmnf", "tm-turbo"):
-            with self.subTest(title=title_id):
-                items = {**ready, "gameApp": broken, "settingsApp": broken}
-                actions = snapshot._actions(registry.get(title_id), items)
-                repair = [action for action in actions if action["id"] == "install-apps"]
-                self.assertEqual(
-                    [action["label"] for action in repair], ["Repair Game and Settings Apps"]
-                )
-                self.assertIn("uninstall", [action["id"] for action in actions])
-        # Missing apps on an installed online title are left to its install action.
-        items = {**ready, "gameApp": state.Probe(False, ""), "settingsApp": state.Probe(False, "")}
+        items = {**ready, "gameApp": broken, "settingsApp": broken}
+        actions = snapshot._actions(registry.get("tm-turbo"), items)
+        self.assertEqual(actions[0]["id"], "install-apps")
+        self.assertEqual(actions[0]["label"], "Repair Game and Settings Apps")
+        self.assertTrue(actions[0]["primary"])
+        self.assertIn("uninstall", [action["id"] for action in actions])
+        # An online title's primary Install or Repair reinstalls the apps too.
         actions = snapshot._actions(registry.get("tmnf"), items)
+        self.assertEqual(actions[0]["label"], "Install or Repair")
         self.assertNotIn("install-apps", [action["id"] for action in actions])
+        self.assertIn("uninstall", [action["id"] for action in actions])
 
     def test_unmanaged_or_symlinked_app_is_not_ready(self):
         with tempfile.TemporaryDirectory() as directory:

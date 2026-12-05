@@ -965,8 +965,12 @@ Connect runs in a prefix with the OpenGL renderer, no crash dialog, and Connect'
 browser composited in software. Play does not use the x87 translator, the session
 supervisor or a virtual desktop. Connect's output goes to a log file that
 diagnostics reports leave out, because it can hold account details and download
-links.
-<!-- T6: confirm the connect log file name and registry values against the final connect.sh -->
+links. The log is `tm-2020-connect.log` in the `logs` folder of
+`~/Library/TrackManiaMacOS`, rotated like the app logs. The prefix settings are
+`HKCU\Software\Wine\Direct3D` `renderer=gl`, `HKCU\Software\Wine\WineDbg`
+`ShowCrashDialog=0`, and a native `d3d11` and `dxgi` override under
+`HKCU\Software\Wine\AppDefaults` for `UplayWebCore.exe` and the game's
+executable.
 
 ## Troubleshooting
 

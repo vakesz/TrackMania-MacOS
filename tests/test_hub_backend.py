@@ -157,7 +157,19 @@ class HubBackendTests(unittest.TestCase):
             )
             self.assertEqual(titles["tm-sunrise-extreme"]["kind"], "disk-image")
             self.assertEqual(titles["tm-sunrise-extreme"]["status"], "supported")
-            self.assertEqual(titles["tm-original"]["sourceSize"], None)
+            # The hub downloads the game archive; the track pack is counted apart.
+            original = titles["tm-original"]
+            self.assertEqual(original["kind"], "archive")
+            self.assertEqual(original["status"], "supported")
+            self.assertEqual(original["sourceSize"], 428723317)
+            self.assertIsNone(original["installerNote"])
+            self.assertEqual(
+                original["link"],
+                {
+                    "url": "https://www.myabandonware.com/game/trackmania-gcf",
+                    "label": "TrackMania Original on My Abandonware",
+                },
+            )
             self.assertEqual(
                 [(action["id"], action["label"]) for action in eswc["actions"]],
                 [("install", "Install or Repair")],
@@ -310,6 +322,33 @@ class HubBackendTests(unittest.TestCase):
             settings.symlink_to(real)
             self.assertEqual(cd_key(), {"ready": False, "note": "CD key required"})
 
+    def test_cd_key_gate_reads_the_key_registered_in_the_original_settings_file(self):
+        # TrackMania Original's launcher registers the key the way Sunrise's does.
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            game = home / "Library/TrackManiaMacOS/games/tm-original/prefix/drive_c"
+            game = game / "Program Files (x86)/TrackMania Original"
+            game.mkdir(parents=True)
+
+            def snapshot_text():
+                result = self.run_hub("snapshot", home=home)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return result.stdout
+
+            def cd_key():
+                titles = {t["id"]: t for t in json.loads(snapshot_text())["titles"]}
+                return titles["tm-original"]["state"].get("cdKey")
+
+            self.assertIsNone(cd_key())
+            (game / "TMORIGINAL.EXE").touch()
+            self.assertEqual(cd_key(), {"ready": False, "note": "CD key required"})
+            settings = game / "Default.SystemConfig.Gbx"
+            settings.write_bytes(sunrise_system_config(""))
+            self.assertEqual(cd_key(), {"ready": False, "note": "CD key required"})
+            settings.write_bytes(sunrise_system_config(FAKE_SUNRISE_KEY))
+            self.assertEqual(cd_key(), {"ready": True, "note": "CD key present"})
+            self.assertNotIn(FAKE_SUNRISE_KEY, snapshot_text())
+
     def test_cd_key_gate_accepts_a_key_registered_in_the_game_launcher(self):
         # The retail launcher's Register key stores the key in the player's
         # Config/pkey.dat and leaves Nadeo.ini at Key=Ask with no InstallKey.
@@ -371,6 +410,11 @@ class HubBackendTests(unittest.TestCase):
             self.assertEqual(found["tmu"]["iconSource"], "game")
             self.assertEqual(found["tmu"]["icon"], str(support / "icons/tmu.icns"))
             self.assertEqual(found["tmnf"]["iconSource"], "bundled")
+            # tm-original opts out of its executable's icon, so a cached one is ignored.
+            (support / "icons/tm-original.icns").write_bytes(b"icns")
+            original = titles()["tm-original"]
+            self.assertEqual(original["iconSource"], "bundled")
+            self.assertEqual(Path(original["icon"]).parent, ROOT / "assets/titles")
 
     def test_run_validates_only_the_target_title(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -639,23 +683,71 @@ class HubBackendTests(unittest.TestCase):
         )
         self.assertTrue(actions[0]["primary"])
 
+    def test_archive_titles_offer_the_archive_import(self):
+        # Without a copy to download, an archive title asks for the player's zip.
+        title = registry.get("tm-original")._replace(source_url=None)
+        items = {
+            name: state.Probe(True, "") for name in ("runtime", "prefix", "directx", "renderer")
+        }
+        items.update(
+            {
+                "game": state.Probe(False, ""),
+                "gameApp": state.Probe(False, ""),
+                "settingsApp": state.Probe(False, ""),
+            }
+        )
+        actions = snapshot._actions(title, items)
+        self.assertEqual(
+            actions[0],
+            {
+                "id": "import",
+                "label": "Install from a Zip Archive",
+                "primary": True,
+                "kind": "import",
+            },
+        )
+
+    def test_archive_game_is_not_ready_until_its_executable_is_pinned(self):
+        title = registry.get("tm-original")
+        with tempfile.TemporaryDirectory() as directory:
+            prefix = Path(directory) / "prefix"
+            game = prefix / "drive_c/Program Files (x86)" / title.game_dir_name / title.game_exe
+            game.parent.mkdir(parents=True)
+            game.write_bytes(b"unflagged")
+            paths = mock.Mock(game_exe=game)
+            unfinished = state._game_ready(title, paths, prefix)
+            self.assertFalse(unfinished.ready)
+            self.assertIn("Choose Download and Install again", unfinished.note)
+            picked = state._game_ready(title._replace(source_url=None), paths, prefix)
+            self.assertIn("Install from the archive again", picked.note)
+            pinned = title._replace(game_exe_sha256=hashlib.sha256(b"unflagged").hexdigest())
+            self.assertTrue(state._game_ready(pinned, paths, prefix).ready)
+
     def test_apps_whose_launcher_cannot_start_are_offered_a_repair(self):
-        broken = state.Probe(False, state.BROKEN_LAUNCHER)
         ready = {
             name: state.Probe(True, "")
             for name in ("runtime", "prefix", "directx", "renderer", "game")
         }
-        items = {**ready, "gameApp": broken, "settingsApp": broken}
+        for broken in (
+            state.Probe(False, state.BROKEN_LAUNCHER, repair=True),
+            state.Probe(False, state.outdated_launcher_note("0.7.0", "0.8.0"), repair=True),
+        ):
+            items = {**ready, "gameApp": broken, "settingsApp": broken}
+            actions = snapshot._actions(registry.get("tm-turbo"), items)
+            self.assertEqual(actions[0]["id"], "install-apps")
+            self.assertEqual(actions[0]["label"], "Repair Game and Settings Apps")
+            self.assertTrue(actions[0]["primary"])
+            self.assertIn("uninstall", [action["id"] for action in actions])
+            # An online title's primary Install or Repair reinstalls the apps too.
+            actions = snapshot._actions(registry.get("tmnf"), items)
+            self.assertEqual(actions[0]["label"], "Install or Repair")
+            self.assertNotIn("install-apps", [action["id"] for action in actions])
+            self.assertIn("uninstall", [action["id"] for action in actions])
+        # Apps that are only missing are installed, not repaired.
+        missing = state.Probe(False, "")
+        items = {**ready, "gameApp": missing, "settingsApp": missing}
         actions = snapshot._actions(registry.get("tm-turbo"), items)
-        self.assertEqual(actions[0]["id"], "install-apps")
-        self.assertEqual(actions[0]["label"], "Repair Game and Settings Apps")
-        self.assertTrue(actions[0]["primary"])
-        self.assertIn("uninstall", [action["id"] for action in actions])
-        # An online title's primary Install or Repair reinstalls the apps too.
-        actions = snapshot._actions(registry.get("tmnf"), items)
-        self.assertEqual(actions[0]["label"], "Install or Repair")
-        self.assertNotIn("install-apps", [action["id"] for action in actions])
-        self.assertIn("uninstall", [action["id"] for action in actions])
+        self.assertEqual(actions[0]["label"], "Install Game and Settings Apps")
 
     def test_unmanaged_or_symlinked_app_is_not_ready(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -689,6 +781,54 @@ class HubBackendTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             titles = {t["id"]: t for t in json.loads(result.stdout)["titles"]}
             self.assertTrue(titles["tm-turbo"]["state"]["gameApp"]["ready"])
+
+    def test_apps_on_an_earlier_releases_runtime_are_not_ready(self):
+        current = project_version.read(ROOT)
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            result = self.run_hub("snapshot", home=home)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            titles = {t["id"]: t for t in json.loads(result.stdout)["titles"]}
+            for app in titles["tm-turbo"]["apps"].values():
+                contents = Path(app) / "Contents"
+                executable = contents / "MacOS/TrackManiaMac"
+                executable.parent.mkdir(parents=True)
+                (contents / ".trackmania-mac-app").touch()
+                (contents / "Info.plist").write_text("<plist/>")
+                executable.write_text("#!/bin/sh\nexit 0\n")
+                executable.chmod(0o755)
+            python = write_launcher_python(home, "tm-turbo")
+            launcher = python.parents[2]
+            (launcher / ".trackmania-mac-launcher").touch()
+            config = launcher / "config/installation.sh"
+            config.parent.mkdir()
+
+            def record_runtime(value):
+                config.write_text(
+                    "".join(
+                        f'if test -z "${{TRACKMANIA_MAC_{key}:-}}"; then '
+                        f"export TRACKMANIA_MAC_{key}={word}; fi\n"
+                        for key, word in (("TITLE", "tm-turbo"), ("RUNTIME", value))
+                    )
+                )
+                result = self.run_hub("snapshot", home=home)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                titles = {t["id"]: t for t in json.loads(result.stdout)["titles"]}
+                return titles["tm-turbo"]["state"]
+
+            runtimes = home / "Library/TrackManiaMacOS/runtime"
+            items = record_runtime(runtimes / "0.0.1")
+            note = state.outdated_launcher_note("0.0.1", current)
+            for name in ("gameApp", "settingsApp"):
+                self.assertEqual(items[name], {"ready": False, "note": note})
+
+            # The runtime of this release; one outside the versioned folders,
+            # which is the user's own choice; settings that cannot be read,
+            # which launchOptions reports instead.
+            for value in (runtimes / current, home / "my-runtime", "$(true)"):
+                items = record_runtime(value)
+                for name in ("gameApp", "settingsApp"):
+                    self.assertEqual(items[name], {"ready": True}, value)
 
     def test_bad_registry_entry_is_contained_per_title(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -919,7 +1059,7 @@ class HubBackendTests(unittest.TestCase):
                 self.assertEqual(env.get("TRACKMANIA_MAC_TRACK_PACK"), value)
             for title_id, action, value, message in (
                 ("tm-sunrise-extreme", "doctor", "on", "does not accept --track-pack"),
-                ("tm-original", "import", "on", "has no track pack"),
+                ("tm-turbo", "import", "on", "has no track pack"),
                 ("tm-sunrise-extreme", "import", "yes", "expected on or off"),
                 ("tm-sunrise-extreme", "import", "", "expected on or off"),
             ):
@@ -962,16 +1102,25 @@ class HubBackendTests(unittest.TestCase):
         )
         return items
 
-    def test_a_downloadable_disc_offers_install_disc_instead_of_import(self):
+    def test_a_downloadable_source_offers_install_download_instead_of_import(self):
         extreme, original = registry.get("tm-sunrise-extreme"), registry.get("tm-original")
-        self.assertIn("disc-download", extreme.components)
-        self.assertNotIn("disc-download", original.components)
+        self.assertIn("source-download", extreme.components)
+        self.assertIn("source-download", original.components)
+        expected = [
+            {
+                "id": "install-download",
+                "label": "Download and Install",
+                "primary": True,
+                "kind": "install",
+            }
+        ]
+        self.assertEqual(snapshot._base_actions(original, self.platform_items()), expected)
         base = snapshot._base_actions(extreme, self.platform_items())
         self.assertEqual(
             base,
             [
                 {
-                    "id": "install-disc",
+                    "id": "install-download",
                     "label": "Download and Install",
                     "primary": True,
                     "kind": "install",
@@ -988,51 +1137,59 @@ class HubBackendTests(unittest.TestCase):
             [a["id"] for a in snapshot._base_actions(extreme, self.platform_items(game=True))],
             ["install-apps"],
         )
-        # A disk-image title without a pinned disc image keeps the file picker.
-        self.assertEqual(
-            [a["id"] for a in snapshot._base_actions(original, self.platform_items())], ["import"]
-        )
+        # A disk-image or archive title without a pinned copy keeps the file picker.
+        for title in (extreme, original):
+            plain = title._replace(source_url=None)
+            self.assertNotIn("source-download", plain.components)
+            self.assertEqual(
+                [a["id"] for a in snapshot._base_actions(plain, self.platform_items())],
+                ["import"],
+            )
 
-    def test_install_disc_runs_the_download_import_with_the_tracks(self):
-        with (
-            mock.patch.dict(os.environ, {"TRACKMANIA_MAC_TRACK_PACK": "off"}),
-            mock.patch.object(hub_run, "available_action_ids", return_value={"install-disc"}),
-            mock.patch.object(hub_run.os, "execve", side_effect=KeyboardInterrupt) as execve,
-            self.assertRaises(KeyboardInterrupt),
-        ):
-            hub_run.run("tm-sunrise-extreme", "install-disc", None)
-        command, env = execve.call_args.args[1], execve.call_args.args[2]
-        self.assertTrue(command[1].endswith("src/shell/cli/trackmania-mac"))
-        self.assertEqual(command[2:], ["import", "--download-disc"])
-        self.assertEqual(env["TRACKMANIA_MAC_TRACK_PACK"], "on")
-        self.assertEqual(env["TRACKMANIA_MAC_TITLE"], "tm-sunrise-extreme")
+    def test_install_download_runs_the_download_import_with_the_tracks(self):
+        for title_id in ("tm-sunrise-extreme", "tm-original"):
+            with (
+                self.subTest(title=title_id),
+                mock.patch.dict(os.environ, {"TRACKMANIA_MAC_TRACK_PACK": "off"}),
+                mock.patch.object(
+                    hub_run, "available_action_ids", return_value={"install-download"}
+                ),
+                mock.patch.object(hub_run.os, "execve", side_effect=KeyboardInterrupt) as execve,
+                self.assertRaises(KeyboardInterrupt),
+            ):
+                hub_run.run(title_id, "install-download", None)
+            command, env = execve.call_args.args[1], execve.call_args.args[2]
+            self.assertTrue(command[1].endswith("src/shell/cli/trackmania-mac"))
+            self.assertEqual(command[2:], ["import", "--download"])
+            self.assertEqual(env["TRACKMANIA_MAC_TRACK_PACK"], "on")
+            self.assertEqual(env["TRACKMANIA_MAC_TITLE"], title_id)
 
-    def test_install_disc_takes_no_flags_and_needs_the_offer(self):
+    def test_install_download_takes_no_flags_and_needs_the_offer(self):
         with tempfile.NamedTemporaryFile(suffix=".iso") as source:
             for title_id, action, kwargs, available, message in (
                 (
                     "tm-sunrise-extreme",
-                    "install-disc",
+                    "install-download",
                     {"source": source.name},
-                    {"install-disc"},
+                    {"install-download"},
                     "does not accept --source",
                 ),
                 (
                     "tm-sunrise-extreme",
-                    "install-disc",
+                    "install-download",
                     {"track_pack": "on"},
-                    {"install-disc"},
+                    {"install-download"},
                     "does not accept --track-pack",
                 ),
-                # The snapshot offers install-disc, not import, for a downloadable disc.
+                # The snapshot offers install-download, not import, for a downloadable source.
                 (
                     "tm-sunrise-extreme",
                     "import",
                     {"source": source.name},
-                    {"install-disc"},
+                    {"install-download"},
                     "not currently available",
                 ),
-                ("tm-original", "install-disc", {}, {"import"}, "not currently available"),
+                ("tm-turbo", "install-download", {}, {"import"}, "not currently available"),
             ):
                 stderr = io.StringIO()
                 with (
@@ -1065,7 +1222,10 @@ class HubBackendTests(unittest.TestCase):
             self.assertEqual(packs["tm-sunrise-extreme"], snapshot._track_pack(tmsx))
             self.assertEqual(
                 {title_id for title_id, pack in packs.items() if pack is not None},
-                {"tm-sunrise-extreme"},
+                {"tm-sunrise-extreme", "tm-original"},
+            )
+            self.assertEqual(
+                packs["tm-original"], {"label": "about 24,700 community tracks", "size": 100777607}
             )
 
     def test_action_labels_are_title_case(self):
@@ -1107,7 +1267,9 @@ class HubBackendTests(unittest.TestCase):
             snapshot._includes(registry.get("tm-sunrise-extreme")),
             ["Official patch 1.5.1", "Build without StarForce", "About 9,000 community tracks"],
         )
-        self.assertEqual(snapshot._includes(registry.get("tm-original")), [])
+        self.assertEqual(
+            snapshot._includes(registry.get("tm-original")), ["About 24,700 community tracks"]
+        )
         with tempfile.TemporaryDirectory() as directory:
             result = self.run_hub("snapshot", home=directory)
             self.assertEqual(result.returncode, 0, result.stderr)

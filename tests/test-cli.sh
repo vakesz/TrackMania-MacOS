@@ -118,19 +118,19 @@ export TRACKMANIA_MAC_TEST_LOG="$CALL_LOG"
 
 : >"$CALL_LOG"
 help_output="$("${PROJECT_DIR}/src/shell/cli/trackmania-mac" help)"
-printf '%s\n' "$help_output" | grep -q 'directx.*June 2010 DirectX runtime'
-printf '%s\n' "$help_output" | grep -q 'rename-apps.*Rename the game and settings apps'
+grep -q 'directx.*June 2010 DirectX runtime' <<<"$help_output"
+grep -q 'rename-apps.*Rename the game and settings apps' <<<"$help_output"
 
 doctor_status=0
 : >"$CALL_LOG"
 doctor_output="$("${PROJECT_DIR}/src/shell/cli/trackmania-mac" doctor 2>&1)" || doctor_status=$?
 test "$doctor_status" -ne 0
-printf '%s\n' "$doctor_output" | grep -q 'Wine: wine-test'
-printf '%s\n' "$doctor_output" | grep -q 'TMNF: installed executable'
-printf '%s\n' "$doctor_output" | grep -q 'Competition Patch is missing'
+grep -q 'Wine: wine-test' <<<"$doctor_output"
+grep -q 'TMNF: installed executable' <<<"$doctor_output"
+grep -q 'Competition Patch is missing' <<<"$doctor_output"
 # A direct doctor on an idle prefix takes the lock itself and runs deep checks.
-printf '%s\n' "$doctor_output" | grep -q 'WoW64: Microsoft Windows'
-if printf '%s\n' "$doctor_output" | grep -q 'A session owns the prefix'; then
+grep -q 'WoW64: Microsoft Windows' <<<"$doctor_output"
+if grep -q 'A session owns the prefix' <<<"$doctor_output"; then
   echo 'doctor reported a busy prefix on an idle one' >&2
   exit 1
 fi
@@ -151,12 +151,12 @@ for _ in $(seq 1 300); do
 done
 test -e "$HOLDER_READY" || { echo 'the lock holder never took the prefix lock' >&2; exit 1; }
 busy_output="$("${PROJECT_DIR}/src/shell/cli/trackmania-mac" doctor 2>&1)" || true
-printf '%s\n' "$busy_output" | grep -q 'A session owns the prefix right now'
-if printf '%s\n' "$busy_output" | grep -q 'WoW64:'; then
+grep -q 'A session owns the prefix right now' <<<"$busy_output"
+if grep -q 'WoW64:' <<<"$busy_output"; then
   echo 'doctor ran prefix probes while the prefix was busy' >&2
   exit 1
 fi
-printf '%s\n' "$busy_output" | grep -q 'Wine: wine-test'
+grep -q 'Wine: wine-test' <<<"$busy_output"
 pkill -P "$holder" 2>/dev/null || true
 kill "$holder" 2>/dev/null || true
 wait "$holder" 2>/dev/null || true
@@ -164,8 +164,8 @@ wait "$holder" 2>/dev/null || true
 # Any other lock failure is reported as itself, never as a busy session.
 chmod 666 "$OPERATION_LOCK"
 unsafe_output="$("${PROJECT_DIR}/src/shell/cli/trackmania-mac" doctor 2>&1)" || true
-printf '%s\n' "$unsafe_output" | grep -q 'Cannot check the prefix'
-if printf '%s\n' "$unsafe_output" | grep -q 'A session owns the prefix'; then
+grep -q 'Cannot check the prefix' <<<"$unsafe_output"
+if grep -q 'A session owns the prefix' <<<"$unsafe_output"; then
   echo 'doctor mislabelled an unsafe lock as a busy session' >&2
   exit 1
 fi
@@ -188,6 +188,27 @@ if "${PROJECT_DIR}/src/shell/cli/trackmania-mac" play-vanilla >/dev/null 2>&1; t
 fi
 
 test ! -s "$CALL_LOG"
+
+# A prefix holding another installed runtime's D9VK names the runtime mismatch
+# and the hub step that fixes it: repairing the apps when the prefix is newer.
+PREFIX_D9VK="${FAKE_PREFIX}/drive_c/windows/syswow64/d3d9.dll"
+for other in 999.0.0 0.0.1; do
+  mkdir -p "${TRACKMANIA_MAC_SUPPORT}/runtime/${other}/lib/d9vk"
+  printf 'd9vk of %s' "$other" >"${TRACKMANIA_MAC_SUPPORT}/runtime/${other}/lib/d9vk/d3d9.dll"
+done
+cp "${TRACKMANIA_MAC_SUPPORT}/runtime/999.0.0/lib/d9vk/d3d9.dll" "$PREFIX_D9VK"
+if mismatch_output="$("${PROJECT_DIR}/src/shell/cli/trackmania-mac" play-vanilla 2>&1)"; then
+  echo "play-vanilla unexpectedly succeeded with another runtime's D9VK" >&2
+  exit 1
+fi
+grep -q 'the Wine prefix was set up for runtime 999.0.0. Open the TrackMania Mac hub and repair the Game and Settings apps' <<<"$mismatch_output"
+cp "${TRACKMANIA_MAC_SUPPORT}/runtime/0.0.1/lib/d9vk/d3d9.dll" "$PREFIX_D9VK"
+mismatch_output="$("${PROJECT_DIR}/src/shell/cli/trackmania-mac" play-vanilla 2>&1)" || true
+grep -q 'set up for runtime 0.0.1. Open the TrackMania Mac hub and set up the shared platform again' <<<"$mismatch_output"
+test ! -s "$CALL_LOG"
+mismatch_output="$("${PROJECT_DIR}/src/shell/cli/trackmania-mac" doctor 2>&1)" || true
+grep -q 'set up for runtime 0.0.1. Open the TrackMania Mac hub' <<<"$mismatch_output"
+rm -rf "${TRACKMANIA_MAC_SUPPORT}/runtime" "$PREFIX_D9VK"
 
 : >"$CALL_LOG"
 "${PROJECT_DIR}/src/shell/cli/trackmania-mac" d9vk >/dev/null
@@ -355,8 +376,8 @@ rm -rf "$ESWC_GAME" "$ESWC_SAVES"
 
 : >"$CALL_LOG"
 doctor_output="$("${PROJECT_DIR}/src/shell/cli/trackmania-mac" doctor 2>&1)" || true
-printf '%s\n' "$doctor_output" | grep -q 'Renderer: d9vk'
-printf '%s\n' "$doctor_output" | grep -q 'D9VK: installed in the prefix'
+grep -q 'Renderer: d9vk' <<<"$doctor_output"
+grep -q 'D9VK: installed in the prefix' <<<"$doctor_output"
 
 : >"$CALL_LOG"
 "${PROJECT_DIR}/src/shell/cli/trackmania-mac" configure
@@ -390,8 +411,8 @@ fi
 grep -Fq "$CONFIGURE_SESSION" "$CALL_LOG"
 grep -Fxq "server=<-k> prefix=${FAKE_PREFIX}" "$CALL_LOG"
 grep -Fxq "server=<-w> prefix=${FAKE_PREFIX}" "$CALL_LOG"
-printf '%s\n' "$redirect_output" | grep -Fq 'starting it as Play does'
-printf '%s\n' "$redirect_output" | grep -Fq 'Competition Patch is missing, outdated, or unconfigured'
+grep -Fq 'starting it as Play does' <<<"$redirect_output"
+grep -Fq 'Competition Patch is missing, outdated, or unconfigured' <<<"$redirect_output"
 
 : >"$CALL_LOG"
 if "${PROJECT_DIR}/src/shell/cli/trackmania-mac" nonsense >/dev/null 2>&1; then

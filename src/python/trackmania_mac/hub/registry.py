@@ -13,7 +13,11 @@ Download integrity is guaranteed by the pinned SHA-256, not by the transport:
 an http:// source_url is accepted only because the installer is rejected when
 its digest differs from source_sha256. On a disk-image title, source_url,
 source_sha256 and source_size pin a copy of the disc image that import can
-download (the disc-download component); they go together and must be https.
+download (the source-download component); they go together and must be https.
+On an archive title source_sha256 and source_size pin the game archive, a zip
+read in place and refused unless its size and SHA-256 match; an optional https
+source_url names a copy import can download (source-download) instead of the
+one the player chooses.
 """
 
 from __future__ import annotations
@@ -27,16 +31,32 @@ import shlex
 import sys
 import typing
 import unicodedata
+import urllib.parse
 
 from trackmania_mac.install import modloader
 
 
 ONLINE_INSTALLERS = ("online", "online-retail", "online-trial")
-INSTALLERS = frozenset(ONLINE_INSTALLERS + ("steam-copy", "disk-image"))
+# A title installed from a game archive the player downloaded themselves: a zip
+# pinned by source_sha256 and source_size and unpacked through
+# trackmania_mac.install.game_archive (source_archive).
+ARCHIVE_INSTALLER = "archive"
+INSTALLERS = frozenset(ONLINE_INSTALLERS + ("steam-copy", "disk-image", ARCHIVE_INSTALLER))
+# Installer kinds whose game files come from the player through the import
+# action: a retail setup (disk-image) or a game archive (archive).
+IMPORT_INSTALLERS = ("disk-image", ARCHIVE_INSTALLER)
 # Installer kinds whose flow runs pinned official updates, an overlay and the
 # NX_COMPAT step after the base setup: the direct download (install) and a
 # retail setup (import).
 UPDATE_INSTALLERS = ("online", "disk-image")
+# The installer kinds each layer after the base setup is allowed for. An archive
+# import sets the NX_COMPAT flag and seeds the settings file after unpacking,
+# but has no overlay.
+_LAYER_INSTALLERS = {
+    "overlay": UPDATE_INSTALLERS,
+    "nx_compat": UPDATE_INSTALLERS + (ARCHIVE_INSTALLER,),
+    "game_system_config": UPDATE_INSTALLERS + (ARCHIVE_INSTALLER,),
+}
 ENGINES = frozenset({"tmf-classic", "maniaplanet", "turbo", "ubiservices"})
 # supported: developed and checked against. provisional: installs, not yet
 # qualified under Wine. unsupported: listed, not expected to run yet.
@@ -57,7 +77,7 @@ COMPONENTS = (
     "game-saves",
     "game-system-config",
     "track-pack",
-    "disc-download",
+    "source-download",
 )
 # Settings-file formats install can seed into a game folder
 # (trackmania_mac.install.system_config). text-2006: the text GBX that
@@ -101,6 +121,9 @@ _FIELDS: typing.Tuple[_Field, ...] = (
     _Field("user_subdir", "name", True),
     _Field("save_dirs", "names", True),
     _Field("needs_tmloader", "bool", True),
+    # False when the executable's own icon is unusable (TrackMania Original: a white
+    # logo on transparency): the hub and apps then use assets/titles/<id>. Default true.
+    _Field("game_icon", "bool", False),
     _Field("source_url", "url", False),
     _Field("source_sha256", "sha", False),
     _Field("source_size", "size", False),
@@ -110,6 +133,10 @@ _FIELDS: typing.Tuple[_Field, ...] = (
     # {header_sha256, edits: [{offset, before, after}], sha256_after}
     # (trackmania_mac.install.setup_patch).
     _Field("source_patch", "source_patch", False),
+    # How an archive title's game archive is unpacked: {root, skip, ignore}. root
+    # is the archive folder holding the game folder, skip the files in it never
+    # unpacked, ignore the files outside it (trackmania_mac.install.game_archive).
+    _Field("source_archive", "source_archive", False),
     # Official update installers, run silently in order after the base setup
     # (the pinned download, or a retail setup for disk-image titles).
     _Field("updates", "downloads", False),
@@ -150,7 +177,7 @@ _FIELDS: typing.Tuple[_Field, ...] = (
     # Where the hub's "CD key required" notice links to; needs a cd_key_* field.
     _Field("cd_key_help_url", "url", False),
     _Field("notes", "notes", False),
-    # A note the hub shows before the import file picker (disk-image titles only).
+    # A note the hub shows before the import file picker (disk-image and archive titles).
     _Field("installer_note", "notes", False),
     # An optional related page the hub shows under the notes; both or neither.
     _Field("link_url", "url", False),
@@ -165,6 +192,8 @@ _PIN_TEXT = re.compile(r"^[A-Za-z0-9._ ()-]+$")
 # A cached download's file name or a file the overlay removes: no spaces or
 # glob characters, so the shell can split a list of them on spaces.
 _FILE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+# The last component of a download URL: no query or fragment; percent escapes allowed.
+_URL_FILE = re.compile(r"^[A-Za-z0-9._~%-]+$")
 # A patch file under config/exe-patches: <title id>/<name>.json.
 _EXE_PATCH_FILE = re.compile(r"^[a-z0-9-]+/[a-z0-9][a-z0-9-]*\.json$")
 _HEX_OFFSET = re.compile(r"^0x[0-9a-f]{1,8}$")
@@ -220,9 +249,10 @@ class Download(typing.NamedTuple):
 class Overlay(typing.NamedTuple):
     """An archive unpacked over the game folder, and the files it makes obsolete.
 
-    root is the archive folder the game files are in ("" for the top), skip
-    the files in it, relative to root, that are never unpacked, and label an
-    optional badge the hub shows for what the overlay adds."""
+    root holds the archive folders the game files are in (empty for the top):
+    each entry is taken relative to the one folder that holds it. skip lists the
+    files, relative to the roots, that are never unpacked, and label an optional
+    badge the hub shows for what the overlay adds."""
 
     url: str
     sha256: str
@@ -231,6 +261,18 @@ class Overlay(typing.NamedTuple):
     root: str = ""
     skip: typing.Tuple[str, ...] = ()
     label: str = ""
+
+
+class SourceArchive(typing.NamedTuple):
+    """How an archive title's game archive is unpacked into the game folder.
+
+    root is the archive folder that holds the game files, skip the files in it
+    (relative to root) that are checked but never unpacked, and ignore the
+    files outside root (full archive paths) that are checked and left out."""
+
+    root: str
+    skip: typing.Tuple[str, ...] = ()
+    ignore: typing.Tuple[str, ...] = ()
 
 
 class TrackPack(typing.NamedTuple):
@@ -306,11 +348,13 @@ class Title(typing.NamedTuple):
     user_subdir: str
     save_dirs: typing.Tuple[str, ...]
     needs_tmloader: bool
+    game_icon: bool
     source_url: typing.Optional[str]
     source_sha256: typing.Optional[str]
     source_size: typing.Optional[int]
     source_interactive: typing.Optional[bool]
     source_patch: typing.Optional[SourcePatch]
+    source_archive: typing.Optional[SourceArchive]
     updates: typing.Tuple[Download, ...]
     overlay: typing.Optional[Overlay]
     nx_compat: typing.Tuple[str, ...]
@@ -350,7 +394,8 @@ class Title(typing.NamedTuple):
         game-saves: save folders in the game folder live in the saves folder (game_save_dirs).
         game-system-config: install seeds a settings file in the game folder (game_system_config).
         track-pack: import can unpack community tracks into a save folder (track_pack).
-        disc-download: import can download the disc image (source_url on disk-image).
+        source-download: import can download its source, the disc image or game
+        archive (source_url on a disk-image or archive title).
         """
         present = {
             "competition-patch": self.needs_tmloader,
@@ -364,7 +409,7 @@ class Title(typing.NamedTuple):
             "game-saves": bool(self.game_save_dirs),
             "game-system-config": self.game_system_config is not None,
             "track-pack": self.track_pack is not None,
-            "disc-download": self.installer == "disk-image" and bool(self.source_url),
+            "source-download": self.installer in IMPORT_INSTALLERS and bool(self.source_url),
         }
         return tuple(name for name in COMPONENTS if present[name])
 
@@ -379,18 +424,21 @@ class Title(typing.NamedTuple):
     @property
     def download_size(self) -> typing.Optional[int]:
         """Bytes of every pinned download, or None while the installer size is unknown
-        or the title downloads nothing (a retail disc without updates)."""
+        or the title downloads nothing (a retail disc without updates, or a game
+        archive the player brings). Without a source_url, source_size pins a file
+        the player chooses, which is not a download."""
         if self.source_url and self.source_size is None:
             return None
-        total = (self.source_size or 0) + sum(extra.size for extra in self.extra_downloads)
+        installer = (self.source_size or 0) if self.source_url else 0
+        total = installer + sum(extra.size for extra in self.extra_downloads)
         return total or None
 
     @property
     def downloads(self) -> bool:
         """True when the title installs from its official download (install, not import).
 
-        A disk-image title may pin a disc image too (disc-download), but it still
-        installs through import."""
+        A disk-image or archive title may pin a copy of its source too
+        (source-download), but it still installs through import."""
         return self.installer in ONLINE_INSTALLERS
 
 
@@ -434,8 +482,13 @@ def _iso_date(value: str) -> bool:
 
 
 def url_file_name(url: str) -> str:
-    """The cache file name of a download: the last component of its URL."""
-    return url.rsplit("/", 1)[-1]
+    """The cache file name of a download: the last component of its URL,
+    percent-decoded, with each run of other characters than letters, digits,
+    `.`, `_` and `-` replaced by `-` (so `A%20B.zip` is cached as `A-B.zip`).
+
+    This is the only place the rule lives: the shell receives the names
+    (TRACKMANIA_MAC_TITLE_*_FILE) instead of deriving them from the URLs."""
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", urllib.parse.unquote(url.rsplit("/", 1)[-1]))
 
 
 def _check_download(value: object, name: str, path: pathlib.Path, extra=frozenset()) -> dict:
@@ -448,13 +501,64 @@ def _check_download(value: object, name: str, path: pathlib.Path, extra=frozense
     url, sha, size = value["url"], value["sha256"], value["size"]
     if not isinstance(url, str) or not url.startswith("https://") or not _URL.fullmatch(url):
         raise RegistryError(f"{path}: {name} url must be an absolute https URL")
-    if not _FILE_NAME.fullmatch(url_file_name(url)):
+    if not _URL_FILE.fullmatch(url.rsplit("/", 1)[-1]) or not _FILE_NAME.fullmatch(
+        url_file_name(url)
+    ):
         raise RegistryError(f"{path}: {name} url must end in a plain file name")
     if not isinstance(sha, str) or not _SHA256.fullmatch(sha):
         raise RegistryError(f"{path}: {name} sha256 must be a lowercase hex SHA-256")
     if not isinstance(size, int) or isinstance(size, bool) or size <= 0:
         raise RegistryError(f"{path}: {name} size must be a positive integer")
     return value
+
+
+def _archive_path(value: object) -> bool:
+    """A relative archive path whose parts are plain names without outer spaces."""
+    return isinstance(value, str) and all(
+        _plain_name(part) and part == part.strip() for part in value.split("/")
+    )
+
+
+def _check_skip(value: object, name: str, path: pathlib.Path) -> typing.Tuple[str, ...]:
+    """Files relative to an archive's roots that are checked but never unpacked."""
+    # Parts are plain file names (no spaces), so the shell splits the list on spaces.
+    if not isinstance(value, list) or not all(
+        isinstance(entry, str) and all(_FILE_NAME.fullmatch(part) for part in entry.split("/"))
+        for entry in value
+    ):
+        raise RegistryError(f"{path}: {name} skip must be a list of relative file paths")
+    if len({entry.casefold() for entry in value}) != len(value):
+        raise RegistryError(f"{path}: {name} skip lists a file twice")
+    return tuple(value)
+
+
+def _check_source_archive(value: object, name: str, path: pathlib.Path) -> SourceArchive:
+    """{root, skip, ignore}: the game folder in the archive, files in it left out,
+    and files outside it left out."""
+    if not isinstance(value, dict) or "root" not in value:
+        raise RegistryError(f"{path}: {name} needs root")
+    unknown = sorted(str(key) for key in value if key not in ("root", "skip", "ignore"))
+    if unknown:
+        raise RegistryError(f"{path}: {name} has unknown keys: {', '.join(unknown)}")
+    root = value["root"]
+    if not root or not _archive_path(root):
+        raise RegistryError(f"{path}: {name} root must be a relative folder path")
+    skip = _check_skip(value.get("skip", []), name, path)
+    ignore = value.get("ignore", [])
+    if not isinstance(ignore, list) or not all(_archive_path(entry) for entry in ignore):
+        raise RegistryError(f"{path}: {name} ignore must be a list of archive file paths")
+    folded_root = _fold_parts(root)
+    for entry in ignore:
+        folded = _fold_parts(entry)
+        if folded[: len(folded_root)] == folded_root:
+            raise RegistryError(f"{path}: {name} ignore must lie outside root: {entry}")
+        if folded_root[: len(folded)] == folded:
+            raise RegistryError(
+                f"{path}: {name} ignore must be a file path, not a folder above root: {entry}"
+            )
+    if len({_fold_parts(entry) for entry in ignore}) != len(ignore):
+        raise RegistryError(f"{path}: {name} ignore lists a file twice")
+    return SourceArchive(root, skip, tuple(ignore))
 
 
 def _fold_parts(relative: str) -> typing.Tuple[str, ...]:
@@ -581,23 +685,13 @@ def _check_value(field: _Field, value: object, path: pathlib.Path) -> object:
         if len({entry.casefold() for entry in remove}) != len(remove):
             raise RegistryError(f"{path}: {name} remove lists a file twice")
         root = item.get("root", "")
-        if not isinstance(root, str) or (
-            root and not all(_plain_name(part) and part == part.strip() for part in root.split("/"))
-        ):
+        if not isinstance(root, str) or (root and not _archive_path(root)):
             raise RegistryError(f"{path}: {name} root must be a relative folder path")
-        skip = item.get("skip", [])
-        # Parts are plain file names (no spaces), so the shell splits the list on spaces.
-        if not isinstance(skip, list) or not all(
-            isinstance(entry, str) and all(_FILE_NAME.fullmatch(part) for part in entry.split("/"))
-            for entry in skip
-        ):
-            raise RegistryError(f"{path}: {name} skip must be a list of relative file paths")
-        if len({entry.casefold() for entry in skip}) != len(skip):
-            raise RegistryError(f"{path}: {name} skip lists a file twice")
+        skip = _check_skip(item.get("skip", []), name, path)
         label = _check_label(item["label"], f"{name} label", path) if "label" in item else ""
-        return Overlay(
-            item["url"], item["sha256"], item["size"], tuple(remove), root, tuple(skip), label
-        )
+        return Overlay(item["url"], item["sha256"], item["size"], tuple(remove), root, skip, label)
+    if kind == "source_archive":
+        return _check_source_archive(value, name, path)
     if kind == "track_pack":
         return _check_track_pack(value, name, path)
     if kind == "file_names":
@@ -696,7 +790,11 @@ def _validate(data: object, path: pathlib.Path) -> Title:
     values: typing.Dict[str, object] = {
         field.name: _check_value(field, data[field.name], path)
         if field.name in data
-        else {"notes": "", "downloads": (), "file_names": (), "subpaths": ()}.get(field.kind)
+        else (
+            True
+            if field.name == "game_icon"
+            else {"notes": "", "downloads": (), "file_names": (), "subpaths": ()}.get(field.kind)
+        )
         for field in _FIELDS
     }
 
@@ -721,16 +819,34 @@ def _validate(data: object, path: pathlib.Path) -> Title:
             raise RegistryError(
                 f"{path}: online installer kinds require source_url and source_sha256"
             )
+    elif values["installer"] == ARCHIVE_INSTALLER:
+        # The archive's hash and size are always pinned; a source_url is a copy
+        # of it that import can download (source-download).
+        if not sha or not size:
+            raise RegistryError(
+                f"{path}: installer kind archive requires source_sha256 and source_size"
+            )
     elif values["installer"] == "disk-image" and (url or sha or size):
-        # A copy of the disc image import can download (disc-download).
+        # A copy of the disc image import can download (source-download).
         if not (url and sha and size):
             raise RegistryError(
                 f"{path}: source_url, source_sha256 and source_size go together on a disk-image title"
             )
-        if not str(url).startswith("https://"):
-            raise RegistryError(f"{path}: a disk-image title's source_url must be an https URL")
     elif url or sha or size:
         raise RegistryError(f"{path}: installer kind {values['installer']} must not carry pins")
+    if url and values["installer"] in IMPORT_INSTALLERS:
+        if not str(url).startswith("https://"):
+            raise RegistryError(
+                f"{path}: a {values['installer']} title's source_url must be an https URL"
+            )
+        # Cached under the raw last part of the URL (titles.sh _cache_installer_path).
+        if not _FILE_NAME.fullmatch(str(url).rsplit("/", 1)[-1]):
+            raise RegistryError(
+                f"{path}: a {values['installer']} title's source_url must end in a plain file name"
+            )
+    source_archive = typing.cast(typing.Optional[SourceArchive], values["source_archive"])
+    if (source_archive is not None) != (values["installer"] == ARCHIVE_INSTALLER):
+        raise RegistryError(f"{path}: source_archive goes with installer kind archive")
     if values["needs_tmloader"] and values["game_exe"] != FOREVER_EXE:
         raise RegistryError(f"{path}: needs_tmloader requires game_exe {FOREVER_EXE}")
     for key_field in ("cd_key_in_nadeo_ini", "cd_key_in_system_config"):
@@ -752,21 +868,28 @@ def _validate(data: object, path: pathlib.Path) -> Title:
             raise RegistryError(
                 f"{path}: installer_note must be one line of at most 300 characters"
             )
-        if values["installer"] != "disk-image":
-            raise RegistryError(f"{path}: installer_note requires installer kind disk-image")
+        if values["installer"] not in IMPORT_INSTALLERS:
+            raise RegistryError(
+                f"{path}: installer_note requires installer kind disk-image or archive"
+            )
     if values["game_exe_sha256"] and not values["game_version"]:
         raise RegistryError(f"{path}: game_exe_sha256 requires game_version")
-    # The direct "online" flow verifies the installed executable against its pin.
-    if values["installer"] == "online" and not values["game_exe_sha256"]:
-        raise RegistryError(f"{path}: installer kind online requires game_exe_sha256")
+    # The direct "online" flow verifies the installed executable against its pin,
+    # and an archive import knows from it whether the game is complete.
+    if values["installer"] in ("online", ARCHIVE_INSTALLER) and not values["game_exe_sha256"]:
+        raise RegistryError(
+            f"{path}: installer kind {values['installer']} requires game_exe_sha256"
+        )
     # Official updates also follow a retail setup (disk-image import).
     if values["updates"] and values["installer"] not in UPDATE_INSTALLERS:
         raise RegistryError(f"{path}: updates requires installer kind online or disk-image")
     # An overlay, the NX_COMPAT step and the settings seed also follow a retail
-    # setup (disk-image import).
-    for layered in ("overlay", "nx_compat", "game_system_config"):
-        if values[layered] and values["installer"] not in UPDATE_INSTALLERS:
-            raise RegistryError(f"{path}: {layered} requires installer kind online or disk-image")
+    # setup (disk-image import); an archive import runs the last two after
+    # unpacking.
+    for layered, allowed in _LAYER_INSTALLERS.items():
+        if values[layered] and values["installer"] not in allowed:
+            kinds = ", ".join(allowed[:-1]) + " or " + allowed[-1]
+            raise RegistryError(f"{path}: {layered} requires installer kind {kinds}")
     # An import seeds the settings file in the steps after its updates, overlay
     # or NX_COMPAT flag (install/game.sh finish_after_overlay), so it needs one.
     if (
@@ -777,13 +900,13 @@ def _validate(data: object, path: pathlib.Path) -> Title:
         raise RegistryError(
             f"{path}: game_system_config on a disk-image title requires updates, overlay or nx_compat"
         )
-    # Only the direct "online" flow runs an interactive setup or the executable patch.
-    for layered in (
-        "source_interactive",
-        "game_exe_patch",
-    ):
-        if values[layered] and values["installer"] != "online":
-            raise RegistryError(f"{path}: {layered} requires installer kind online")
+    # Only the direct "online" flow runs an interactive setup.
+    if values["source_interactive"] and values["installer"] != "online":
+        raise RegistryError(f"{path}: source_interactive requires installer kind online")
+    # The executable patch runs after the NX_COMPAT step, which the direct
+    # "online" flow and an archive import both end with.
+    if values["game_exe_patch"] and values["installer"] not in ("online", ARCHIVE_INSTALLER):
+        raise RegistryError(f"{path}: game_exe_patch requires installer kind online or archive")
     # A patched setup: the online flow's pinned download, or a known retail
     # setup an import finds (disk-image), pinned in the patch itself.
     source_patch = typing.cast(typing.Optional[SourcePatch], values["source_patch"])
@@ -814,6 +937,17 @@ def _validate(data: object, path: pathlib.Path) -> Title:
             raise RegistryError(
                 f"{path}: game_exe_patch sha256_before must differ from game_exe_sha256"
             )
+    if source_archive is not None:
+        installed = {
+            str(values["game_exe"]).casefold(),
+            str(values["launcher_exe"]).casefold(),
+        } | {entry.casefold() for entry in typing.cast(tuple, values["nx_compat"])}
+        for entry in source_archive.skip:
+            if entry.casefold() in installed:
+                raise RegistryError(
+                    f"{path}: source_archive skip must not list game_exe, launcher_exe "
+                    f"or an nx_compat file: {entry}"
+                )
     overlay = typing.cast(typing.Optional[Overlay], values["overlay"])
     if overlay is not None and str(values["game_exe"]).casefold() in {
         entry.casefold() for entry in overlay.remove
@@ -840,12 +974,22 @@ def _validate(data: object, path: pathlib.Path) -> Title:
             raise RegistryError(
                 f"{path}: game_system_config file must not be a file install changes"
             )
+        # An archive's own copy would carry its previous owner's settings and key,
+        # and would keep the seed from being written.
+        if source_archive is not None and system_config.file.casefold() not in {
+            entry.casefold() for entry in source_archive.skip
+        }:
+            raise RegistryError(
+                f"{path}: an archive title's game_system_config file must be in source_archive skip"
+            )
         folded_files.add(_fold_parts(system_config.file)[0])
     for entry in typing.cast(tuple, values["game_save_dirs"]):
         if _fold_parts(entry)[0] in folded_files:
             raise RegistryError(f"{path}: game_save_dirs must not lie under a game file: {entry}")
     # Every download shares the title's cache folder, so their names must differ.
-    names = [url_file_name(str(url))] if url else []
+    # The installer is cached under the raw basename of its URL (titles.sh
+    # _cache_installer_path), the other downloads under url_file_name.
+    names = [str(url).rsplit("/", 1)[-1]] if url else []
     names += [url_file_name(extra.url) for extra in typing.cast(tuple, values["updates"])]
     if overlay is not None:
         names.append(url_file_name(overlay.url))
@@ -856,10 +1000,11 @@ def _validate(data: object, path: pathlib.Path) -> Title:
         raise RegistryError(
             f"{path}: the installer, updates, overlay and track pack need distinct file names"
         )
-    # Only import (disk-image) offers the pack, and it lands in a linked save folder.
+    # Only import (disk-image or archive) offers the pack, and it lands in a
+    # linked save folder.
     if track_pack is not None:
-        if values["installer"] != "disk-image":
-            raise RegistryError(f"{path}: track_pack requires installer kind disk-image")
+        if values["installer"] not in IMPORT_INSTALLERS:
+            raise RegistryError(f"{path}: track_pack requires installer kind disk-image or archive")
         if track_pack.into not in typing.cast(tuple, values["game_save_dirs"]):
             raise RegistryError(f"{path}: track_pack into must be one of game_save_dirs")
 
@@ -1020,6 +1165,7 @@ def _layer_assignments(title: Title) -> typing.List[typing.Tuple[str, str]]:
             (f"TRACKMANIA_MAC_TITLE_UPDATE_{index}_URL", update.url),
             (f"TRACKMANIA_MAC_TITLE_UPDATE_{index}_SHA256", update.sha256),
             (f"TRACKMANIA_MAC_TITLE_UPDATE_{index}_SIZE", str(update.size)),
+            (f"TRACKMANIA_MAC_TITLE_UPDATE_{index}_FILE", url_file_name(update.url)),
         ]
     overlay = title.overlay
     pack = title.track_pack
@@ -1029,12 +1175,14 @@ def _layer_assignments(title: Title) -> typing.List[typing.Tuple[str, str]]:
         ("TRACKMANIA_MAC_TITLE_OVERLAY_SHA256", overlay.sha256 if overlay else ""),
         ("TRACKMANIA_MAC_TITLE_OVERLAY_SIZE", str(overlay.size) if overlay else ""),
         ("TRACKMANIA_MAC_TITLE_OVERLAY_REMOVE", " ".join(overlay.remove) if overlay else ""),
+        ("TRACKMANIA_MAC_TITLE_OVERLAY_FILE", url_file_name(overlay.url) if overlay else ""),
         ("TRACKMANIA_MAC_TITLE_OVERLAY_ROOT", overlay.root if overlay else ""),
         ("TRACKMANIA_MAC_TITLE_OVERLAY_SKIP", " ".join(overlay.skip) if overlay else ""),
         # root, into and suffix are read by trackmania_mac.install.track_pack itself.
         ("TRACKMANIA_MAC_TITLE_TRACK_PACK_URL", pack.url if pack else ""),
         ("TRACKMANIA_MAC_TITLE_TRACK_PACK_SHA256", pack.sha256 if pack else ""),
         ("TRACKMANIA_MAC_TITLE_TRACK_PACK_SIZE", str(pack.size) if pack else ""),
+        ("TRACKMANIA_MAC_TITLE_TRACK_PACK_FILE", url_file_name(pack.url) if pack else ""),
     ]
     return pairs
 
@@ -1046,8 +1194,8 @@ def shell_assignments(title: typing.Optional[Title]) -> typing.List[typing.Tuple
         # save_dirs and game_save_dirs are omitted: names may contain spaces, so
         # a joined string is ambiguous; the shell only needs user_subdir, and
         # trackmania_mac.install.game_saves, .system_config, .exe_patch and
-        # .setup_patch read game_save_dirs, game_system_config, game_exe_patch and
-        # source_patch themselves.
+        # .setup_patch and .game_archive read game_save_dirs, game_system_config,
+        # game_exe_patch, source_patch and source_archive themselves.
         # updates, overlay and the track pack's download are spelled out below as scalars.
         pairs = [
             (f"TRACKMANIA_MAC_TITLE_{field.upper()}", _shell_value(getattr(title, field)))
@@ -1059,6 +1207,7 @@ def shell_assignments(title: typing.Optional[Title]) -> typing.List[typing.Tuple
                 "game_system_config",
                 "game_exe_patch",
                 "source_patch",
+                "source_archive",
                 "updates",
                 "overlay",
                 "track_pack",

@@ -13,6 +13,7 @@ import os
 import stat
 import tarfile
 import tempfile
+import unicodedata
 import unittest
 import zipfile
 from contextlib import redirect_stderr, redirect_stdout
@@ -139,6 +140,19 @@ class TrackPackTests(unittest.TestCase):
             (self.dest / markers.TRACK_PACK).read_text(), self.title.track_pack.sha256 + "\n"
         )
         self.assertTrue(track_pack.installed(str(self.saves), self.title))
+
+    def test_unpacks_utf8_names_as_they_are_spelled(self):
+        # TrackMania Original's pack stores NFC names with the UTF-8 flag.
+        name = unicodedata.normalize("NFC", "Snôw Tôp ÿ.Challenge.Gbx")
+        utf8 = entry("Downloaded/Ñ/" + name, b"snow")
+        self.pack([entry("Downloaded/Ñ/", b""), utf8])
+        with zipfile.ZipFile(self.archive) as written:
+            self.assertTrue(all(info.flag_bits & 0x800 for info in written.infolist()))
+        self.link()
+        self.assertEqual(self.apply(), track_pack.Result(1, 0, 0))
+        written = [path.name for path in (self.dest / "Ñ").iterdir()]
+        self.assertEqual([unicodedata.normalize("NFC", spelled) for spelled in written], [name])
+        self.assertEqual((self.game / INTO / "Ñ" / name).read_bytes(), b"snow")
 
     def test_never_overwrites_and_skips_names_in_any_case(self):
         self.pack(

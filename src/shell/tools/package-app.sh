@@ -240,11 +240,11 @@ sign_one() {
 sign_bundled_machos() {
   local root="$1" path
   while IFS= read -r path; do
-    file -b "$path" | grep -q 'Mach-O' && sign_one "$path"
+    grep -q 'Mach-O' <<<"$(file -b "$path")" && sign_one "$path"
   done < <(find "$root" -type f \( -name '*.so' -o -name '*.dylib' \) \
              | awk -F/ '{print NF, $0}' | sort -rn | cut -d' ' -f2-)
   while IFS= read -r path; do
-    file -b "$path" | grep -q 'Mach-O' && sign_one "$path"
+    grep -q 'Mach-O' <<<"$(file -b "$path")" && sign_one "$path"
   done < <(find "$root" -type f -perm -u+x ! -name '*.so' ! -name '*.dylib')
   return 0
 }

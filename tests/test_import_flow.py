@@ -1,5 +1,7 @@
+import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -7,10 +9,45 @@ from hang_guard import SUBPROCESS_TIMEOUT
 
 
 ROOT = Path(__file__).resolve().parents[1]
+# A retail title with no steps after its setup. No shipped title is one any
+# more, so tests that need it import a copy of TrackMania Original made a
+# disk-image title without its archive pins and download, flag, executable patch, settings
+# seed, key check, save folders and track pack, from a registry of their own.
+PLAIN = "tm-original"
+PLAIN_LAYERS = (
+    "source_archive",
+    "source_url",
+    "source_sha256",
+    "source_size",
+    "installer_note",
+    "nx_compat",
+    "game_exe_patch",
+    "game_system_config",
+    "cd_key_in_system_config",
+    "game_save_dirs",
+    "track_pack",
+    "game_version",
+    "game_exe_sha256",
+)
+
+
+def plain_titles(home):
+    """A copy of the registry under HOME in which PLAIN is a plain retail title."""
+    titles = Path(home) / "plain-titles"
+    if not titles.is_dir():
+        shutil.copytree(ROOT / "config/titles", titles)
+        path = titles / (PLAIN + ".json")
+        data = json.loads(path.read_text())
+        for key in PLAIN_LAYERS:
+            data.pop(key, None)
+        data.update(installer="disk-image", game_dir_name="TrackMania", game_exe="TrackMania.exe")
+        path.write_text(json.dumps(data))
+    return titles
 
 
 class ImportFlowTests(unittest.TestCase):
-    def run_import(self, title, source, home, wine_script, track_pack=None):
+    def run_import(self, title, source, home, wine_script, track_pack=None, shipped=False):
+        """Import SOURCE for TITLE; PLAIN is the plain copy unless SHIPPED."""
         script = f"""
         . {str(ROOT / "src/shell/lib/common.sh")!r}
         . {str(ROOT / "src/shell/lib/commands/import.sh")!r}
@@ -30,6 +67,9 @@ class ImportFlowTests(unittest.TestCase):
             }
         )
         env.pop("TRACKMANIA_MAC_TRACK_PACK", None)
+        env.pop("TRACKMANIA_MAC_TITLES_DIR", None)
+        if title == PLAIN and not shipped:
+            env["TRACKMANIA_MAC_TITLES_DIR"] = str(plain_titles(home))
         if track_pack is not None:
             env["TRACKMANIA_MAC_TRACK_PACK"] = track_pack
         return subprocess.run(
@@ -62,7 +102,7 @@ class ImportFlowTests(unittest.TestCase):
             source = home / "My Retail Setup.exe"
             source.touch()
             result = self.run_import(
-                "tm-original",
+                PLAIN,
                 source,
                 home,
                 'run_wine() { mkdir -p "$(dirname "$GAME_EXE")"; '
@@ -83,7 +123,7 @@ class ImportFlowTests(unittest.TestCase):
             source = home / "Setup.exe"
             source.touch()
             result = self.run_import(
-                "tm-original",
+                PLAIN,
                 source,
                 home,
                 "run_wine() { return 0; }",
@@ -105,6 +145,7 @@ class ImportFlowTests(unittest.TestCase):
         'if test "$1" = "$GAME_EXE"; then test -f "$HOME/pinned"; fi; }; '
         "apply_overlay() { step overlay; }; "
         "apply_nx_compat() { step nx; }; "
+        "apply_game_exe_patch() { step exe-patch; }; "
         "verify_installed_game() { step verify-game; }; "
         'game_exe_finish_pending() { test -f "$HOME/nx-pending"; }; '
         "sync_game_save_links() { if title_has game-saves; then step save-links; fi; }; "
@@ -314,7 +355,7 @@ class ImportFlowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory)
             result = self.run_import(
-                "tm-sunrise-extreme", "--download-disc", home, self.UPDATE_STUBS + self.DISC_STUBS
+                "tm-sunrise-extreme", "--download", home, self.UPDATE_STUBS + self.DISC_STUBS
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             steps = self.steps(home)
@@ -330,6 +371,7 @@ class ImportFlowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory)
             failing = 'import_disc_image() { step mount; die "Cannot mount disk image: $1"; }; '
+            # --download-disc, the spelling of earlier releases, still works.
             result = self.run_import(
                 "tm-sunrise-extreme",
                 "--download-disc",
@@ -355,14 +397,18 @@ class ImportFlowTests(unittest.TestCase):
             self.assertIn("the disc image is not needed", result.stdout)
             self.assertIn("1.5.1 is already installed", result.stdout)
 
-    def test_only_a_title_with_a_pinned_disc_downloads_one(self):
+    def test_only_a_title_with_a_pinned_source_downloads_one(self):
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory)
-            result = self.run_import(
-                "tm-original", "--download-disc", home, self.UPDATE_STUBS + self.DISC_STUBS
-            )
+            result = self.run_import(PLAIN, "--download", home, self.UPDATE_STUBS + self.DISC_STUBS)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("has no disc image to download", result.stderr)
+            self.assertEqual(self.steps(home), [])
+            result = self.run_import(
+                "tm-turbo", "--download", home, self.UPDATE_STUBS + self.DISC_STUBS, shipped=True
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("choose its Steam game folder", result.stderr)
             self.assertEqual(self.steps(home), [])
 
     PACK_SHA = "3c34c28b4dd195064663b85d40457880164fa354dde02691e20334a92bab3abf"
@@ -494,7 +540,7 @@ class ImportFlowTests(unittest.TestCase):
             source = home / "Setup.exe"
             source.touch()
             result = self.run_import(
-                "tm-original", source, home, self.UPDATE_STUBS + self.PACK_STUBS, track_pack="on"
+                PLAIN, source, home, self.UPDATE_STUBS + self.PACK_STUBS, track_pack="on"
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(self.steps(home), ["setup {}".format(source)])
@@ -520,7 +566,7 @@ class ImportFlowTests(unittest.TestCase):
             home = Path(directory)
             source = home / "Setup.exe"
             source.touch()
-            result = self.run_import("tm-original", source, home, self.UPDATE_STUBS)
+            result = self.run_import(PLAIN, source, home, self.UPDATE_STUBS)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(self.steps(home), ["setup {}".format(source)])
 
@@ -540,7 +586,7 @@ class ImportFlowTests(unittest.TestCase):
             home = Path(directory)
             source = home / "Setup.exe"
             source.write_bytes(b"MZ" + b"\0" * 4096 + b'<assemblyIdentity name="JR.Inno.Setup"/>')
-            result = self.run_import("tm-original", source, home, self.INNO_STUBS)
+            result = self.run_import(PLAIN, source, home, self.INNO_STUBS)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(
                 self.steps(home),
@@ -646,7 +692,7 @@ class ImportFlowTests(unittest.TestCase):
             home = Path(directory)
             source = home / "Setup.exe"
             source.write_bytes(b"MZ" + b"\0" * 4096)
-            result = self.run_import("tm-original", source, home, self.INNO_STUBS)
+            result = self.run_import(PLAIN, source, home, self.INNO_STUBS)
             self.assertNotEqual(result.returncode, 0)  # the stub installs nothing
             self.assertEqual(self.steps(home), ["run-wine {}".format(source)])
 
@@ -661,7 +707,7 @@ class ImportFlowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory)
             disc = self.disc_folder(home, "CdAutoRun.exe", "Setup.exe", "TrackMania.ico")
-            result = self.run_import("tm-original", disc, home, self.UPDATE_STUBS)
+            result = self.run_import(PLAIN, disc, home, self.UPDATE_STUBS)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(self.steps(home), ["setup {}".format(disc / "Setup.exe")])
 
@@ -673,7 +719,7 @@ class ImportFlowTests(unittest.TestCase):
             with self.subTest(names=names), tempfile.TemporaryDirectory() as directory:
                 home = Path(directory)
                 disc = self.disc_folder(home, *names)
-                result = self.run_import("tm-original", disc, home, self.UPDATE_STUBS)
+                result = self.run_import(PLAIN, disc, home, self.UPDATE_STUBS)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(message, result.stderr)
                 self.assertEqual(self.steps(home), [])
@@ -684,7 +730,7 @@ class ImportFlowTests(unittest.TestCase):
             disc = self.disc_folder(home)
             (home / "elsewhere.exe").touch()
             (disc / "Setup.exe").symlink_to(home / "elsewhere.exe")
-            result = self.run_import("tm-original", disc, home, self.UPDATE_STUBS)
+            result = self.run_import(PLAIN, disc, home, self.UPDATE_STUBS)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("No setup program", result.stderr)
 
@@ -701,9 +747,7 @@ class ImportFlowTests(unittest.TestCase):
             home = Path(directory)
             image = home / "TM-Original.iso"
             image.touch()
-            result = self.run_import(
-                "tm-original", image, home, self.UPDATE_STUBS + self.HDIUTIL_STUB
-            )
+            result = self.run_import(PLAIN, image, home, self.UPDATE_STUBS + self.HDIUTIL_STUB)
             self.assertEqual(result.returncode, 0, result.stderr)
             steps = self.steps(home)
             self.assertEqual(steps[0], "attach {}".format(image))
@@ -717,7 +761,7 @@ class ImportFlowTests(unittest.TestCase):
             image = home / "TM-Original.iso"
             image.touch()
             result = self.run_import(
-                "tm-original",
+                PLAIN,
                 image,
                 home,
                 self.UPDATE_STUBS + self.HDIUTIL_STUB + "run_wine() { return 1; }; ",
@@ -726,6 +770,215 @@ class ImportFlowTests(unittest.TestCase):
             self.assertIn("retail installer failed", result.stderr)
             self.assertEqual(self.steps(home)[-1], "detach")
             self.assertEqual(list((home / "Cache").glob("import-mount.*")), [])
+
+    # The game archive's check and unpack are recorded instead of run: the check
+    # fails when $HOME/check-fails exists; the unpack creates the game
+    # executable, or fails when $HOME/unpack-fails exists.
+    ARCHIVE_STUBS = (
+        'eval "real_$(declare -f trackmania_mac_python)"; '
+        "trackmania_mac_python() { "
+        'if test "$2" = trackmania_mac.install.game_archive; then '
+        'if test "$3" = check; then '
+        'step check "${4##*/}" "${5#"$TRACKMANIA_MAC_PREFIX"/}"; '
+        'test ! -f "$HOME/check-fails" || return 1; return 0; fi; '
+        'step unpack "${4##*/}" "${5#"$TRACKMANIA_MAC_PREFIX"/}"; '
+        'test ! -f "$HOME/unpack-fails" || return 1; touch "$GAME_EXE"; return 0; fi; '
+        'real_trackmania_mac_python "$@"; }; '
+    )
+    ARCHIVE_PACK_DOWNLOAD = (
+        "download TrackMania%20Original%20Exchange%20tracks.zip "
+        "d4ab3249425bf728aaefa933aeb3f11aa861eebd28d6d8ec7556e85f432ed33b 100777607"
+    )
+    ARCHIVE_DOWNLOAD = (
+        "download TrackMania_Win_EN_Win10-Community-Repack.zip "
+        "123d63fc4e68c631314c3782ec4e7b030e07dc4260f2e0ff5c73cbc874cf214a 428723317"
+    )
+    # The download writes the cached file.
+    DOWNLOAD_STUBS = (
+        'download_verified() { step download "${1##*/}" "$3" "$4"; '
+        'mkdir -p "$(dirname "$2")"; touch "$2"; }; '
+    )
+
+    def archive_game(self, home):
+        return (
+            home / "Games With Spaces/tm-original/prefix/drive_c/"
+            "Program Files (x86)/TrackMania Original/TMORIGINAL.EXE"
+        )
+
+    def run_archive_import(self, home, track_pack=None, source=None, stubs=""):
+        if source is None:
+            source = home / "Repack.zip"
+            source.write_bytes(b"PK")
+        (home / "Games With Spaces/tm-original/prefix/drive_c").mkdir(parents=True, exist_ok=True)
+        return self.run_import(
+            "tm-original",
+            source,
+            home,
+            self.UPDATE_STUBS + self.PACK_STUBS + self.ARCHIVE_STUBS + stubs,
+            track_pack=track_pack,
+            shipped=True,
+        )
+
+    def cached_archive(self, home):
+        return home / "Cache/games/tm-original/TrackMania_Win_EN_Win10-Community-Repack.zip"
+
+    def test_the_downloaded_archive_comes_first_and_goes_after_the_import(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            result = self.run_archive_import(
+                home, track_pack="on", source="--download", stubs=self.DOWNLOAD_STUBS
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            game = "drive_c/Program Files (x86)/TrackMania Original"
+            self.assertEqual(
+                self.steps(home)[:4],
+                [
+                    self.ARCHIVE_DOWNLOAD,
+                    "check TrackMania_Win_EN_Win10-Community-Repack.zip " + game,
+                    self.ARCHIVE_PACK_DOWNLOAD,
+                    "unpack TrackMania_Win_EN_Win10-Community-Repack.zip " + game,
+                ],
+            )
+            self.assertEqual(self.steps(home)[-1], "pack")
+            self.assertFalse(self.cached_archive(home).exists())
+            self.assertIn("Removed the downloaded game archive", result.stdout)
+
+    def test_a_failed_archive_import_keeps_the_downloaded_archive(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            (home / "unpack-fails").touch()
+            result = self.run_archive_import(home, source="--download", stubs=self.DOWNLOAD_STUBS)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(self.steps(home)[0], self.ARCHIVE_DOWNLOAD)
+            self.assertTrue(self.cached_archive(home).exists())
+            self.assertNotIn("Removed the downloaded", result.stdout)
+
+    def test_an_installed_archive_game_needs_no_download(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            game = self.archive_game(home)
+            game.parent.mkdir(parents=True)
+            game.touch()
+            (home / "pinned").touch()
+            result = self.run_archive_import(home, source="--download", stubs=self.DOWNLOAD_STUBS)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(self.steps(home), ["verify-file TMORIGINAL.EXE", "save-links"])
+            self.assertIn("the game archive is not needed", result.stdout)
+            self.assertFalse(self.cached_archive(home).exists())
+
+    def test_another_build_is_refused_before_the_archive_downloads(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            game = self.archive_game(home)
+            game.parent.mkdir(parents=True)
+            game.touch()
+            result = self.run_archive_import(home, source="--download", stubs=self.DOWNLOAD_STUBS)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Another build of TrackMania Original", result.stderr)
+            self.assertEqual(self.steps(home), ["verify-file TMORIGINAL.EXE"])
+
+    def test_an_archive_is_unpacked_then_flagged_and_linked(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            result = self.run_archive_import(home, track_pack="on")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(
+                self.steps(home),
+                [
+                    "check Repack.zip drive_c/Program Files (x86)/TrackMania Original",
+                    self.ARCHIVE_PACK_DOWNLOAD,
+                    "unpack Repack.zip drive_c/Program Files (x86)/TrackMania Original",
+                    "nx",
+                    "exe-patch",
+                    "verify-game",
+                    "save-links",
+                    "pack",
+                ],
+            )
+            self.assertTrue(self.archive_game(home).is_file())
+            # The seed runs for real: a settings file of our own, with no key.
+            settings = self.archive_game(home).parent / "Default.SystemConfig.Gbx"
+            self.assertTrue(settings.read_bytes().startswith(b"GBX\x06\x00TUUE"))
+            self.assertNotIn(b"b005012", settings.read_bytes())
+            self.assertIn("game files are installed", result.stdout)
+
+    def test_an_archive_import_without_the_pack_downloads_nothing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            result = self.run_archive_import(home)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse(any(step.startswith("download") for step in self.steps(home)))
+            self.assertNotIn("pack", self.steps(home))
+
+    def test_a_wrong_archive_is_refused_before_the_track_pack_downloads(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            (home / "check-fails").touch()
+            result = self.run_archive_import(home, track_pack="on")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Could not install TrackMania Original", result.stderr)
+            self.assertEqual(
+                self.steps(home),
+                ["check Repack.zip drive_c/Program Files (x86)/TrackMania Original"],
+            )
+
+    def test_a_failed_archive_unpack_stops_the_import(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            (home / "unpack-fails").touch()
+            result = self.run_archive_import(home)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Could not install TrackMania Original", result.stderr)
+            self.assertNotIn("nx", self.steps(home))
+            self.assertNotIn("game files are installed", result.stdout)
+
+    def test_an_installed_archive_game_is_not_unpacked_again(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            game = self.archive_game(home)
+            game.parent.mkdir(parents=True)
+            game.touch()
+            (home / "pinned").touch()
+            result = self.run_archive_import(home)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(self.steps(home), ["verify-file TMORIGINAL.EXE", "save-links"])
+            self.assertIn("1.5.2 is already installed", result.stdout)
+
+    def test_an_archive_game_that_lacks_only_the_nx_flag_sets_only_the_flag(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            game = self.archive_game(home)
+            game.parent.mkdir(parents=True)
+            game.touch()
+            (home / "nx-pending").touch()
+            result = self.run_archive_import(home)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(
+                self.steps(home),
+                ["verify-file TMORIGINAL.EXE", "nx", "exe-patch", "verify-game", "save-links"],
+            )
+            self.assertIn("Finishing", result.stdout)
+
+    def test_another_build_in_the_game_folder_is_refused_before_any_download(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            game = self.archive_game(home)
+            game.parent.mkdir(parents=True)
+            game.touch()
+            result = self.run_archive_import(home, track_pack="on")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Another build of TrackMania Original", result.stderr)
+            self.assertEqual(self.steps(home), ["verify-file TMORIGINAL.EXE"])
+
+    def test_an_archive_title_takes_only_a_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            folder = home / "Repack"
+            folder.mkdir()
+            result = self.run_archive_import(home, source=folder)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("installs from its game archive file", result.stderr)
+            self.assertEqual(self.steps(home), [])
 
     def test_steam_copy_titles_take_only_a_folder(self):
         with tempfile.TemporaryDirectory() as directory:

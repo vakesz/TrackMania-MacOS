@@ -369,7 +369,7 @@ def main(argv: typing.Optional[typing.List[str]] = None) -> int:
             title,
             lambda line: print("warning: skipped {}".format(line), file=sys.stderr),
         )
-    except (ValueError, OSError, zipfile.BadZipFile, registry.RegistryError) as error:
+    except (ValueError, OSError, UnicodeError, zipfile.BadZipFile, registry.RegistryError) as error:
         print("error: {}".format(error), file=sys.stderr)
         return 1
     if result is None:

@@ -109,6 +109,10 @@ play_target() {
     overrides="${overrides};${WINEDLLOVERRIDES}"
   fi
   if test "$TRACKMANIA_MAC_RENDERER" = "d9vk" && ! d9vk_is_installed; then
+    local prefix_runtime
+    if prefix_runtime="$(d9vk_prefix_runtime)"; then
+      die "$(d9vk_mismatch_message "$prefix_runtime")"
+    fi
     die "D9VK is not installed in the prefix. Run src/shell/cli/trackmania-mac d9vk (or set TRACKMANIA_MAC_RENDERER=wined3d-vulkan)."
   fi
   configure_translation

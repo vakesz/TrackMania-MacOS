@@ -71,8 +71,9 @@ _APPS_REPAIR = "Repair Game and Settings Apps"
 
 
 def _apps_broken(items: typing.Dict[str, state.Probe]) -> bool:
-    """Whether an installed app of the title cannot start (its launcher is incomplete)."""
-    return any(items[name].note == state.BROKEN_LAUNCHER for name in ("gameApp", "settingsApp"))
+    """Whether an installed app of the title must be installed again: its launcher
+    is incomplete or uses an earlier release's runtime."""
+    return any(items[name].repair for name in ("gameApp", "settingsApp"))
 
 
 def _base_actions(title: registry.Title, items: typing.Dict[str, state.Probe]) -> typing.List[dict]:
@@ -90,10 +91,10 @@ def _base_actions(title: registry.Title, items: typing.Dict[str, state.Probe]) -
         actions = [action("install", label, primary=True, kind="install")]
         if prefix and title.installer == "online":
             actions.append(action("update", "Check for Updates", kind="verify"))
-        # Install or Repair also reinstalls apps that cannot start
-        # (state.BROKEN_LAUNCHER), so online titles need no separate action.
+        # Install or Repair also reinstalls apps that must be installed again
+        # (state.Probe.repair), so online titles need no separate action.
         return actions
-    if title.installer in ("steam-copy", "disk-image"):
+    if title.installer in ("steam-copy",) + registry.IMPORT_INSTALLERS:
         actions = []
         platform_ready = all(
             items[name].ready for name in ("runtime", "prefix", "directx", "renderer")
@@ -113,17 +114,20 @@ def _base_actions(title: registry.Title, items: typing.Dict[str, state.Probe]) -
                     )
                 )
             return actions
-        if platform_ready and "disc-download" in title.components:
-            # Downloads the pinned disc image and everything after it; no picker.
+        if platform_ready and "source-download" in title.components:
+            # Downloads the pinned disc image or game archive and everything
+            # after it; no picker.
             actions.append(
-                action("install-disc", "Download and Install", primary=not actions, kind="install")
+                action(
+                    "install-download", "Download and Install", primary=not actions, kind="install"
+                )
             )
         elif platform_ready:
-            label = (
-                "Copy from an Existing Steam Install"
-                if title.installer == "steam-copy"
-                else "Run a Retail Installer"
-            )
+            label = {
+                "steam-copy": "Copy from an Existing Steam Install",
+                "disk-image": "Run a Retail Installer",
+                registry.ARCHIVE_INSTALLER: "Install from a Zip Archive",
+            }[title.installer]
             actions.append(action("import", label, primary=not actions, kind="import"))
         return actions
     raise registry.RegistryError(f"Unhandled installer kind: {title.installer}")

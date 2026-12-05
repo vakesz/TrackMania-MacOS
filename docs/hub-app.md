@@ -41,13 +41,14 @@ seconds, for up to 15 minutes, until the key is ready. Titles without the item,
 such as Nations Forever, are never gated. The gate is
 in the hub only; the Game app and `trackmania-mac play` don't check the key.
 
-A title with `cd_key_in_system_config` (Sunrise eXtreme) carries the same
-`cdKey` item. Its launcher stores the registered key in the text
+A title with `cd_key_in_system_config` (Sunrise eXtreme and TrackMania
+Original) carries the same `cdKey` item. Its launcher stores the registered key in the text
 `Default.SystemConfig.Gbx` in the game folder, as the third value of the
 settings chunk 0x0B005012, which is empty until a key is registered. The item
 is ready when that value is not empty. The hub reads the file only to check
-this, never through a symlink, and the snapshot never includes the key. No
-installer step writes this file for the title, so the key is never replaced.
+this, never through a symlink, and the snapshot never includes the key. The
+only installer step that writes this file is the keyless settings seed, and only
+when the file is missing, so a registered key is never replaced.
 
 ## Backend contract
 
@@ -60,7 +61,7 @@ trackmania-mac hub run TITLE set-defaults [--window-size fullscreen|WxH] [--audi
     [--resolution game|native|retina] [--frame-rate game|display|60|unlimited]
 trackmania-mac hub run TITLE rename-apps --app-name=NAME | --reset-app-name
 trackmania-mac hub run TITLE import --source ABSOLUTE_PATH [--track-pack on|off]
-trackmania-mac hub run TITLE install-disc
+trackmania-mac hub run TITLE install-download
 trackmania-mac hub migrate
 trackmania-mac hub clean downloads|runtimes|logs
 ```
@@ -80,9 +81,9 @@ action accepts `--include-saves`, and only `set-defaults` accepts
 (see [App names](#app-names)). Only `import` accepts `--track-pack`, and only
 for a title with a track pack (see [Retail import](#retail-import)); it is the
 only way `run` sets `TRACKMANIA_MAC_TRACK_PACK`, which is never inherited from
-the hub's environment and is off when the flag is left out. `install-disc`
-takes no flags: it runs `trackmania-mac import --download-disc` with the track
-pack on (see [Retail import](#retail-import)). `migrate` and
+the hub's environment and is off when the flag is left out. `install-download`
+takes no flags: it runs `trackmania-mac import --download` (the older
+`--download-disc` still works) with the track pack on (see [Retail import](#retail-import)). `migrate` and
 `clean` are the commands that are not per title.
 
 `run`, `migrate` and `clean` print plain progress lines on stdout. They exit
@@ -96,6 +97,10 @@ extracted from the locally installed game executable
 (`icons/<id>.icns` in the data folder, `~/Library/TrackManiaMacOS`; never
 redistributed),
 then the project's own artwork as a PNG, then as an SVG (`assets/titles/<id>`).
+A title whose registry entry sets `game_icon` to `false` (TrackMania Original,
+whose executable icon is a white logo on transparency) never uses the extracted
+icon, even when one is cached, and its Game and Settings apps use the project's
+artwork too.
 Clients should load either format; `iconSource` only says whether the art is the
 game's own. Each title also installs its own launcher support directory,
 `launchers/<id>` in the data folder, so installing one title's apps never
@@ -104,10 +109,22 @@ changes what another title's apps launch.
 The apps run only the Python bundled in that launcher (`python/bin/python3`),
 never another `python3`. Apps installed from a source checkout have none, so
 they show an alert and exit. `gameApp` and `settingsApp` are then not ready,
-with a note saying the launcher files are incomplete. An imported title offers
-`install-apps` labelled **Repair Game and Settings Apps**; an online title's
-**Install or Repair** reinstalls the apps as well. **Uninstall…** stays
-available.
+with a note saying the launcher files are incomplete.
+
+An app's launcher records the runtime it starts, `runtime/<version>` in the
+data folder, so apps installed by an earlier release keep that release's
+runtime after the hub is updated. Setting up the shared platform again puts
+this release's D9VK into the prefix, which that runtime no longer matches, so
+the apps could not start the game. `gameApp` and `settingsApp` are then not
+ready either, with a note that names both runtime versions. A launcher that
+records a runtime outside the versioned folders, or whose settings cannot be
+read, is not checked this way. **Install Shared Platform** (`install-platform`)
+reinstalls a title's installed apps itself once the prefix is set up, and
+Play and **Run Checks** name the mismatch instead of reporting D9VK as missing.
+
+In both cases an imported title offers `install-apps` labelled **Repair Game
+and Settings Apps**; an online title's **Install or Repair** reinstalls the
+apps as well. **Uninstall…** stays available.
 
 Each title entry also carries `locations`, the folders the hub can show or
 open. `userdata` is the title's saves folder:
@@ -259,7 +276,7 @@ is now `local.trackmania-mac.hub`.
 | --- | --- | --- | --- |
 | Nations Forever (`tmnf`) | free Nadeo download | Competition Patch and CoreMod | supported |
 | United Forever (`tmu`) | pinned official retail installer; asks for a serial key | Competition Patch and CoreMod | supported |
-| Original (`tm-original`) | user-owned retail disk image or setup executable | its own game executable | unsupported |
+| Original (`tm-original`) | the community repack zip of the installed game (kind `archive`; the hub downloads it from archive.org, trusted only through its pinned size and hash) and a 101 MB zip pack of about 24,700 community tracks; asks for a serial key | its own game executable | supported |
 | Sunrise eXtreme (`tm-sunrise-extreme`) | pinned copy of the Sunrise disc image on archive.org (you click through its setup), then the pinned official eXtreme 1.5.0 update and 1.5.1 patch, a community StarForce-free build and about 9,000 community tracks; asks for a serial key | its own game executable | supported |
 | TrackMania 2 Canyon (`tm-canyon`) | pinned official ManiaPlanet trial | its own game executable | unsupported |
 | Turbo (`tm-turbo`) | existing Steam game folder | its own game executable | unsupported |
@@ -289,10 +306,12 @@ registry's optional `link_url` (https only) and `link_label` (one line, at most
 for the separate Trackmania2020-MacOS project. The hub opens only https links.
 
 Each title entry also carries `installerNote`, text or `null`, from the registry's
-optional `installer_note` (one line, at most 300 characters, disk-image titles
-only). When present, the hub shows it in an alert with "Choose installer…" and
-"Cancel" before the import file picker opens; Cancel stops the import. No
-title uses it today.
+optional `installer_note` (one line, at most 300 characters, disk-image and
+archive titles only; no title sets one today). When present, the hub shows it in an alert with a first button named for the
+kind ("Choose Installer…", or "Choose Archive…" for an archive title) and
+"Cancel" before the import file picker opens; Cancel stops the import. The hub
+picks the label from the title's `kind`, as it does the picker's text.
+A title with a downloadable source has no file picker, so it shows no note.
 
 Each title entry also carries `releaseDate`, the title's first release as
 `YYYY-MM-DD` (the registry's required `release_date`; `null` only for an entry
@@ -304,7 +323,16 @@ else the first supported one.
 
 Each title entry's `sourceSize` is the total size in bytes of the title's pinned
 downloads: the installer (for a disk-image title, the disc image it can
-download), its updates and its overlay.
+download; for an archive title, the game archive it can download), its updates
+and its overlay. It is `null` for a title whose installer kind is `archive`
+and that has no `source_url`: the player brings that zip, so there is nothing
+to download, and its pinned size is not counted.
+
+Each title entry's import action is labelled by installer kind: "Copy from an
+Existing Steam Install" for `steam-copy`, "Run a Retail Installer" for
+`disk-image` and "Install from a Zip Archive" for `archive`. The native app
+shows an archive title's import with a file picker that accepts `.zip` only,
+and names the installer kind "Zip archive".
 
 Each title entry's `trackPack` is `{"label", "size"}` for a title whose
 registry entry has a `track_pack`, and `null` otherwise. `label` names the
@@ -344,6 +372,20 @@ option" in `docs/runtime.md`); another setup runs unchanged. A Steam copy takes 
 without following symlinks. Serial keys are entered in the game and are never
 stored by this project.
 
+A title with installer kind `archive` (TrackMania Original) installs from a zip of
+the installed game, not a disc. TrackMania Original pins a copy on archive.org
+(`source_url`), so the hub offers `install-download`, described below; the
+backend downloads the zip to the cache, and `trackmania-mac import FILE` still
+takes a copy you downloaded yourself, which it reads in place without copying
+it. Either way it checks the size and SHA-256 against the registry, unpacks the
+registry's `source_archive` folder into the game folder, and then sets the
+memory protection flag, patches the game executable, seeds the keyless settings
+file and checks the executable. It refuses a file of the wrong size, or a game
+folder with leftover files, before the track pack downloads. It runs no setup
+program and no updates. See "TrackMania Original" in `docs/runtime.md`. A downloaded zip is deleted after a successful import and kept
+in the cache when it fails; nothing is downloaded when the game is already
+installed.
+
 A retail title with pinned official updates in its registry entry (Sunrise
 eXtreme) downloads and verifies them before the setup starts, so a failed
 download costs no clicks. When the setup closes, the updates run silently in
@@ -358,7 +400,7 @@ recorded yet.
 
 A retail title may also have an overlay and files to mark with the memory
 protection flag (Sunrise eXtreme: a community build without StarForce, then six
-files, see `docs/runtime.md`). The import runs them after the updates and then
+files; see `docs/runtime.md`). The import runs them after the updates and then
 checks the game executable against the registry's pinned build. Until the
 executable is that build, the game state says the remaining install steps are
 not finished and the hub offers the retail installer (or "Download and
@@ -367,7 +409,8 @@ after it.
 
 A retail title may also have a track pack (Sunrise eXtreme: about 9,000
 community tracks from TM Track Exchange, a 70 MB zip on archive.org pinned by
-hash, see `docs/download-links.md`). For such a title the hub asks after the
+hash; TrackMania Original: about 24,700 tracks in a 101 MB zip on archive.org, also
+pinned by hash; see `docs/download-links.md`). A pack is a zip. For such a title the hub asks after the
 file picker, with a checkbox that is checked by default, whether to install the
 tracks too, and runs the import with `--track-pack on` or `off`; Cancel stops
 the import. The backend downloads the pack with the other downloads before the
@@ -379,22 +422,24 @@ installed game with the box checked adds just the pack. A failed download or
 unpack is a warning: the game installs without the tracks. The command line
 leaves the pack out unless `TRACKMANIA_MAC_TRACK_PACK=on` is set.
 
-A disk-image title whose registry entry pins a copy of its disc image
-(`source_url`, `source_sha256` and `source_size`; Sunrise eXtreme: the Sunrise
-disc image on archive.org, see `docs/download-links.md`) gets the
-`install-disc` action, "Download and Install", instead of import, with no file
+A disk-image or archive title whose registry entry pins a copy of its disc
+image or game archive (`source_url`, `source_sha256` and `source_size`; Sunrise
+eXtreme: the Sunrise disc image on archive.org; TrackMania Original: the
+community repack zip on archive.org; see `docs/download-links.md`) gets the
+`install-download` action, "Download and Install", instead of import, with no file
 picker and no question about the tracks. It runs `trackmania-mac import
---download-disc` with the track pack on: the disc image downloads and is
-verified first, before the other downloads and the setup, and is then imported
-like a chosen one. It is deleted after a successful import and kept in the
-cache when the import fails, so a retry does not download it again. When the
-game is already installed and the import would skip the setup, the disc image
-is not downloaded. From the command line, `trackmania-mac import` still takes
-your own disc image for such a title.
+--download` with the track pack on: the file downloads and is verified first,
+before the other downloads and the setup, and is then imported like a chosen
+one. The `source_url` must end in a plain file name, which is the cache name.
+It is deleted after a successful import and kept in the cache when the import
+fails, so a retry does not download it again. When the game is already
+installed and the import would skip the setup or the unpacking, nothing is
+downloaded. Storage lists a kept archive as "<Title> game archive". From the command line, `trackmania-mac import` still takes
+your own disc image or zip for such a title.
 
 The hub keeps the sequence explicit: it offers shared-platform setup until the
 runtime, prefix, DirectX and renderer are ready; it then offers import (or
-`install-disc`). Once
+`install-download`). Once
 the game files are present, installing the two macOS app wrappers becomes the
 next primary action.
 

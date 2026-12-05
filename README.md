@@ -5,8 +5,8 @@ Mac hub, installs and launches a collection of TrackMania titles and sets up
 what they need: a patched Windows compatibility layer (Wine), DirectX and, for
 Nations and United Forever, the Competition Patch. You don't need Windows, a
 virtual machine or developer tools. Nations Forever, United Forever, Nations
-ESWC and Sunrise eXtreme are supported and the other games are listed but
-unsupported (see
+ESWC, Sunrise eXtreme and TrackMania Original are supported and the other games
+are listed but unsupported (see
 [Which games work?](#which-games-work)).
 
 **Website:** <https://tmmac.vakesz.com/> ·
@@ -45,12 +45,12 @@ by you. They are not redistributed here.
    **Open Anyway**. You only have to do this once.
 4. **Pick a game** in the sidebar. If you're not sure, choose TrackMania
    Nations Forever, which is free, and click **Install or Repair**. United
-   Forever, Nations ESWC and Sunrise eXtreme are supported too; United Forever
-   and Sunrise eXtreme need your CD key.
+   Forever, Nations ESWC, Sunrise eXtreme and TrackMania Original are supported
+   too; United Forever, Sunrise eXtreme and TrackMania Original need your key.
    Choose **Download prebuilt (recommended)** when asked how to get the
    runtime. Downloading takes a few minutes; building it yourself takes hours.
-   The other games ask for what they need: a retail installer, a disc image or
-   a Steam folder.
+   The other games ask for what they need: a retail installer, a disc image, a
+   Steam folder or a zip archive (some download it for you).
 5. **Play.** When the setup checklist is all green, click **Play** in the hub,
    or open the game's app from your Applications folder.
 
@@ -85,7 +85,7 @@ rate overlay enabled (`DXVK_HUD=fps,frametimes`).
 | --- | --- |
 | Nations Forever (`tmnf`) | 🟢 |
 | United Forever (`tmu`) | 🟢 |
-| Original (`tm-original`) | 🔴 |
+| Original (`tm-original`) | 🟢 |
 | Sunrise eXtreme (`tm-sunrise-extreme`) | 🟢 |
 | TrackMania 2 Canyon (`tm-canyon`) | 🔴 |
 | Turbo (`tm-turbo`) | 🔴 |
@@ -155,6 +155,11 @@ writing. They wait until no game or install is running.
 **Games**, choose the game, then its display mode (full screen or a
 window size), sound and x87 acceleration. Quit the game first; the change
 applies the next time it starts and stays when you update the apps.
+
+**The game stopped starting after I updated the hub.** Apps installed by an
+earlier release keep using that release's runtime. Open the hub, select the
+game and choose **Repair Game and Settings Apps** (or **Install or Repair**
+for a downloaded game). **Install Shared Platform** updates the apps as well.
 
 **Something went wrong.** In the hub, select the game, click **⋯ > Create
 diagnostics report** (also in the **Game** menu) and attach the zip, which is

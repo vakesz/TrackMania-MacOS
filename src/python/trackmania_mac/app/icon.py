@@ -167,7 +167,7 @@ def main(exe, output):
                 run("sips", "-z", str(side), str(side), pngs[largest], "--out", pngs[side])
             shutil.copyfile(pngs[side], target)
         os.makedirs(os.path.dirname(os.path.abspath(output)), exist_ok=True)
-        run("iconutil", "-c", "icns", iconset, "-o", output)
+        assemble(iconset, work, output)
 
 
 def from_png(png, output):
@@ -176,7 +176,16 @@ def from_png(png, output):
         os.mkdir(iconset)
         for name, side in ICONSET:
             run("sips", "-z", str(side), str(side), png, "--out", os.path.join(iconset, name))
-        run("iconutil", "-c", "icns", iconset, "-o", output)
+        assemble(iconset, work, output)
+
+
+def assemble(iconset, work, output):
+    """Build ICONSET into OUTPUT. iconutil refuses an output name that does not
+    end in .icns, such as the temporary file the app wrappers pass, so the icon
+    is built inside WORK and then copied."""
+    built = os.path.join(work, "App.icns")
+    run("iconutil", "-c", "icns", iconset, "-o", built)
+    shutil.copyfile(built, output)
 
 
 if __name__ == "__main__":

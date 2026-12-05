@@ -10,7 +10,7 @@ update_game() {
       say "Checking the platform and components for $label and repairing what is missing; the installed game files are kept."
       exec "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/cli/install.sh"
       ;;
-    steam-copy|disk-image)
+    steam-copy|disk-image|archive)
       die "$label has no official update channel here; provide the game files again via the hub import flow."
       ;;
   esac
@@ -52,7 +52,7 @@ doctor() {
   local wine_version=""
   local wow64_version=""
   local sidecar="${ROSETTA_X87_PATH:-$TRACKMANIA_MAC_SIDECAR}"
-  local title_name title_short game_expected_sha
+  local title_name title_short game_expected_sha prefix_runtime
 
   validate_launch_options
   title_name="$TRACKMANIA_MAC_TITLE_NAME"
@@ -147,6 +147,8 @@ doctor() {
       else
         if test "$TRACKMANIA_MAC_TITLE_INSTALLER" = disk-image; then
           warn "$title_short: installed executable is not the pinned build; run the retail installer again to finish the install"
+        elif test "$TRACKMANIA_MAC_TITLE_INSTALLER" = archive; then
+          warn "$title_short: installed executable is not the pinned build; install from the archive again to finish the install"
         else
           warn "$title_short: installed executable is not the pinned build; run update"
         fi
@@ -189,6 +191,9 @@ doctor() {
   if test "$TRACKMANIA_MAC_RENDERER" = "d9vk"; then
     if d9vk_is_installed; then
       say "D9VK: installed in the prefix ($(sha256_file "$PREFIX_D9VK_DLL" | cut -c1-12))"
+    elif prefix_runtime="$(d9vk_prefix_runtime)"; then
+      warn "$(d9vk_mismatch_message "$prefix_runtime")"
+      failures=$((failures + 1))
     elif test -f "$TRACKMANIA_MAC_D9VK_DLL"; then
       warn "D9VK is built but not installed in the prefix; run src/shell/cli/trackmania-mac d9vk"
       failures=$((failures + 1))

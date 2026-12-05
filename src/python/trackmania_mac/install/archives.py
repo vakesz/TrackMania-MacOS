@@ -3,6 +3,7 @@
 `zip_entries` reads a zip's headers and refuses what neither module ever
 unpacks: encrypted entries, compression other than stored or deflated, and
 symlinks or special files recorded in an entry's Unix attributes.
+`tar_entries` refuses tar entries other than regular files and folders.
 `member_name` refuses absolute, `..`, backslash and control-character paths.
 `label` starts each error message, so each module keeps its own wording.
 """
@@ -11,6 +12,7 @@ from __future__ import annotations
 
 import functools
 import stat
+import tarfile
 import typing
 import unicodedata
 import zipfile
@@ -56,6 +58,19 @@ def zip_entries(archive: zipfile.ZipFile, label: str = "Overlay") -> typing.Iter
             0 if is_dir else info.file_size,
             mode,
             functools.partial(archive.open, info),
+        )
+
+
+def tar_entries(tar: tarfile.TarFile, label: str = "Overlay") -> typing.Iterator[Entry]:
+    for member in tar:
+        if not (member.isreg() or member.isdir()):
+            raise ValueError("{} entries must be files or folders: {}".format(label, member.name))
+        yield Entry(
+            member.name,
+            member.isdir(),
+            member.size if member.isreg() else 0,
+            member.mode,
+            functools.partial(tar.extractfile, member),
         )
 
 

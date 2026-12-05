@@ -362,7 +362,7 @@ class LayeredInstall(unittest.TestCase):
         self.assertEqual(done.read_text(), UPDATE_SHA + "\n")
         self.assertIn("Adding the TrackMania Nations ESWC 1.8.0 game files", result.stdout)
         self.assertIn("Marking the game files as compatible with memory protection", result.stdout)
-        self.assertIn("Adding the faster particle code to the game", result.stdout)
+        self.assertIn("Patching the TrackMania Nations ESWC game executable", result.stdout)
 
     def test_a_settings_seed_that_fails_only_warns(self):
         result, steps, _ = self.run_install(

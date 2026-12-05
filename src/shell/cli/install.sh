@@ -96,7 +96,7 @@ main() {
           install_openal
         fi
         ;;
-      steam-copy|disk-image)
+      steam-copy|disk-image|archive)
         die "Title $TRACKMANIA_MAC_TITLE joins an existing copy:
 run the shared platform setup, then use the hub's import action.
   make setup
@@ -109,8 +109,23 @@ run the shared platform setup, then use the hub's import action.
 
   "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/cli/trackmania-mac" d9vk
   if test "${1:-}" = "setup"; then
+    # The prefix now holds this runtime's D9VK, so apps installed by an earlier
+    # release, which still use that release's runtime, could no longer start
+    # the game. Install them again from this release.
+    if managed_launcher_present; then
+      say "Updating the Game and Settings apps to runtime $RUNTIME_VERSION."
+      "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/cli/trackmania-mac" app
+    fi
     say "Platform setup complete (runtime, prefix, DirectX, D9VK)."
-    say "Provide the retail game image, then run src/shell/cli/trackmania-mac doctor to verify."
+    if title_has source-download; then
+      say "Download and install the game (trackmania-mac import --download), then run src/shell/cli/trackmania-mac doctor to verify."
+      return
+    fi
+    case "$TRACKMANIA_MAC_TITLE_INSTALLER" in
+      steam-copy) say "Provide the Steam game folder, then run src/shell/cli/trackmania-mac doctor to verify." ;;
+      archive) say "Provide the game archive, then run src/shell/cli/trackmania-mac doctor to verify." ;;
+      *) say "Provide the retail game image, then run src/shell/cli/trackmania-mac doctor to verify." ;;
+    esac
     return
   fi
 
@@ -124,10 +139,15 @@ run the shared platform setup, then use the hub's import action.
       say "Next, provide the existing game files:"
       if test "$TRACKMANIA_MAC_TITLE_INSTALLER" = steam-copy; then
         say "  TRACKMANIA_MAC_TITLE=$TRACKMANIA_MAC_TITLE src/shell/cli/trackmania-mac import /path/to/steamapps/common/game-folder"
+      elif test "$TRACKMANIA_MAC_TITLE_INSTALLER" = archive; then
+        say "  TRACKMANIA_MAC_TITLE=$TRACKMANIA_MAC_TITLE src/shell/cli/trackmania-mac import /path/to/game-archive.zip"
+        if title_has source-download; then
+          say "  or, to download the game archive: TRACKMANIA_MAC_TITLE=$TRACKMANIA_MAC_TITLE src/shell/cli/trackmania-mac import --download"
+        fi
       else
         say "  TRACKMANIA_MAC_TITLE=$TRACKMANIA_MAC_TITLE src/shell/cli/trackmania-mac import /path/to/retail-setup.dmg"
-        if title_has disc-download; then
-          say "  or, to download the disc image: TRACKMANIA_MAC_TITLE=$TRACKMANIA_MAC_TITLE src/shell/cli/trackmania-mac import --download-disc"
+        if title_has source-download; then
+          say "  or, to download the disc image: TRACKMANIA_MAC_TITLE=$TRACKMANIA_MAC_TITLE src/shell/cli/trackmania-mac import --download"
         fi
       fi
       say "Imported installs then finish with: TRACKMANIA_MAC_TITLE=$TRACKMANIA_MAC_TITLE src/shell/cli/trackmania-mac app"

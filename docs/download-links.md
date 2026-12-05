@@ -13,8 +13,11 @@ The `source_url` and `source_sha256` of `config/titles/tmnf.json` and
 `config/titles/tmu.json` match the TMNF and TMUF entries below, and
 `config/titles/tmn-eswc.json` matches the ESWC entry, including its update and
 community build. The disc image, updates, overlay and track pack of
-`config/titles/tm-sunrise-extreme.json` match the Sunrise eXtreme entry. The registry is the source of truth; this page is
-background only.
+`config/titles/tm-sunrise-extreme.json` match the Sunrise eXtreme entry. The
+game archive and track pack of `config/titles/tm-original.json` match the
+TrackMania Original entry, which also lists the archive.org items that hold
+only the StarForce crack and four installers that the hub does not use. The
+registry is the source of truth; this page is background only.
 
 ## Game installers
 
@@ -116,7 +119,7 @@ copy of it without its last page's option to start the game (the title's
   - SHA-1 `99E7BFC5474ABF5C00C24C34270EA781494FAAA1`
   - SHA-256 `0347B2CAAB9D77155D89E5AF278152B8F8349C17E92C5AD0B22B9DBC728AE667`
   - A third-party upload, downloaded only when you install the game from the
-    hub (or run `trackmania-mac import --download-disc`), and trusted only
+    hub (or run `trackmania-mac import --download`), and trusted only
     through its pinned hash. It holds the known retail `TmSunriseSetup.exe`
     above. The hub deletes it after a successful import. The game still needs
     a CD key.
@@ -175,6 +178,81 @@ copy of it without its last page's option to start the game (the title's
     folder.
 - Plain Sunrise is not in the hub: see "Why plain Sunrise is not offered" in
   `docs/runtime.md`.
+
+### TrackMania Original (TMO)
+
+Not a Stadium game, listed here because the hub pins its game archive and
+track pack. The hub downloads the repack for you from archive.org (the
+title's `source_url`).
+
+- Game archive, "TrackMania Win10 Community Repack". The origin is
+  https://www.myabandonware.com/game/trackmania-gcf, which the hub links (the
+  title's `link_url`). The hub downloads it from a copy in the archive.org item
+  `trackmania-original-win10-community-repack`:
+  https://archive.org/download/trackmania-original-win10-community-repack/TrackMania_Win_EN_Win10-Community-Repack.zip
+  - `TrackMania_Win_EN_Win10-Community-Repack.zip`, 428723317 bytes
+  - SHA-256 `123d63fc4e68c631314c3782ec4e7b030e07dc4260f2e0ff5c73cbc874cf214a`
+    (the title's `source_sha256` and `source_size`)
+  - It is a zip of an already installed game folder, made by a community
+    repacker. It is unofficial, and the archive.org copy is a third-party
+    upload trusted only through its pinned hash. The hub deletes the zip after
+    a successful import and keeps it in the cache if the import fails. A copy
+    you downloaded yourself can be imported with `trackmania-mac import FILE`.
+  - `TMORIGINAL.EXE` has only `.text`, `.rdata`, `.data` and `.rsrc` sections
+    (no StarForce) and imports only system DLLs, `m4d.dll` and `d3d9.dll`. It
+    is the "Online Patch v2" executable of 2023 (GreffMASTER), which points the
+    master server at `game.trackmania.com`. Its SHA-256 in the zip is
+    `828a8518711825ae425c3e95ae4cbf7ff5de679738d31c1d5aebb47855834255`; the hub
+    patches it to skip a broken start-up call, see "Startup patch" in
+    `docs/runtime.md`.
+  - `GameData` holds 4,843 loose files, unpacked from the StarForce
+    containers.
+  - What the hub leaves out (the title's `source_archive.skip` and `ignore`):
+    the bundled dgVoodoo2 files (`d3d9.dll`, `DDraw.dll`, `dgVoodooCpl.exe`,
+    `dgVoodoo.conf`) so that D9VK renders; the StarForce leftovers `tmo.dll`,
+    `tmo.exe`, `tmo.drv`, `tmo.msg`, `tmo.dat`, `tmo.01.dat` to `tmo.15.dat`
+    and their `.sffs.xml` manifests; the Inno Setup uninstaller `unins000.*`;
+    `Default.SystemConfig.Gbx`, which holds the repacker's player key and a 4K
+    display setting; the repacker's `BOB` profile, scores and autosave replays;
+    and `READFIRST.txt`, which sits outside the game folder.
+- Not used by the hub: the retail disc image and the cracks on archive.org.
+  Items `TMORIGINAL` (https://archive.org/details/TMORIGINAL), `trackmania-original`
+  and `tmarc` hold only the StarForce-protected retail files or a crack of
+  them, not a build Wine can run.
+- Reference only, not used by the hub: four installers in the `tmarc` item,
+  under
+  https://archive.org/download/tmarc/TrackMania%20Archive/Original/
+  - `TrackmaniaSetup.exe`, "TrackMania" 1.0 (the US keyless edition),
+    225416129 bytes, SHA-256
+    `AB32DDFFDF522888C6DDDECC188DABBB9FB581EA4E2D16460C13F405E81D53DC`
+  - `TrackMania_PowerUp_Setup.exe`, 1.2.5, 96801951 bytes, SHA-256
+    `A191C975F3EF532E3F0968A53CA2637BFD00FD4C9B1E68312D9BC1A479947714`
+  - `tmoriginal_frompowerup_setup.exe`, 1.5.0 (setup data 5.1.2), 260481397
+    bytes, SHA-256
+    `A9AA0FD636F5186E4708EDC6AAAE48392C31FE9E2A9858B4D92DB14988A57E6C`. The
+    same bytes are archive.org item `tm-original-download-update`.
+  - `tmo_150_to_152_cd.exe`, 1.5.2 (setup data 5.1.10), 21515758 bytes,
+    SHA-256
+    `529A137E0C5DAA8FC8BC86370EEF381F74F5156BC59EC3D685BB0C41AE25D942`
+  - Why the hub does not use them: every game executable and DLL in these
+    four files is protected by StarForce, which Wine cannot run, and the 1.5.0
+    update refuses to run unless TrackMania 1.2.5 is installed.
+- The track pack the import offers (the title's `track_pack`) is
+  `TrackMania Original Exchange tracks.zip`, in the same archive.org item as
+  the repack:
+  https://archive.org/download/trackmania-original-win10-community-repack/TrackMania%20Original%20Exchange%20tracks.zip
+  - 100777607 bytes
+  - SHA-256 `d4ab3249425bf728aaefa933aeb3f11aa861eebd28d6d8ec7556e85f432ed33b`
+  - A faithful repack as a zip of the earlier RAR from the archive.org item
+    `track-mania-original-exchange-tracks`, with names stored as NFC UTF-8.
+    The root folder is "TrackMania Original Exchange tracks". It is unofficial
+    and trusted only through its pinned hash. The hub keeps it as
+    `TrackMania-Original-Exchange-tracks.zip` in its cache.
+  - 25322 entries, 24698 of them `.Challenge.Gbx` files; 11 of those have
+    names that start with a dot and are skipped. The hub unpacks the other
+    24687 into the saves folder's `GameData/Tracks/Challenges/Downloaded` and
+    skips the rest. The tracks it unpacks are about 129 MB.
+- See "TrackMania Original" in `docs/runtime.md` for what the import does.
 
 ### Other
 

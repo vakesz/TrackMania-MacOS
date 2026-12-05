@@ -5,8 +5,9 @@ under config/exe-patches and the executable's SHA-256 before the patch;
 game_exe_sha256 is the hash after it). A patch file adds one section of code to the
 32-bit PE image and writes a 5-byte relative jmp into that code at each hook. Nations
 ESWC uses one to run its particle loop as SSE2 code instead of x87 ("Nations ESWC
-particle speed patch" in docs/runtime.md); the code is built from the folder its
-`source` names.
+particle speed patch" in docs/runtime.md), and TrackMania Original one whose code
+jumps straight back, to skip a broken call ("TrackMania Original" there). The code
+is built from the `source` the patch file names.
 
 The patch is applied only when the executable has exactly the `before` hash, every
 hook holds the bytes the patch replaces, the section table has room for one more

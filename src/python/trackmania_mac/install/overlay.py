@@ -10,10 +10,17 @@ paths, no Python files (a game folder must never be able to supply code to this
 project's Python), no setuid, setgid or sticky bits, and a bounded unpacked size
 and entry count. A zip entry must also be unencrypted and stored or deflated.
 
-`--root` names the archive folder the game files are in: every entry must lie in
-it, and paths are taken relative to it. `--skip` names a file (relative to the
-root) that is checked like the others but never unpacked; each must be in the
-archive. `--last` and `--remove` are relative to the root as well.
+`--root` names the archive folder the game files are in: every entry must lie
+in it, and paths are taken relative to it. `--skip` names a file (relative to
+the root) that is checked like the others but never unpacked; each must be in
+the archive. `--last` and `--remove` are relative to the root as well. Folders
+above the root (an archive's top folder) are accepted and write nothing.
+
+trackmania_mac.install.game_archive also unpacks a player's game archive with
+`apply`: its `ignore` names files outside the root (full archive paths) that
+are checked and left out, `keep_out` names folders (the title's save folders,
+linked after the unpack) whose folder entries are left out and in which a file
+is refused unless skipped, and `label` starts the error messages.
 
 It is unpacked into a staging folder beside the game folder, the merge is
 checked against what is already there (no symlinked folders, no folder where
@@ -29,7 +36,6 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import functools
 import hashlib
 import os
 import pathlib
@@ -56,21 +62,9 @@ ZIP_MAGIC = archives.ZIP_MAGIC
 ZIP_UNIX = archives.ZIP_UNIX
 _Entry = archives.Entry
 _zip_entries = archives.zip_entries
+_tar_entries = archives.tar_entries
 _member_name = archives.member_name
 _fold = archives.fold
-
-
-def _tar_entries(tar: tarfile.TarFile) -> typing.Iterator[_Entry]:
-    for member in tar:
-        if not (member.isreg() or member.isdir()):
-            raise ValueError("Overlay entries must be files or folders: {}".format(member.name))
-        yield _Entry(
-            member.name,
-            member.isdir(),
-            member.size if member.isreg() else 0,
-            member.mode,
-            functools.partial(tar.extractfile, member),
-        )
 
 
 def _members(
@@ -80,58 +74,87 @@ def _members(
     archive_size: int,
     root: str = "",
     skip: typing.Sequence[str] = (),
+    ignore: typing.Sequence[str] = (),
+    keep_out: typing.Sequence[str] = (),
+    label: str = "Overlay",
 ) -> typing.Dict[str, _Entry]:
     """Every entry to unpack by its checked name relative to root, in archive order."""
+    lower = label.lower()
     checked: typing.Dict[str, _Entry] = {}
     spellings: typing.Dict[str, str] = {}
     unpacked = 0
     for count, entry in enumerate(entries, start=1):
         if count > MAX_ENTRIES:
-            raise ValueError("The overlay has more than {} entries".format(MAX_ENTRIES))
-        name = _member_name(entry.name)
+            raise ValueError("The {} has more than {} entries".format(lower, MAX_ENTRIES))
+        name = _member_name(entry.name, lower)
         if name.lower().endswith(PYTHON_SUFFIXES):
-            raise ValueError("Overlay entries must not be Python files: {}".format(name))
+            raise ValueError("{} entries must not be Python files: {}".format(label, name))
         unpacked += 0 if entry.is_dir else entry.size
         if unpacked > MAX_UNPACK_RATIO * archive_size:
             raise ValueError(
-                "The overlay unpacks to more than {} times its own size".format(MAX_UNPACK_RATIO)
+                "The {} unpacks to more than {} times its own size".format(lower, MAX_UNPACK_RATIO)
             )
         if entry.mode & (stat.S_ISUID | stat.S_ISGID | stat.S_ISVTX):
-            raise ValueError("Unsafe overlay permissions: {}".format(name))
+            raise ValueError("Unsafe {} permissions: {}".format(lower, name))
         parts = name.split("/")
         for index in range(1, len(parts) + 1):
             prefix = "/".join(parts[:index])
             if spellings.setdefault(_fold(prefix), prefix) != prefix:
-                raise ValueError("Colliding overlay paths: {}".format(name))
+                raise ValueError("Colliding {} paths: {}".format(lower, name))
         if name in checked:
-            raise ValueError("Duplicate overlay entry: {}".format(name))
+            raise ValueError("Duplicate {} entry: {}".format(lower, name))
         checked[name] = entry
+    # Folders above the root, such as an archive's top folder, write nothing.
+    above_root = {"/".join(root.split("/")[:index]) for index in range(1, root.count("/") + 1)}
     members: typing.Dict[str, _Entry] = {}
+    ignored = set(ignore)
     for name, entry in checked.items():
         if root and name == root:
             if not entry.is_dir:
-                raise ValueError("The overlay folder {} is a file".format(root))
+                raise ValueError("The {} folder {} is a file".format(lower, root))
             continue
         if root and not name.startswith(root + "/"):
-            raise ValueError("Overlay entry outside {}: {}".format(root, name))
+            if entry.is_dir and name in above_root:
+                continue
+            if name in ignored and not entry.is_dir:
+                ignored.discard(name)
+                continue
+            raise ValueError("{} entry outside {}: {}".format(label, root, name))
         members[name[len(root) + 1 :] if root else name] = entry
+    if ignored:
+        raise ValueError(
+            "The {} does not contain {}, which it should leave out".format(lower, min(ignored))
+        )
     for name in members:
         for parent in pathlib.PurePosixPath(name).parents:
             ancestor = members.get(parent.as_posix())
             if ancestor is not None and not ancestor.is_dir:
-                raise ValueError("Overlay writes through a file: {}".format(name))
+                raise ValueError("{} writes through a file: {}".format(label, name))
     for name in skip:
         skipped = members.get(name)
         if skipped is None or skipped.is_dir:
-            raise ValueError("The overlay does not contain {}, which it should skip".format(name))
+            raise ValueError("The {} does not contain {}, which it should skip".format(lower, name))
+        del members[name]
+    # Folders the game keeps elsewhere (its save folders, linked after the unpack)
+    # are never written: their own folder entries are left out, and a file in one
+    # is refused unless it is skipped.
+    kept_out = [_fold(folder) for folder in keep_out]
+    for name in list(members):
+        spelled = _fold(name)
+        if not any(spelled == folder or spelled.startswith(folder + "/") for folder in kept_out):
+            continue
+        if not members[name].is_dir:
+            raise ValueError("The {} has a file in a save folder: {}".format(lower, name))
         del members[name]
     final = members.get(last)
     if final is None or final.is_dir:
-        raise ValueError("The overlay does not contain {}".format(last))
+        raise ValueError("The {} does not contain {}".format(lower, last))
     folded = {_fold(name) for name in members}
     for name in remove:
         if _fold(name) in folded:
-            raise ValueError("The overlay itself contains {}, which it should remove".format(name))
+            raise ValueError(
+                "The {} itself contains {}, which it should remove".format(lower, name)
+            )
     return members
 
 
@@ -181,51 +204,79 @@ def _sweep_staging(parent: pathlib.Path) -> None:
 
 
 def apply(
-    archive: str,
+    archive: typing.Union[str, typing.BinaryIO],
     expected: str,
     game_dir: str,
     last: str,
     remove: typing.Sequence[str] = (),
     root: str = "",
     skip: typing.Sequence[str] = (),
+    ignore: typing.Sequence[str] = (),
+    keep_out: typing.Sequence[str] = (),
+    label: str = "Overlay",
 ) -> None:
+    """Unpack ARCHIVE over GAME_DIR (see the module docstring). ARCHIVE is a
+    path, or a binary file already open for reading (read from its start and
+    left open), so a caller that checked the open file hashes that file. ignore names
+    files outside the root, as full archive paths, that are checked and left
+    out; keep_out names folders, relative to the root, that are never written.
+    label starts the error messages ("Overlay", "Game archive")."""
+    lower = label.lower()
     if not re.fullmatch(r"[0-9a-f]{64}", expected):
-        raise ValueError("Invalid overlay SHA-256")
-    last = _member_name(last)
-    root = _member_name(root) if root else ""
-    skip = [_member_name(name) for name in skip]
+        raise ValueError("Invalid {} SHA-256".format(lower))
+    last = _member_name(last, lower)
+    root = _member_name(root, lower) if root else ""
+    skip = [_member_name(name, lower) for name in skip]
     if last in skip:
-        raise ValueError("The overlay cannot skip {}".format(last))
+        raise ValueError("The {} cannot skip {}".format(lower, last))
+    ignore = [_member_name(name, lower) for name in ignore]
+    keep_out = [_member_name(name, lower) for name in keep_out]
     for name in remove:
-        if "/" in name or _member_name(name) != name:
+        if "/" in name or _member_name(name, lower) != name:
             raise ValueError("Unsafe file to remove: {!r}".format(name))
     dest = pathlib.Path(game_dir)
     info = os.lstat(dest)
     if not stat.S_ISDIR(info.st_mode):
         raise ValueError("The game folder is not a plain folder: {}".format(dest))
-    with pathlib.Path(archive).open("rb") as stream:
+    if isinstance(archive, str):
+        opened: typing.ContextManager[typing.BinaryIO] = pathlib.Path(archive).open("rb")
+    else:
+        opened = contextlib.nullcontext(archive)
+    with opened as stream:
+        stream.seek(0)
         checksum = hashlib.sha256()
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             checksum.update(chunk)
         if checksum.hexdigest() != expected:
-            raise ValueError("Overlay archive SHA-256 mismatch")
+            raise ValueError("{} SHA-256 mismatch".format(_archive_label(label)))
         archive_size = os.fstat(stream.fileno()).st_size
         stream.seek(0)
         is_zip = stream.read(len(ZIP_MAGIC)) == ZIP_MAGIC
         stream.seek(0)
         with contextlib.ExitStack() as stack:
             if is_zip:
-                entries = _zip_entries(stack.enter_context(zipfile.ZipFile(stream)))
+                entries = _zip_entries(stack.enter_context(zipfile.ZipFile(stream)), label)
             else:
                 entries = _tar_entries(
-                    stack.enter_context(tarfile.open(fileobj=stream, mode="r:*"))
+                    stack.enter_context(tarfile.open(fileobj=stream, mode="r:*")), label
                 )
-            members = _members(entries, last, remove, archive_size, root, skip)
-            _merge(dest, members, last, remove)
+            members = _members(
+                entries, last, remove, archive_size, root, skip, ignore, keep_out, label
+            )
+            _merge(dest, members, last, remove, label)
+
+
+def _archive_label(label: str) -> str:
+    """ "Overlay archive" for an overlay, else the label itself ("Game archive")."""
+    return label if label.lower().endswith("archive") else label + " archive"
 
 
 def _merge(
-    dest: pathlib.Path, members: typing.Dict[str, _Entry], last: str, remove: typing.Sequence[str]
+    dest: pathlib.Path,
+    members: typing.Dict[str, _Entry],
+    last: str,
+    remove: typing.Sequence[str],
+    label: str = "Overlay",
 ) -> None:
     """Check the merge against the game folder, stage every file, then move them in."""
     for name, entry in members.items():
@@ -245,11 +296,11 @@ def _merge(
             path.parent.mkdir(mode=DIR_MODE, parents=True, exist_ok=True)
             source = entry.open()
             if source is None:  # Only non-regular members have no data.
-                raise ValueError("Cannot read overlay entry: {}".format(name))
+                raise ValueError("Cannot read {} entry: {}".format(label.lower(), name))
             with source, path.open("xb") as target:
                 shutil.copyfileobj(source, target)
                 if target.tell() != entry.size:
-                    raise ValueError("Overlay entry has the wrong size: {}".format(name))
+                    raise ValueError("{} entry has the wrong size: {}".format(label, name))
             path.chmod(FILE_MODE)
         files = [name for name, entry in members.items() if not entry.is_dir]
         files.sort(key=lambda name: name == last)

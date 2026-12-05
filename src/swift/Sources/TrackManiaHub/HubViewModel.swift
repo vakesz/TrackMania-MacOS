@@ -358,11 +358,19 @@ extension HubViewModel {
         return confirmInstallerNote(title, note)
     }
 
+    /// The alert's first button, named for what the picker that follows takes.
+    static func installerNoteButton(for kind: InstallerKind?) -> String {
+        switch kind {
+        case .archive: String(localized: "Choose Archive…")
+        default: String(localized: "Choose Installer…")
+        }
+    }
+
     static func askInstallerNote(for title: HubTitle, note: String) -> Bool {
         let alert = NSAlert()
         alert.messageText = String(localized: "Install \(title.name)")
         alert.informativeText = note
-        alert.addButton(withTitle: String(localized: "Choose Installer…"))
+        alert.addButton(withTitle: installerNoteButton(for: title.kind))
         alert.addButton(withTitle: String(localized: "Cancel"))
         return alert.runModal() == .alertFirstButtonReturn
     }
@@ -377,6 +385,12 @@ extension HubViewModel {
             panel.canChooseFiles = false
             panel.message = String(localized: "Choose the TrackMania game folder inside steamapps/common")
             panel.prompt = String(localized: "Copy Game")
+        case .archive:
+            panel.canChooseDirectories = false
+            panel.canChooseFiles = true
+            panel.allowedContentTypes = [.zip]
+            panel.message = String(localized: "Choose the game's .zip archive")
+            panel.prompt = String(localized: "Install")
         case .online, .onlineRetail, .onlineTrial, .diskImage, .unknown, nil:
             // The backend mounts a disc image and finds the setup in a disc folder.
             panel.canChooseDirectories = true

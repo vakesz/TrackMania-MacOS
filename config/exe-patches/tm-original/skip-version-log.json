@@ -1,0 +1,21 @@
+{
+  "format": "trackmania-mac-exe-patch",
+  "version": 1,
+  "summary": "Skips the call at 0x410a70 in the StarForce stripper's stub before WinMain of TrackMania Original 1.5.2 (repack TMORIGINAL.EXE), which runs with an unset ECX.",
+  "source": "src/python/trackmania_mac/build/tmo_version_call_builder.py",
+  "section": {
+    "name": ".tmo",
+    "rva": "0x7d9000",
+    "data": [
+      "6XB6g/8="
+    ],
+    "sha256": "3715c1635d7310c0cebd587a0f1a051f4516bc136e8478b53c5ee4403a1b501f"
+  },
+  "hooks": [
+    {
+      "va": "0x410a70",
+      "replaces": "e88bfcffff",
+      "target": "0x0"
+    }
+  ]
+}

@@ -198,9 +198,17 @@ final class HubTolerantDecodingTests: XCTestCase {
         XCTAssertEqual(title.actions.map(\.kind), [.unknown("teleport"), .unknown("online-trial")])
     }
 
+    func testInstallerNoteButtonNamesWhatThePickerTakes() {
+        XCTAssertEqual(HubViewModel.installerNoteButton(for: .archive), "Choose Archive…")
+        XCTAssertEqual(HubViewModel.installerNoteButton(for: .diskImage), "Choose Installer…")
+        XCTAssertEqual(HubViewModel.installerNoteButton(for: nil), "Choose Installer…")
+    }
+
     func testKnownEnumValues() throws {
         XCTAssertEqual(InstallerKind.parse("steam-copy"), .steamCopy)
         XCTAssertEqual(InstallerKind.parse("disk-image"), .diskImage)
+        XCTAssertEqual(InstallerKind.parse("archive"), .archive)
+        XCTAssertEqual(InstallerKind.archive.rawValue, "archive")
         XCTAssertEqual(InstallerKind.parse("online-retail"), .onlineRetail)
         XCTAssertEqual(ActionKind.parse("build"), .build)
         XCTAssertEqual(TitleStatus.parse("provisional"), .provisional)

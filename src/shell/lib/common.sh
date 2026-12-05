@@ -31,6 +31,8 @@ readonly TRACKMANIA_MAC_LOG_DIR="${TRACKMANIA_MAC_DATA_DIR}/logs"
 readonly PREFIX_MARKER_NAME=.trackmania-mac-prefix
 readonly INITIALIZING_MARKER_NAME=.trackmania-mac-initializing
 readonly PROFILE_BASELINE_NAME=.trackmania-mac-profile-baseline
+# In a launcher folder install_app writes (src/shell/lib/apps/wrappers.sh).
+readonly LAUNCHER_MARKER=.trackmania-mac-launcher
 # This release's Python package and CLI, as an installed launcher carries them.
 readonly TRACKMANIA_MAC_PYTHON_PACKAGE=trackmania_mac
 readonly TRACKMANIA_MAC_CLI_NAME=trackmania-mac
@@ -380,10 +382,67 @@ prefix_marker_present() {
   test -f "${TRACKMANIA_MAC_PREFIX}/${!1}" || test -f "${TRACKMANIA_MAC_PREFIX}/${legacy}"
 }
 
+# has_marker DIR MARKER LEGACY — DIR carries MARKER or an earlier release's
+# LEGACY name as a plain file; a symlink under either name means not ours.
+has_marker() {
+  test ! -L "$1/$2" && test ! -L "$1/$3" && { test -f "$1/$2" || test -f "$1/$3"; }
+}
+
+# managed_launcher_present — the title has a launcher folder install_app wrote.
+managed_launcher_present() {
+  test -d "$TRACKMANIA_MAC_LAUNCHER" && test ! -L "$TRACKMANIA_MAC_LAUNCHER" \
+    && has_marker "$TRACKMANIA_MAC_LAUNCHER" "$LAUNCHER_MARKER" "$LEGACY_LAUNCHER_MARKER"
+}
+
 d9vk_is_installed() {
   test -f "$TRACKMANIA_MAC_D9VK_DLL" || return 1
   test -f "$PREFIX_D9VK_DLL" || return 1
   cmp -s "$TRACKMANIA_MAC_D9VK_DLL" "$PREFIX_D9VK_DLL"
+}
+
+# version_newer A B — succeeds when release version A (X.Y.Z) is newer than B.
+version_newer() {
+  local left right index
+  IFS=. read -r -a left <<<"$1"
+  IFS=. read -r -a right <<<"$2"
+  for index in 0 1 2; do
+    test "$((10#${left[index]:-0}))" -eq "$((10#${right[index]:-0}))" && continue
+    test "$((10#${left[index]:-0}))" -gt "$((10#${right[index]:-0}))"
+    return
+  done
+  return 1
+}
+
+# d9vk_prefix_runtime — the version of another installed runtime whose D9VK
+# d3d9.dll the prefix holds, as when a newer hub set up the prefix again while
+# these apps still use an earlier runtime. Fails when none matches.
+d9vk_prefix_runtime() {
+  local dll version
+  test -f "$PREFIX_D9VK_DLL" || return 1
+  for dll in "${TRACKMANIA_MAC_SUPPORT}"/runtime/*/lib/d9vk/d3d9.dll; do
+    version="${dll%/lib/d9vk/d3d9.dll}"
+    version="${version##*/}"
+    [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+    test "$version" != "$RUNTIME_VERSION" || continue
+    if test -f "$dll" && cmp -s "$dll" "$PREFIX_D9VK_DLL"; then
+      printf '%s\n' "$version"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# d9vk_mismatch_message VERSION — why D9VK does not match when the prefix holds
+# runtime VERSION's copy (d9vk_prefix_runtime), and which hub step fixes it.
+d9vk_mismatch_message() {
+  local fix
+  if version_newer "$1" "$RUNTIME_VERSION"; then
+    fix="Open the TrackMania Mac hub and repair the Game and Settings apps."
+  else
+    fix="Open the TrackMania Mac hub and set up the shared platform again."
+  fi
+  printf 'This app uses runtime %s, but the Wine prefix was set up for runtime %s. %s\n' \
+    "$RUNTIME_VERSION" "$1" "$fix"
 }
 
 # The openal component: a title whose release ships Creative's OpenAL router

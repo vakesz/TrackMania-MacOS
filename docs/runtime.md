@@ -282,7 +282,8 @@ windows if a launch seems silent.
 Applies to: every title, except that the initial settings file
 (`config/game-settings.json` and `Default.SystemConfig.Gbx`) is seeded only for
 Nations and United Forever, the titles with `TmForever.exe` as `game_exe`, and
-for titles whose registry entry sets `game_system_config` (Nations ESWC, see
+for titles whose registry entry sets `game_system_config` (Nations ESWC,
+Sunrise eXtreme and TrackMania Original, see
 [Nations ESWC settings](#nations-eswc-settings)).
 
 By default the launcher runs the game directly, so it uses the display mode set
@@ -297,7 +298,7 @@ set the game's resolution to the primary's.
 
 Applies to: every title for the frame rate with the D9VK renderer; for the
 resolution, the Forever titles and titles whose registry entry sets a
-`game_system_config` (Nations ESWC, Sunrise eXtreme).
+`game_system_config` (Nations ESWC, Sunrise eXtreme, TrackMania Original).
 
 The hub's Resolution and Frame rate presets (`TRACKMANIA_MAC_RESOLUTION` and
 `TRACKMANIA_MAC_FRAME_RATE`, see `docs/hub-app.md`) are applied by
@@ -375,7 +376,8 @@ game may accept. Offline tests check chunk structure and unchanged default bytes
 ### Nations ESWC settings
 
 Applies to: titles whose registry entry sets `game_system_config` (TrackMania
-Nations ESWC today).
+Nations ESWC, Sunrise eXtreme and TrackMania Original today). The measurements
+below are Nations ESWC's; the others get the same seed.
 
 Nations ESWC reads its settings from `Default.SystemConfig.Gbx` in its game
 folder, not from Documents. No installer ships the file; the settings launcher
@@ -548,7 +550,7 @@ its file checksums pass.
 ## Memory protection flag
 
 Applies to: titles whose registry entry sets `nx_compat` (TrackMania Nations
-ESWC and Sunrise eXtreme today).
+ESWC, Sunrise eXtreme and TrackMania Original today).
 
 Wine's PE loader turns on `force_exec_prot` as soon as any loaded module lacks
 the `IMAGE_DLLCHARACTERISTICS_NX_COMPAT` flag (0x0100 in `DllCharacteristics`):
@@ -568,7 +570,9 @@ setup), and `m4d.dll` and `msvcr71.dll` (from the official updates). In a
 scratch install its menu ran at 0.4 fps without the flag and at 160 to 200 fps
 with it on all six, so the flag is what makes the title playable.
 
-The registry's `nx_compat` field lists the file names. After the overlay,
+TrackMania Original has five; see "TrackMania Original" below.
+
+The registry's `nx_compat` field lists the file names. After the overlay or the archive unpack,
 install runs `python -m trackmania_mac.install.pe_flags nx-compat GAME_DIR NAME...`,
 which sets that one bit in each 32-bit PE file and changes nothing else. It skips
 files that already have the flag, and refuses symlinks and anything that is not a
@@ -585,10 +589,33 @@ runs an official updater twice. A retail import with pinned updates (Sunrise
 eXtreme) records them in the same file, and importing the setup again finishes
 a retail install in the same way.
 
-## Nations ESWC particle speed patch
+## Executable patches
 
-Applies to: titles whose registry entry sets `game_exe_patch` (TrackMania Nations
-ESWC today).
+Applies to: titles whose registry entry sets `game_exe_patch` (Nations ESWC and
+TrackMania Original today).
+
+A title can have one patch for its game executable. It is a file under
+`config/exe-patches/<title id>/`, which ships in the launcher payload, and it
+adds one code section to the executable and writes 5-byte jumps into it, over
+the game's own bytes. It holds only our own code and the bytes it replaces.
+After the NX_COMPAT step, install runs
+`python -m trackmania_mac.install.exe_patch apply GAME_DIR`. It patches only an
+executable whose SHA-256 is the entry's `sha256_before`, and writes the result
+only when its SHA-256 is `game_exe_sha256`. An install that stopped before the
+patch is finished by running install or update again: `exe_patch stage` tells
+how far the executable got, and only the steps after the overlay run.
+Reinstalling the game is the only way back to the unpatched executable. It works
+for the direct download (`online`) and for an archive import (`archive`). Each
+patch has a builder under `src/python/trackmania_mac/build/` that CI runs with
+`--check`. Making a patch meant disassembling the game's executable, and install
+changes that executable on your Mac; the game's licence may not allow either.
+The repository holds only our own code and the few bytes of the game that a
+patch checks before it writes anything.
+
+Nations ESWC's patch is described next, TrackMania Original's under
+"TrackMania Original" above.
+
+### Nations ESWC particle speed patch
 
 During the replay benchmark on an M1 Pro, about 58% of the Nations ESWC game
 thread's time went to one function, 0x80ff40 in `TmNationsESWC.exe`. For every
@@ -622,13 +649,7 @@ and 0x810d17). Apart from those 10 bytes, the file only grows a section header a
 its section count and image size change. It holds our compiled code and the 10
 bytes of the game it expects at the loop heads, and no other game code.
 
-After the NX_COMPAT step, install runs
-`python -m trackmania_mac.install.exe_patch apply GAME_DIR`. It patches only an
-executable whose SHA-256 is the entry's `sha256_before`, and writes the result only
-when its SHA-256 is `game_exe_sha256`. An install that stopped before the patch is
-finished by running install or update again: `exe_patch stage` tells how far the
-executable got, and only the steps after the overlay run. Reinstalling the game is
-the only way back to the unpatched executable.
+The shared flow is above: `exe_patch apply` runs after the NX_COMPAT step.
 
 The code is `src/c/eswc-sse-particles/billboards.c` and `entry.s`.
 `python -m trackmania_mac.build.sse_particles_builder` compiles the C file to
@@ -661,15 +682,13 @@ looked the same. The shipped build (`822def66...`) differs only in how the code 
 encoded, and passed the same harness run above; it has not been benchmarked in the
 game.
 
-Making this patch meant disassembling the game's executable to find the loop, and
-install changes that executable on your Mac. The game's licence may not allow
-either. The repository holds only our own code and the 10 bytes of the game that
-the patch checks before it writes anything.
+This patch holds only our own code and the 10 bytes of the game that it checks
+before it writes anything.
 
 ## Saves in the game folder
 
 Applies to: titles whose registry entry sets `game_save_dirs` (TrackMania
-Nations ESWC and Sunrise eXtreme today).
+Nations ESWC, Sunrise eXtreme and TrackMania Original today).
 
 Nations ESWC keeps profiles, scores, its own tracks and replays under
 `GameData` in its game folder, inside the Wine prefix, not in Windows
@@ -681,7 +700,9 @@ example, `GameData/Profiles` is kept in
 `saves/tmn-eswc/TmNationsESWC/GameData/Profiles`.
 
 Sunrise eXtreme keeps the same folders under `GameData`, so its entry lists the
-same paths, kept under `saves/tm-sunrise-extreme/TrackMania`.
+same paths, kept under `saves/tm-sunrise-extreme/TrackMania`. TrackMania
+Original lists the same paths too, kept under `saves/tm-original/TrackMania`.
+None of the files the import unpacks fall under these folders.
 
 Install or import (after the game is installed), Play (before Wine starts) and an
 uninstall that keeps saves (once it is confirmed, before it removes anything) run
@@ -704,6 +725,121 @@ including a link whose saves folder is missing or reached through a symlink.
 An uninstall that keeps saves refuses to remove a prefix whose game folder
 still holds files in one of these folders, under any spelling of its name,
 including through a symlink that leads elsewhere inside the prefix.
+
+## TrackMania Original
+
+Applies to: TrackMania Original (`tm-original`).
+
+Status: supported.
+
+The official TrackMania Original builds, including 1.5.2 from the retail disc,
+protect `TmOriginal.exe`, `tmo.dll` and `tmo.exe` with StarForce, which Wine
+cannot run, so the hub does not install from the disc. It installs from a
+community repack instead: the "TrackMania Win10 Community Repack", a zip of an
+already installed game folder. The hub downloads it from a copy in the archive.org
+item `trackmania-original-win10-community-repack`, which it trusts only
+through the pinned size and SHA-256 (see `docs/download-links.md` for the
+links, size and hash; the repack comes from My Abandonware). The registry's
+installer kind for it is `archive`.
+
+How the import works:
+
+- The hub's "Download and Install" downloads the zip to the cache. Or pass your
+  own copy with `trackmania-mac import FILE`, which is read in place and never
+  copied to the cache. Either way it checks the file's size and SHA-256 against
+  the registry (`source_size`, `source_sha256`) and refuses any other file. A
+  downloaded zip is deleted after a successful import and kept in the cache
+  when it fails; nothing is downloaded when the game is already installed.
+- It unpacks the folder named by `source_archive.root` into the game folder,
+  with the same entry checks as the overlay tool (no symlinks, no encrypted
+  entries, only stored or deflate compression). It skips the paths in
+  `source_archive.skip`, ignores the ones in `source_archive.ignore`, and never
+  writes under a save folder (the title's `game_save_dirs`).
+- The size and the left-over check run before the track pack downloads
+  (`game_archive check`), so a wrong zip costs no download. The hash is checked
+  by the unpack.
+- Then the files in `nx_compat` get the memory protection flag (see "Memory
+  protection flag"), the game executable is patched (see "Startup patch"
+  below), the settings file is seeded and the result is checked against the
+  title's `game_exe_sha256`. What the hub leaves out is listed below.
+- The import runs no setup program and no update, so nothing in it needs Wine
+  until the game is started.
+
+What is in the zip and what the hub leaves out:
+
+- `TMORIGINAL.EXE` has only `.text`, `.rdata`, `.data` and `.rsrc` sections,
+  with no StarForce sections, and imports only system DLLs, `m4d.dll` and
+  `d3d9.dll`. It is the "Online Patch v2" executable of a community patch
+  (GreffMASTER, 2023), which points the master server at `game.trackmania.com`.
+- `GameData` is 4,843 loose files, already unpacked from the StarForce
+  containers.
+- The repack's dgVoodoo2 files (`d3d9.dll`, `DDraw.dll`, `dgVoodooCpl.exe`,
+  `dgVoodoo.conf`) are skipped so that D9VK renders, as for Sunrise eXtreme.
+- The StarForce leftovers are skipped: `tmo.dll`, `tmo.exe`, `tmo.drv`
+  (UPX-packed), `tmo.msg`, `tmo.dat`, `tmo.01.dat` to `tmo.15.dat` (encrypted
+  containers) and their `.sffs.xml` manifests.
+- The Inno Setup uninstaller `unins000.*` is skipped.
+- `Default.SystemConfig.Gbx` is skipped, because it holds the repacker's player
+  key and a 4K display setting. Install seeds a file of its own instead (see
+  "Player key and settings").
+- The repacker's `BOB` profile, scores and autosave replays are skipped.
+- `READFIRST.txt` sits outside the game folder in the zip and is ignored.
+
+Five files get the memory protection flag: `TMORIGINAL.EXE`,
+`TmOriginalLauncher.exe`, `m4d.dll`, `msvcr71.dll` and `unicows.dll`. The
+title's `game_exe_sha256` is the hash of `TMORIGINAL.EXE` after the flag and the
+startup patch.
+
+The save folders are the same list as for Sunrise eXtreme, kept under
+`saves/tm-original/TrackMania` (see "Saves in the game folder").
+
+The import can also add about 24,700 community tracks (the registry's
+`track_pack`, a zip pinned by hash), into
+`GameData/Tracks/Challenges/Downloaded`. See "Community tracks" below for how
+it is unpacked.
+
+### Startup patch
+
+The repack's `TMORIGINAL.EXE` stopped at start with MSVC's "abnormal program
+termination" (also reported on Windows). Whoever removed StarForce from the
+executable put a stub into the int3 padding at 0x410a70 to 0x410a7f:
+
+    call 0x410700    ; logs the Version registry value
+    call 0x4136c0    ; logs from globals
+    jmp  malloc
+
+`WinMain` calls it as `push 0x38; call 0x410a70` in place of `malloc(0x38)`. It
+never sets `ecx` (`this`), so the first call, the Version-registry routine at
+0x410700, runs on a garbage object and crashes at 0x41BE86 (a null wide-string
+buffer, then the abnormal termination). The proper path, 0x410a40, loads
+`ecx = [0xB85DC0]` and is a callback at `[0xB875D0]`, so the stub is a leftover
+of the removal and not a call the game needs.
+
+The patch (`config/exe-patches/tm-original/skip-version-log.json`) adds a `.tmo`
+section whose only code is `jmp 0x410a75`, and replaces the first call at
+0x410a70 with a jump into it. The stub then runs the second call and `malloc` as
+before, and the first call never runs. The executable's SHA-256 is
+828a8518711825ae425c3e95ae4cbf7ff5de679738d31c1d5aebb47855834255 before the
+patch and 0933d3b0db8a0c6599b59a774222d202110cdb1d2b06fb91b0fc1e9be53b8776
+after it (`game_exe_sha256`). The launcher's quick bench ran the same
+executable, so the patch fixes it as well. The mechanism is the one in
+"Executable patches" below; the code is one jump, written by
+`python -m trackmania_mac.build.tmo_version_call_builder`, which needs no
+compiler.
+
+### Player key and settings
+
+The game asks for a player key (`requires_serial`). The repack ships none, so
+the hub shows a key item in the title's state and keeps Play off until the game
+has one, as for Sunrise eXtreme. Enter it with Register Player Key, which opens
+the Settings app, and the game's launcher stores it in `Default.SystemConfig.Gbx`
+in the game folder (`cd_key_in_system_config`).
+
+After the executable patch, install seeds that file when the game folder has none
+(`game_system_config`, the same text GBX as in "Nations ESWC settings"). The seed
+has no key, so Play stays off until one is registered, and it never replaces a
+file that holds one. The repack's own copy is skipped, so it never carries its
+owner's key.
 
 ## Sunrise eXtreme without StarForce
 
@@ -742,12 +878,15 @@ about 110 to 160 fps in a 640x480 window.
 
 ### Community tracks
 
-Sunrise eXtreme's import can also add about 9,000 community tracks (the
-registry's `track_pack`, a zip pinned by hash, see `docs/download-links.md`).
+The imports of Sunrise eXtreme and TrackMania Original can also add community
+tracks (the registry's `track_pack`: about 9,000 for Sunrise eXtreme and about
+24,700 for TrackMania Original, a zip pinned by hash, see
+`docs/download-links.md`).
 `trackmania_mac.install.track_pack` unpacks them after the save folders are
 linked, through the one link the title's `into` folder must be (the link
 `trackmania_mac.install.game_saves` made), into the saves folder. It reads the
-zip with the same entry checks as the overlay and unpacks only the files under
+zip with the same entry checks as the overlay and
+unpacks only the files under
 the pack's root folder whose names end with its suffix, in any case. It never
 replaces a file or a name that differs only in case, writes each file under a
 temporary name and renames it into place, and never follows a symlink inside
@@ -772,7 +911,9 @@ A search on 2026-11-28 found no official or community build of Sunrise 1.4.6
 without StarForce. archive.org's own copy of the Sunrise disc
 (https://archive.org/details/TMSunrise) says that a crack is needed on Windows 7
 and later, and the only other builds are no-CD cracks on crack sites. This
-project does not pin cracks.
+project pins no crack for Sunrise. TrackMania Original installs from a
+community repack that no longer contains StarForce (see "TrackMania Original"
+above).
 
 Sunrise eXtreme is the free official update of the same game. It keeps
 Sunrise's Island, Bay and Coast environments, tracks and modes and adds more,

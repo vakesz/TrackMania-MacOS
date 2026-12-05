@@ -210,6 +210,26 @@ class IconResources(unittest.TestCase):
             self.assertEqual(len(commands), 7)
             self.assertEqual(output.read_bytes(), b"icns")
 
+    def test_png_icon_reaches_an_output_without_icns_suffix(self):
+        # The app wrappers pass a mktemp path, and iconutil refuses any output
+        # name that does not end in .icns.
+        with tempfile.TemporaryDirectory() as work:
+            png, output = Path(work) / "art.png", Path(work) / "trackmania-mac-icon.Ab12Cd"
+            png.write_bytes(b"png")
+
+            def convert(*command):
+                if command[0] == "sips":
+                    Path(command[-1]).write_bytes(b"png")
+                    return
+                target = Path(command[-1])
+                if target.suffix != ".icns":
+                    raise subprocess.CalledProcessError(1, command)
+                target.write_bytes(b"icns")
+
+            with patch.object(icon, "run", side_effect=convert):
+                icon.from_png(png, output)
+            self.assertEqual(output.read_bytes(), b"icns")
+
 
 if __name__ == "__main__":
     unittest.main()

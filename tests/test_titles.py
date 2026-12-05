@@ -80,7 +80,7 @@ class TitleRegistryTests(unittest.TestCase):
             {
                 "tmnf": "supported",
                 "tmu": "supported",
-                "tm-original": "unsupported",
+                "tm-original": "supported",
                 "tm-sunrise-extreme": "supported",
                 "tm-canyon": "unsupported",
                 "tm-turbo": "unsupported",
@@ -593,8 +593,19 @@ class TitleRegistryTests(unittest.TestCase):
                 "game-system-config",
             ),
         )
-        for title_id in ("tm-canyon", "tm-turbo", "tm-original"):
+        for title_id in ("tm-canyon", "tm-turbo"):
             self.assertEqual(components[title_id], (), title_id)
+        self.assertEqual(
+            components["tm-original"],
+            (
+                "nx-compat",
+                "game-exe-patch",
+                "game-saves",
+                "game-system-config",
+                "track-pack",
+                "source-download",
+            ),
+        )
         self.assertEqual(
             components["tm-sunrise-extreme"],
             (
@@ -605,7 +616,7 @@ class TitleRegistryTests(unittest.TestCase):
                 "game-saves",
                 "game-system-config",
                 "track-pack",
-                "disc-download",
+                "source-download",
             ),
         )
 
@@ -615,6 +626,7 @@ class TitleRegistryTests(unittest.TestCase):
             "TRACKMANIA_MAC_TITLE_SOURCE_INTERACTIVE",
             "TRACKMANIA_MAC_TITLE_UPDATE_COUNT",
             "TRACKMANIA_MAC_TITLE_OVERLAY_URL",
+            "TRACKMANIA_MAC_TITLE_OVERLAY_FILE",
             "TRACKMANIA_MAC_TITLE_OVERLAY_SHA256",
             "TRACKMANIA_MAC_TITLE_OVERLAY_SIZE",
             "TRACKMANIA_MAC_TITLE_OVERLAY_REMOVE",
@@ -622,6 +634,7 @@ class TitleRegistryTests(unittest.TestCase):
             "TRACKMANIA_MAC_TITLE_OVERLAY_SKIP",
             "TRACKMANIA_MAC_TITLE_NX_COMPAT",
             "TRACKMANIA_MAC_TITLE_TRACK_PACK_URL",
+            "TRACKMANIA_MAC_TITLE_TRACK_PACK_FILE",
             "TRACKMANIA_MAC_TITLE_TRACK_PACK_SHA256",
             "TRACKMANIA_MAC_TITLE_TRACK_PACK_SIZE",
         )
@@ -633,7 +646,9 @@ class TitleRegistryTests(unittest.TestCase):
                     + " ".join('"${}"'.format(name) for name in names)
                 )
                 script += "; i=1; while test $i -le $TRACKMANIA_MAC_TITLE_UPDATE_COUNT; do "
-                script += 'for f in URL SHA256 SIZE; do v="TRACKMANIA_MAC_TITLE_UPDATE_${i}_$f"; '
+                script += (
+                    'for f in URL SHA256 SIZE FILE; do v="TRACKMANIA_MAC_TITLE_UPDATE_${i}_$f"; '
+                )
                 script += 'printf "%s\\0" "${!v}"; done; i=$((i + 1)); done'
                 result = subprocess.run(
                     ["/bin/bash", "-euc", script],
@@ -651,6 +666,7 @@ class TitleRegistryTests(unittest.TestCase):
                     "true" if title.source_interactive else "",
                     str(len(title.updates)),
                     overlay.url if overlay else "",
+                    registry.url_file_name(overlay.url) if overlay else "",
                     overlay.sha256 if overlay else "",
                     str(overlay.size) if overlay else "",
                     " ".join(overlay.remove) if overlay else "",
@@ -658,11 +674,17 @@ class TitleRegistryTests(unittest.TestCase):
                     " ".join(overlay.skip) if overlay else "",
                     " ".join(title.nx_compat),
                     pack.url if pack else "",
+                    registry.url_file_name(pack.url) if pack else "",
                     pack.sha256 if pack else "",
                     str(pack.size) if pack else "",
                 ]
                 for update in title.updates:
-                    expected += [update.url, update.sha256, str(update.size)]
+                    expected += [
+                        update.url,
+                        update.sha256,
+                        str(update.size),
+                        registry.url_file_name(update.url),
+                    ]
                 self.assertEqual(values, expected)
 
     def test_shell_components_match_python(self):
@@ -984,6 +1006,18 @@ class RegistryValidationTests(unittest.TestCase):
         self.assertEqual(extreme.installer_note, "")
         self.assertEqual(self.registry.get("tmnf").installer_note, "")
 
+    def test_game_icon_defaults_to_true_and_must_be_a_bool(self):
+        data = {key: value for key, value in self.data.items() if key != "game_icon"}
+        self.assertIs(self.registry._validate(data, Path("/x/tmu.json")).game_icon, True)
+        self.assertIs(self.validate(game_icon=False).game_icon, False)
+        for bad in (None, "no", 0, ""):
+            with self.assertRaisesRegex(
+                self.registry.RegistryError, "game_icon must be true or false"
+            ):
+                self.validate(game_icon=bad)
+        shipped = {title.id: title.game_icon for title in self.registry.load_all(TITLES)}
+        self.assertEqual({key for key, value in shipped.items() if not value}, {"tm-original"})
+
     def test_cd_key_in_system_config_is_a_registry_fact_of_serial_titles(self):
         data = {key: value for key, value in self.data.items() if key != "cd_key_in_nadeo_ini"}
         data["cd_key_in_system_config"] = True
@@ -1070,6 +1104,7 @@ class RegistryValidationTests(unittest.TestCase):
                 self.layered(overlay=dict(overlay, label=bad))
         names = dict(self.registry.shell_assignments(nested))
         self.assertEqual(names["TRACKMANIA_MAC_TITLE_OVERLAY_ROOT"], "Windows 10 patch")
+        self.assertEqual(names["TRACKMANIA_MAC_TITLE_OVERLAY_FILE"], "overlay.tar.gz")
         self.assertEqual(names["TRACKMANIA_MAC_TITLE_OVERLAY_SKIP"], "d3d9.dll Docs/readme.txt")
         self.assertIsNone(self.layered(source_size=None).download_size)
 
@@ -1081,7 +1116,8 @@ class RegistryValidationTests(unittest.TestCase):
             [dict(good, url="http://example.com/u/update.exe")],
             [dict(good, url="https://example.com/u/update.exe?x=1")],
             [dict(good, url="https://example.com/u/")],
-            [dict(good, url="https://example.com/u/a%20b.exe")],
+            [dict(good, url="https://example.com/u/%2E%2E")],
+            [dict(good, url="https://example.com/u/%20lead.exe")],
             [dict(good, sha256="A" * 64)],
             [dict(good, size=None)],
             [dict(good, size=True)],
@@ -1117,7 +1153,7 @@ class RegistryValidationTests(unittest.TestCase):
             self.layered(overlay=dict(overlay, remove=[self.data["game_exe"].upper()]))
         with self.assertRaisesRegex(self.registry.RegistryError, "skip must not list game_exe"):
             self.layered(overlay=dict(overlay, skip=[self.data["game_exe"].lower()]))
-        for root in ("../x", "/abs", "a//b", " lead", "a/", 5, "a\\b"):
+        for root in ("../x", "/abs", "a//b", " lead", "a/", 5, "a\\b", ["a"]):
             with (
                 self.subTest(root=root),
                 self.assertRaisesRegex(self.registry.RegistryError, "root must be"),
@@ -1133,6 +1169,40 @@ class RegistryValidationTests(unittest.TestCase):
             self.layered(overlay=None)
         with self.assertRaises(self.registry.RegistryError):
             self.layered(source_interactive="yes")
+
+    def test_the_installer_is_compared_under_its_raw_cache_name(self):
+        # The installer is cached under the last component of its URL as it is
+        # (titles.sh _cache_installer_path), so "Setup%20One.exe" does not
+        # collide with an update cached as "Setup-One.exe".
+        update = {"url": "https://example.com/u/Setup-One.exe", "sha256": "1" * 64, "size": 5}
+        title = self.layered(source_url="https://example.com/Setup%20One.exe", updates=[update])
+        self.assertEqual(len(title.updates), 1)
+        with self.assertRaisesRegex(self.registry.RegistryError, "distinct file names"):
+            self.layered(source_url="https://example.com/Setup-One.exe", updates=[update])
+
+    def test_cache_file_names_are_plain(self):
+        name = self.registry.url_file_name
+        self.assertEqual(name("https://example.com/a/update.exe"), "update.exe")
+        self.assertEqual(
+            name("https://example.com/a%20b/Pack%20of%20tracks.zip"), "Pack-of-tracks.zip"
+        )
+        self.assertEqual(name("https://example.com/x/a%2Fb%20%20c.zip"), "a-b-c.zip")
+        # The shell gets the derived names; it never derives them itself.
+        title = self.layered(
+            updates=[
+                {"url": "https://example.com/u/Big%20Update.exe", "sha256": "1" * 64, "size": 5}
+            ]
+        )
+        names = dict(self.registry.shell_assignments(title))
+        self.assertEqual(names["TRACKMANIA_MAC_TITLE_UPDATE_1_FILE"], "Big-Update.exe")
+        # Names that only differ in the URL still collide in the cache.
+        with self.assertRaisesRegex(self.registry.RegistryError, "distinct file names"):
+            self.layered(
+                updates=[
+                    {"url": "https://example.com/u/a%20b.exe", "sha256": "1" * 64, "size": 5},
+                    {"url": "https://example.com/v/a-b.exe", "sha256": "3" * 64, "size": 5},
+                ]
+            )
 
     def retail(self, **changes):
         """A disk-image title (no pinned installer) with CHANGES."""
@@ -1185,11 +1255,14 @@ class RegistryValidationTests(unittest.TestCase):
         title = self.retail(overlay=overlay, nx_compat=["Game.exe"])
         self.assertEqual(title.components, ("overlay", "nx-compat"))
         for installer in ("steam-copy", "online-retail", "online-trial"):
-            for changes in ({"overlay": overlay}, {"nx_compat": ["Game.exe"]}):
+            for changes, kinds in (
+                ({"overlay": overlay}, "online or disk-image"),
+                ({"nx_compat": ["Game.exe"]}, "online, disk-image or archive"),
+            ):
                 with (
                     self.subTest(installer=installer, changes=changes),
                     self.assertRaisesRegex(
-                        self.registry.RegistryError, "requires installer kind online or disk-image"
+                        self.registry.RegistryError, "requires installer kind " + kinds
                     ),
                 ):
                     if installer == "steam-copy":
@@ -1271,6 +1344,213 @@ class RegistryValidationTests(unittest.TestCase):
         ):
             self.validate(game_save_dirs=["GameData/Tracks/Downloaded"], track_pack=self.TRACK_PACK)
 
+    SOURCE_ARCHIVE = {
+        "root": "Repack/Game",
+        "skip": ["d3d9.dll", "GameData/Profiles/Old.Profile.Gbx"],
+        "ignore": ["Repack/Read me.txt"],
+    }
+
+    def archived(self, **changes):
+        """An archive title (the player's pinned zip) with CHANGES."""
+        values = dict(
+            installer="archive",
+            source_sha256="4" * 64,
+            source_size=11,
+            source_archive=self.SOURCE_ARCHIVE,
+            nx_compat=["Game.exe"],
+            game_version="1.0",
+            game_exe_sha256="5" * 64,
+        )
+        values.update(changes)
+        return self.retail(**values)
+
+    def test_archive_titles_may_patch_the_executable_and_seed_the_settings(self):
+        # An archive import ends with the NX_COMPAT step, then the patch and the seed
+        # (finish_after_overlay), as the online flow does.
+        seed = {"format": "text-2006", "file": "Default.SystemConfig.Gbx"}
+        patch = {"file": "tmu/fix.json", "sha256_before": "3" * 64}
+        skip = self.SOURCE_ARCHIVE["skip"] + ["default.systemconfig.gbx"]
+        title = self.archived(
+            source_archive=dict(self.SOURCE_ARCHIVE, skip=skip),
+            game_exe_patch=patch,
+            game_system_config=seed,
+        )
+        self.assertEqual(title.components, ("nx-compat", "game-exe-patch", "game-system-config"))
+        self.assertEqual(title.game_exe_patch, self.registry.GameExePatch("tmu/fix.json", "3" * 64))
+        with self.assertRaisesRegex(
+            self.registry.RegistryError, "game_exe_patch requires installer kind online or archive"
+        ):
+            self.retail(game_exe_patch=patch, nx_compat=["Game.exe"])
+
+    def test_an_archive_title_seeds_only_a_settings_file_its_archive_leaves_out(self):
+        # The archive's own copy would hold a previous owner's settings and key.
+        seed = {"format": "text-2006", "file": "Default.SystemConfig.Gbx"}
+        with self.assertRaisesRegex(
+            self.registry.RegistryError, "game_system_config file must be in source_archive skip"
+        ):
+            self.archived(game_system_config=seed)
+
+    def test_archive_titles_pin_the_players_archive(self):
+        title = self.archived(
+            game_save_dirs=["GameData/Profiles", "GameData/Tracks/Downloaded"],
+            track_pack=self.TRACK_PACK,
+            installer_note="Choose the zip.",
+        )
+        self.assertEqual(title.components, ("nx-compat", "game-saves", "track-pack"))
+        self.assertEqual(
+            title.source_archive,
+            self.registry.SourceArchive(
+                "Repack/Game",
+                ("d3d9.dll", "GameData/Profiles/Old.Profile.Gbx"),
+                ("Repack/Read me.txt",),
+            ),
+        )
+        self.assertFalse(title.downloads)
+        # The archive is the player's, not a download; only the pack is.
+        self.assertIsNone(self.archived().download_size)
+        self.assertEqual(title.download_size, None)
+        names = dict(self.registry.shell_assignments(title))
+        self.assertEqual(names["TRACKMANIA_MAC_TITLE_INSTALLER"], "archive")
+        self.assertEqual(names["TRACKMANIA_MAC_TITLE_SOURCE_SHA256"], "4" * 64)
+        self.assertEqual(names["TRACKMANIA_MAC_TITLE_SOURCE_SIZE"], "11")
+        self.assertNotIn("TRACKMANIA_MAC_TITLE_SOURCE_ARCHIVE", names)
+
+    def test_archive_titles_may_pin_a_copy_of_their_archive_to_download(self):
+        url = "https://example.com/a/Game_Repack-1.zip"
+        title = self.archived(source_url=url)
+        self.assertEqual(title.components, ("nx-compat", "source-download"))
+        # It installs through import, but the hub counts the archive in its size.
+        self.assertFalse(title.downloads)
+        self.assertEqual(title.download_size, 11)
+        names = dict(self.registry.shell_assignments(title))
+        self.assertEqual(names["TRACKMANIA_MAC_TITLE_SOURCE_URL"], url)
+        self.assertIn("source-download", names["TRACKMANIA_MAC_TITLE_COMPONENTS"].split())
+        self.assertNotIn("source-download", self.archived().components)
+        for bad, message in (
+            ("http://example.com/a/Game.zip", "must be an https URL"),
+            # Cached under the raw last part of the URL, which must be plain.
+            ("https://example.com/a/Game%20Repack.zip", "must end in a plain file name"),
+            ("https://example.com/a/", "must end in a plain file name"),
+        ):
+            with (
+                self.subTest(url=bad),
+                self.assertRaisesRegex(self.registry.RegistryError, message),
+            ):
+                self.archived(source_url=bad)
+        with self.assertRaisesRegex(self.registry.RegistryError, "must end in a plain file name"):
+            self.retail(**dict(self.DISC, source_url="https://example.com/d/My%20Disc.iso"))
+
+    def test_archive_titles_need_their_pins(self):
+        for changes, message in (
+            ({"source_sha256": None}, "requires source_sha256 and source_size"),
+            ({"source_size": None}, "requires source_sha256 and source_size"),
+            ({"game_exe_sha256": None, "game_version": None}, "archive requires game_exe_sha256"),
+        ):
+            with (
+                self.subTest(changes=changes),
+                self.assertRaisesRegex(self.registry.RegistryError, message),
+            ):
+                self.archived(**changes)
+        with self.assertRaisesRegex(
+            self.registry.RegistryError, "source_archive goes with installer kind archive"
+        ):
+            self.retail(source_archive=self.SOURCE_ARCHIVE)
+        with self.assertRaisesRegex(
+            self.registry.RegistryError, "source_archive goes with installer kind archive"
+        ):
+            self.retail(
+                installer="archive",
+                source_sha256="4" * 64,
+                source_size=11,
+                game_version="1.0",
+                game_exe_sha256="5" * 64,
+            )
+
+    def test_archive_titles_get_no_setup_steps(self):
+        download = {"url": "https://example.com/u/update.exe", "sha256": "1" * 64, "size": 5}
+        patch = {
+            "header_sha256": "6" * 64,
+            "edits": [{"offset": "0x10", "before": "00", "after": "01"}],
+            "sha256_after": "7" * 64,
+            "setup_sha256": "8" * 64,
+            "setup_size": 3,
+        }
+        for changes in (
+            {"updates": [download]},
+            {"overlay": download},
+            {"source_interactive": True},
+            {"source_patch": patch},
+        ):
+            with (
+                self.subTest(changes=sorted(changes)),
+                self.assertRaisesRegex(self.registry.RegistryError, "requires installer kind"),
+            ):
+                self.archived(**changes)
+
+    def test_source_archive_fields_are_checked(self):
+        for changes in (
+            {"root": ""},
+            {"root": "/Repack"},
+            {"root": "a//b"},
+            {"root": "../x"},
+            {"root": " Repack"},
+            {"root": 5},
+            {"skip": ["a b.dll"]},
+            {"skip": ["../d3d9.dll"]},
+            {"skip": ["x.dll", "X.dll"]},
+            {"skip": "d3d9.dll"},
+            {"ignore": ["Repack/Game/readme.txt"]},
+            {"ignore": ["repack/game/readme.txt"]},
+            {"ignore": ["Repack"]},
+            {"ignore": ["repack/game", "Repack"]},
+            {"ignore": ["a//b"]},
+            {"ignore": ["a.txt", "A.txt"]},
+            {"ignore": "a.txt"},
+            {"extra": 1},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(self.registry.RegistryError):
+                self.archived(source_archive=dict(self.SOURCE_ARCHIVE, **changes))
+        with self.assertRaisesRegex(self.registry.RegistryError, "needs root"):
+            self.archived(source_archive={"skip": []})
+        for name in ("Game.exe", "game.EXE", "Launcher.exe"):
+            with (
+                self.subTest(skip=name),
+                self.assertRaisesRegex(self.registry.RegistryError, "must not list game_exe"),
+            ):
+                self.archived(
+                    launcher_exe="Launcher.exe",
+                    source_archive=dict(self.SOURCE_ARCHIVE, skip=[name]),
+                )
+        with self.assertRaisesRegex(self.registry.RegistryError, "must not list game_exe"):
+            self.archived(
+                nx_compat=["Game.exe", "m4d.dll"],
+                source_archive=dict(self.SOURCE_ARCHIVE, skip=["M4D.dll"]),
+            )
+
+    def test_the_shipped_archive_title_pins_its_repack(self):
+        title = self.registry.get("tm-original")
+        self.assertEqual(title.installer, "archive")
+        self.assertEqual(
+            title.source_url,
+            "https://archive.org/download/trackmania-original-win10-community-repack/"
+            "TrackMania_Win_EN_Win10-Community-Repack.zip",
+        )
+        self.assertIn("source-download", title.components)
+        # The hub downloads the repack; the track pack is offered apart.
+        self.assertEqual(title.download_size, 428723317)
+        self.assertEqual(title.installer_note, "")
+        self.assertEqual(title.game_exe, "TMORIGINAL.EXE")
+        skipped = {name.casefold() for name in title.source_archive.skip}
+        # D9VK must render, and a previous owner's key and profile never install.
+        for name in ("d3d9.dll", "ddraw.dll", "default.systemconfig.gbx", "tmo.dll"):
+            self.assertIn(name, skipped)
+        self.assertTrue(
+            all(
+                not name.startswith("GameData/") or "BOB" in name
+                for name in title.source_archive.skip
+            )
+        )
+
     def test_track_pack_shares_the_cache_folder(self):
         update = {"url": "https://example.com/u/tracks.zip", "sha256": "1" * 64, "size": 5}
         with self.assertRaisesRegex(self.registry.RegistryError, "distinct file names"):
@@ -1288,7 +1568,7 @@ class RegistryValidationTests(unittest.TestCase):
 
     def test_retail_titles_may_pin_a_disc_image_to_download(self):
         title = self.retail(**self.DISC)
-        self.assertEqual(title.components, ("disc-download",))
+        self.assertEqual(title.components, ("source-download",))
         # It installs through import, but the hub counts the disc in its size.
         self.assertFalse(title.downloads)
         self.assertEqual(title.download_size, 11)
@@ -1298,10 +1578,10 @@ class RegistryValidationTests(unittest.TestCase):
         self.assertEqual(names["TRACKMANIA_MAC_TITLE_SOURCE_URL"], self.DISC["source_url"])
         self.assertEqual(names["TRACKMANIA_MAC_TITLE_SOURCE_SHA256"], "4" * 64)
         self.assertEqual(names["TRACKMANIA_MAC_TITLE_SOURCE_SIZE"], "11")
-        self.assertIn("disc-download", names["TRACKMANIA_MAC_TITLE_COMPONENTS"].split())
-        self.assertNotIn("disc-download", self.retail().components)
+        self.assertIn("source-download", names["TRACKMANIA_MAC_TITLE_COMPONENTS"].split())
+        self.assertNotIn("source-download", self.retail().components)
         # An online title's source_url is its installer, never a disc image.
-        self.assertNotIn("disc-download", self.validate().components)
+        self.assertNotIn("source-download", self.validate().components)
 
     def test_a_retail_disc_image_needs_all_three_pins_over_https(self):
         for key in self.DISC:
@@ -1337,7 +1617,7 @@ class RegistryValidationTests(unittest.TestCase):
             self.retail(game_system_config=seed)
         title = self.retail(game_system_config=seed, nx_compat=["Game.exe"])
         self.assertIn("game-system-config", title.components)
-        with self.assertRaisesRegex(self.registry.RegistryError, "online or disk-image"):
+        with self.assertRaisesRegex(self.registry.RegistryError, "online, disk-image or archive"):
             self.retail(installer="steam-copy", game_system_config=seed, nx_compat=["Game.exe"])
 
     def test_nx_compat_is_a_list_of_plain_file_names(self):

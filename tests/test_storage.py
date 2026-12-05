@@ -187,6 +187,25 @@ class StorageTests(unittest.TestCase):
         self.assertGreater(self.clean("downloads"), 0)
         self.assertFalse(folder.exists())
 
+    def test_the_unpinned_installers_of_a_connect_title_are_named(self):
+        folder = self.cache / "games/tm-2020"
+        self.file(folder / "UbisoftConnectInstaller.exe", "12345")
+        self.file(folder / "OpenplanetNext.exe", "123")
+        self.file(folder / "OpenplanetNext.exe.partial.AbC123", "1")
+        downloads = storage.preview()["downloads"]
+        self.assertEqual(
+            sorted((item["label"], item["bytes"]) for item in downloads["items"]),
+            sorted(
+                [
+                    ("Ubisoft Connect installer", 5),
+                    ("Openplanet installer", 3),
+                    (storage.UNFINISHED, 1),
+                ]
+            ),
+        )
+        self.assertGreater(self.clean("downloads"), 0)
+        self.assertFalse(folder.exists())
+
     def test_the_downloaded_game_archive_of_an_archive_title_is_named(self):
         folder = self.cache / "games/tm-original"
         self.file(folder / "TrackMania_Win_EN_Win10-Community-Repack.zip", "12345")
@@ -323,6 +342,15 @@ class StorageTests(unittest.TestCase):
         self.assertTrue(other.exists())
         self.assertIn(
             "Kept {} (a game is writing it)".format(self.logs / "tmu-play.log"), self.reports
+        )
+
+    def test_logs_cover_a_connect_session_log(self):
+        for name in ("tm-2020-connect.log", "tm-2020-connect.log.2"):
+            self.file(self.logs / name, "log")
+        self.assertEqual(storage.preview()["logs"]["bytes"], 6)
+        self.clean("logs")
+        self.assertEqual(
+            sorted(path.name for path in self.logs.iterdir()), ["tm-2020-connect.log.lock"]
         )
 
     def test_unknown_kind_is_refused(self):

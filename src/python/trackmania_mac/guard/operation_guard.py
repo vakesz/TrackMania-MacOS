@@ -28,6 +28,8 @@ except ImportError:
 
 
 TOKEN = "TRACKMANIA_MAC_OPERATION_FD"
+# The session log lock `keep` hands its keeper (closed for Wine like TOKEN).
+LOG_LOCK_TOKEN = "TRACKMANIA_MAC_LOG_LOCK_FD"
 APP_TOKEN = "TRACKMANIA_MAC_APP_OPERATION_FD"
 WINE_SERVER_ROOT = Path("/tmp")
 INTERRUPT_GRACE = 2.0
@@ -36,6 +38,8 @@ LOCK_WAIT_ENV = "TRACKMANIA_MAC_LOCK_WAIT"
 LOCK_POLL = 0.25
 WAIT_MESSAGE = "Waiting for the previous TrackMania session to finish\u2026"
 EXIT_BUSY = 75  # EX_TEMPFAIL
+# `busy` and `wine-active` answer "no" with this status (errors stay 1).
+EXIT_NO = 3
 
 
 # Suffix of the lock beside each prefix: `.<prefix name><suffix>`.
@@ -309,6 +313,105 @@ def _held(path, token_name):
     finally:
         os.close(parent)
     return fd
+
+
+def busy(prefix):
+    """Whether another process holds PREFIX's operation lock.
+
+    The probe is a shared, non-blocking flock on a separate open of the lock file,
+    released at once; a missing lock file means free. It never creates the file."""
+    path = operation_lock_path(prefix)
+    try:
+        parent = _open_directory(path.parent)
+    except FileNotFoundError:
+        return False
+    try:
+        try:
+            fd = _open_lock(path.name, parent)
+        except FileNotFoundError:
+            return False
+        try:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except OSError as error:
+                if error.errno in (errno.EACCES, errno.EAGAIN):
+                    return True
+                raise
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            return False
+        finally:
+            os.close(fd)
+    finally:
+        os.close(parent)
+
+
+def _open_session_log(path):
+    """Open PATH for appending, rotated like the app logs (app/launch.py).
+
+    The caller holds `<log>.lock`, so the rotation never races another writer."""
+    from trackmania_mac.app import launch
+
+    logs = [path] + [Path(f"{path}.{index}") for index in range(1, 4)]
+    infos = [launch._check_file(log) for log in logs]
+    if infos[0] is not None and infos[0].st_size >= launch.ROTATE_BYTES:
+        for index in range(3, 0, -1):
+            if infos[index - 1] is not None:
+                logs[index - 1].replace(logs[index])
+    return launch._open_file(path)
+
+
+def keep(prefix, record, log, command):
+    """Hand the inherited prefix lock to COMMAND in its own session and return at once.
+
+    COMMAND (a session keeper) gets the lock descriptor, stdin from /dev/null and
+    LOG (rotated like the app logs) for its output, in a new session, so neither
+    the app wrapper quitting nor the guard's group signals reach it. It also gets
+    LOG's lock (`<log>.lock`, as app/launch.py takes it; its descriptor is in
+    LOG_LOCK_TOKEN), so `clean logs` keeps the log for the whole session. Its pid
+    is written to RECORD before this returns, so a second Play can tell the
+    session is alive. The keeper must close both descriptors for every Wine
+    process it starts, so only it holds the locks."""
+    from trackmania_mac.app import launch
+
+    if not command:
+        raise ValueError("keep requires a command")
+    fd = held(prefix)
+    record = Path(record)
+    log = Path(log)
+    if not log.is_absolute() or any(ord(char) < 32 for char in str(log)):
+        raise ValueError("Unsafe log path")
+    log.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    info = log.parent.stat()
+    if info.st_uid != os.getuid() or info.st_mode & 0o022:
+        raise ValueError("Log directory must be owned and writable only by the user")
+    with launch._open_file(Path(f"{log}.lock")) as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError("Another session is using this log") from None
+        with _open_session_log(log) as output:
+            child = subprocess.Popen(
+                command,
+                env=dict(os.environ, **{TOKEN: str(fd), LOG_LOCK_TOKEN: str(lock.fileno())}),
+                pass_fds=(fd, lock.fileno()),
+                start_new_session=True,
+                stdin=subprocess.DEVNULL,
+                stdout=output,
+                stderr=subprocess.STDOUT,
+            )
+    staging = record.with_name(f"{record.name}.{child.pid}")
+    staging.write_text(f"{child.pid}\n")
+    os.replace(staging, record)
+    return 0
+
+
+def wine_active(prefix):
+    """Whether a Wine server is running for PREFIX (check_inactive's probe)."""
+    try:
+        check_inactive(prefix)
+    except Busy:
+        return True
+    return False
 
 
 def wine_server_dir(prefix):
@@ -611,8 +714,12 @@ def _run(command, tokens, grace=INTERRUPT_GRACE):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "action", choices=("run", "held", "app-run", "app-held", "app-lock-held", "reap")
-    )
+        "action",
+        choices=(
+            "run", "held", "app-run", "app-held", "app-lock-held", "reap", "busy", "wine-active",
+            "keep",
+        ),
+    )  # fmt: skip
     parser.add_argument("prefix")
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
@@ -631,6 +738,17 @@ def main(argv=None):
             if args.action == "app-held":
                 app_held()
             return 0
+        if args.action == "keep":
+            # keep PREFIX RECORD LOG COMMAND...
+            if len(args.command) < 3:
+                raise ValueError("keep takes PREFIX RECORD LOG COMMAND...")
+            return keep(args.prefix, args.command[0], args.command[1], args.command[2:])
+        if args.action in ("busy", "wine-active"):
+            # Exit 0 for yes, EXIT_NO for no; nothing is printed.
+            if args.command:
+                raise ValueError(f"{args.action} does not accept a command")
+            probe = busy if args.action == "busy" else wine_active
+            return 0 if probe(args.prefix) else EXIT_NO
         if args.action == "reap":
             if args.command:
                 raise ValueError("reap does not accept a command")

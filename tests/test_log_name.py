@@ -53,7 +53,7 @@ class LogNameTests(unittest.TestCase):
             uninstall.log_names("tmu"),
             {
                 name + suffix
-                for name in ("tmu-play.log", "tmu-configure.log")
+                for name in ("tmu-play.log", "tmu-configure.log", "tmu-connect.log")
                 for suffix in ("", ".1", ".2", ".3")
             },
         )
@@ -61,7 +61,7 @@ class LogNameTests(unittest.TestCase):
     def test_the_shell_uses_the_same_names(self):
         with tempfile.TemporaryDirectory(prefix="trackmania-mac-log-name-") as home:
             for title in registry.load_all():
-                for action in hub_paths.LOG_ACTIONS:
+                for action in (*hub_paths.LOG_ACTIONS, hub_paths.CONNECT_LOG_ACTION):
                     with self.subTest(title=title.id, action=action):
                         result = shell_log_name(title.id, action, home)
                         self.assertEqual(result.returncode, 0, result.stderr)

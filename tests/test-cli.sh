@@ -10,7 +10,28 @@ fi
 PROJECT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
 TEST_ROOT="$(mktemp -d /private/tmp/trackmania-mac-test.XXXXXX)"
 TEST_ROOT="$(CDPATH='' cd -- "$TEST_ROOT" && pwd -P)"
-trap 'rm -rf "$TEST_ROOT"' EXIT
+# The Connect tests below start a detached session keeper and a fake Wine
+# server holding a lock in the real /tmp/.wine-<uid>. Whatever happens, stop
+# both and remove that server folder (named after a scratch prefix's inode, so
+# never a real prefix's) along with the scratch folder.
+CONNECT_SERVER_DIR=''
+cleanup() {
+  local pid
+  if test -n "${CONNECT_TEST_DIR:-}"; then
+    touch "${CONNECT_TEST_DIR}/release" 2>/dev/null || true
+    for pid in "$(cat "${CONNECT_TEST_DIR}/holder.pid" 2>/dev/null)" \
+      "$(cat "${CONNECT_ROOT:-/nonexistent}/.trackmania-mac-connect-session" 2>/dev/null)"; do
+      test -z "$pid" || kill -9 "$pid" 2>/dev/null || true
+    done
+  fi
+  if test -n "$CONNECT_SERVER_DIR"; then
+    case "$CONNECT_SERVER_DIR" in
+      /tmp/.wine-*/server-*) rm -rf -- "$CONNECT_SERVER_DIR" ;;
+    esac
+  fi
+  rm -rf "$TEST_ROOT"
+}
+trap cleanup EXIT
 
 FAKE_HOME="${TEST_ROOT}/home"
 FAKE_DATA="${FAKE_HOME}/Library/TrackManiaMacOS"
@@ -47,14 +68,45 @@ else
     exit "$TRACKMANIA_MAC_TEST_REG_STATUS"
   fi
   printf 'cwd=%s\n' "$PWD" >>"$TRACKMANIA_MAC_TEST_LOG"
+  printf 'fastpaths=%s,%s,%s,%s\n' "${WINEVULKAN_NO_BATCH:-}" "${WINE_QPC_NO_TSC:-}" \
+    "${WINE_MSGWAIT_ASK_SERVER:-}" "${WINE_WOW64_FAR_JMP:-}" >>"$TRACKMANIA_MAC_TEST_LOG"
+  if test -n "${TRACKMANIA_MAC_TEST_LOCKS:-}"; then
+    # Which of the session's lock files this Wine process holds open.
+    IFS=: read -r -a test_locks <<<"$TRACKMANIA_MAC_TEST_LOCKS"
+    printf 'locks=%s\n' "$("$TRACKMANIA_MAC_TEST_PYTHON" "$TRACKMANIA_MAC_TEST_HELD" "${test_locks[@]}")" \
+      >>"$TRACKMANIA_MAC_TEST_LOG"
+  fi
   printf 'overrides=%s\n' "${WINEDLLOVERRIDES:-}" >>"$TRACKMANIA_MAC_TEST_LOG"
   printf 'sidecar=%s\n' "${ROSETTA_X87_PATH:-}" >>"$TRACKMANIA_MAC_TEST_LOG"
   printf 'rounding=%s,%s\n' "${X87_ENABLE_FMA_CONTRACT:-}" "${X87_FAST_ROUND:-}" >>"$TRACKMANIA_MAC_TEST_LOG"
   printf 'dxvk_conf=%s\n' "${DXVK_CONFIG_FILE:-}" >>"$TRACKMANIA_MAC_TEST_LOG"
   printf 'd3d_config=%s\n' "${WINE_D3D_CONFIG:-}" >>"$TRACKMANIA_MAC_TEST_LOG"
-  printf 'args=' >>"$TRACKMANIA_MAC_TEST_LOG"
-  printf '<%s>' "$@" >>"$TRACKMANIA_MAC_TEST_LOG"
-  printf '\n' >>"$TRACKMANIA_MAC_TEST_LOG"
+  # One write per line: the Connect tests run two fake Wines at once.
+  printf 'args=%s\n' "$(printf '<%s>' "$@")" >>"$TRACKMANIA_MAC_TEST_LOG"
+  connect_dir="${WINEPREFIX:-}/drive_c/Program Files (x86)/Ubisoft/Ubisoft Game Launcher"
+  if test "${1:-}" = start && test "${2:-}" = /wait && test "${3:-}" = /unix; then
+    # Ubisoft Connect's installer.
+    mkdir -p "$connect_dir"
+    printf 'fake connect' >"${connect_dir}/UbisoftConnect.exe"
+  elif test "${1:-}" = 'C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\UbisoftConnect.exe'; then
+    # Connect starts its Wine server and keeps running; a second start hands
+    # over its arguments. The holder ends when the test releases it.
+    if ! kill -0 "$(cat "${TRACKMANIA_MAC_TEST_CONNECT}/holder.pid" 2>/dev/null)" 2>/dev/null; then
+      "$TRACKMANIA_MAC_TEST_PYTHON" "$TRACKMANIA_MAC_TEST_HOLDER" "$WINEPREFIX" "$TRACKMANIA_MAC_TEST_CONNECT" \
+        </dev/null >/dev/null 2>&1 &
+      for _ in $(seq 1 100); do
+        test -s "${TRACKMANIA_MAC_TEST_CONNECT}/holder.pid" && break
+        sleep 0.05
+      done
+    fi
+  elif test "${1##*/}" = OpenplanetUninstall.exe; then
+    # NSIS run in place: `/S _?=C:\...` names the game folder.
+    test "${2:-}" = /S
+    game_dir="${3#_?=C:\\}"
+    test "$game_dir" != "${3:-}"
+    game_dir="${WINEPREFIX}/drive_c/${game_dir//\\//}"
+    rm -rf -- "${game_dir}/Openplanet.dll" "${game_dir}/dinput8.dll" "${game_dir}/Openplanet"
+  fi
   if test "${1##*/}" = trackmania-mac-session.exe; then
     shift
     result=''
@@ -81,6 +133,19 @@ chmod +x "${FAKE_BIN}/wine"
 cat >"${FAKE_BIN}/wineserver" <<'EOF'
 #!/bin/bash
 printf 'server=<%s> prefix=%s\n' "$1" "$WINEPREFIX" >>"$TRACKMANIA_MAC_TEST_LOG"
+if test -n "${TRACKMANIA_MAC_TEST_LOCKS:-}"; then
+  IFS=: read -r -a test_locks <<<"$TRACKMANIA_MAC_TEST_LOCKS"
+  printf 'server-locks=%s\n' "$("$TRACKMANIA_MAC_TEST_PYTHON" "$TRACKMANIA_MAC_TEST_HELD" "${test_locks[@]}")" \
+    >>"$TRACKMANIA_MAC_TEST_LOG"
+fi
+holder="$(cat "${TRACKMANIA_MAC_TEST_CONNECT:-/nonexistent}/holder.pid" 2>/dev/null || true)"
+if test -n "$holder"; then
+  case "$1" in
+    -k) kill "$holder" 2>/dev/null || true ;;
+    # The prefix is idle once Connect's Wine server is gone.
+    -w) while kill -0 "$holder" 2>/dev/null; do sleep 0.05; done ;;
+  esac
+fi
 exit 0
 EOF
 chmod +x "${FAKE_BIN}/wineserver"
@@ -227,6 +292,11 @@ grep -Fq "overrides=d3d9=n" "$CALL_LOG"
 grep -Fq 'overrides=d3d9=n;d3dx9_30,d3dx9_31,d3dx9_43,wined3d=b' "$CALL_LOG"
 grep -Fq "sidecar=${FAKE_BIN}/x87sidecar" "$CALL_LOG"
 grep -Fq 'rounding=0,0' "$CALL_LOG"
+# Titles without the wine-fast-paths component run with the runtime's fast paths off.
+grep -Fxq 'fastpaths=1,1,1,1' "$CALL_LOG"
+if grep -vFxq 'fastpaths=1,1,1,1' < <(grep '^fastpaths=' "$CALL_LOG"); then
+  echo 'tmnf ran without the Wine off-switches' >&2; exit 1
+fi
 grep -Fq "dxvk_conf=${PROJECT_DIR}/config/dxvk.conf" "$CALL_LOG"
 # ddraw's wined3d adapter stays off OpenGL while D9VK renders.
 grep -Fq 'd3d_config=renderer=gdi' "$CALL_LOG"
@@ -658,5 +728,277 @@ if install_output="$(TRACKMANIA_MAC_TITLE=tm-turbo "${PROJECT_DIR}/src/shell/cli
 fi
 grep -Fq 'joins an existing copy' <<<"$install_output"
 test ! -e "${FAKE_DATA}/games/tm-turbo"
+
+# --- Trackmania (2020): Ubisoft Connect --------------------------------------
+CONNECT_ROOT="${FAKE_DATA}/games/tm-2020"
+CONNECT_PREFIX="${CONNECT_ROOT}/prefix"
+CONNECT_LAUNCHER_DIR="${CONNECT_PREFIX}/drive_c/Program Files (x86)/Ubisoft/Ubisoft Game Launcher"
+CONNECT_GAME="${CONNECT_LAUNCHER_DIR}/games/Trackmania"
+CONNECT_LOG="${FAKE_DATA}/logs/tm-2020-connect.log"
+CONNECT_INSTALLER="${TRACKMANIA_MAC_CACHE}/games/tm-2020/UbisoftConnectInstaller.exe"
+CONNECT_TEST_DIR="${TEST_ROOT}/connect"
+mkdir -p "$CONNECT_TEST_DIR" "${TEST_ROOT}/no-network"
+# Nothing here may reach the network: every curl fails at once.
+printf '#!/bin/sh\nexit 7\n' >"${TEST_ROOT}/no-network/curl"
+chmod +x "${TEST_ROOT}/no-network/curl"
+# The installer download is the one step that cannot run offline; this
+# interpreter stands in for it and runs everything else with the real one.
+FETCH_STUB="${TEST_ROOT}/fetch-python"
+cat >"$FETCH_STUB" <<EOF
+#!/bin/bash
+if test "\${1:-}" = -m && test "\${2:-}" = trackmania_mac.install.unpinned && test "\${3:-}" = fetch; then
+  mkdir -p "\$(dirname "\$5")"
+  printf 'MZ fake installer' >"\$5"
+  test "\${TRACKMANIA_MAC_TEST_FETCH:-ok}" = ok || exit 3
+  exit 0
+fi
+exec "$PYTHON" "\$@"
+EOF
+chmod +x "$FETCH_STUB"
+# Prints which of the given lock files this process (a fake wine) holds open.
+cat >"${TEST_ROOT}/held.py" <<'PY'
+import os, sys
+targets = {}
+for path in sys.argv[1:]:
+    try:
+        info = os.stat(path)
+    except FileNotFoundError:
+        continue
+    targets[(info.st_dev, info.st_ino)] = os.path.basename(path)
+held = set()
+for name in os.listdir("/dev/fd"):
+    try:
+        info = os.fstat(int(name))
+    except OSError:
+        continue
+    held.add(targets.get((info.st_dev, info.st_ino)))
+held.discard(None)
+print(",".join(sorted(held)) or "none")
+PY
+# Stands in for Connect's Wine server: holds the server lock Wine uses for the
+# prefix (operation_guard.check_inactive) until the test releases it.
+cat >"${TEST_ROOT}/holder.py" <<'PY'
+import fcntl, os, shutil, sys, time
+prefix, folder = sys.argv[1], sys.argv[2]
+if not os.path.isdir(folder):
+    sys.exit(0)  # the test is already over
+info = os.lstat(prefix)
+server = f"/tmp/.wine-{os.getuid()}/server-{info.st_dev:x}-{info.st_ino:x}"
+os.makedirs(os.path.dirname(server), mode=0o700, exist_ok=True)
+os.makedirs(server, mode=0o700, exist_ok=True)
+fd = os.open(os.path.join(server, "lock"), os.O_RDWR | os.O_CREAT, 0o600)
+fcntl.lockf(fd, fcntl.LOCK_EX | fcntl.LOCK_NB, 1, 0, os.SEEK_SET)
+with open(os.path.join(folder, "holder.pid.tmp"), "w") as record:
+    record.write(f"{os.getpid()}\n")
+os.replace(os.path.join(folder, "holder.pid.tmp"), os.path.join(folder, "holder.pid"))
+deadline = time.monotonic() + 300
+release = os.path.join(folder, "release")
+while os.path.isdir(folder) and not os.path.exists(release) and time.monotonic() < deadline:
+    time.sleep(0.05)
+# Like Wine's server leaving: nothing of this fake stays in /tmp.
+shutil.rmtree(server, ignore_errors=True)
+try:
+    os.unlink(os.path.join(folder, "holder.pid"))
+except FileNotFoundError:
+    pass
+PY
+
+# The managed prefix an earlier install left, without Connect yet.
+mkdir -p "${CONNECT_PREFIX}/drive_c/windows/syswow64" "${CONNECT_PREFIX}/drive_c/windows/system32"
+printf 'tm-2020:1\n' >"${CONNECT_PREFIX}/.trackmania-mac-prefix"
+touch "${CONNECT_PREFIX}/system.reg"
+CONNECT_SERVER_DIR="$("$PYTHON" -c 'import os, sys; info = os.lstat(sys.argv[1]); print(f"/tmp/.wine-{os.getuid()}/server-{info.st_dev:x}-{info.st_ino:x}")' "$CONNECT_PREFIX")"
+CONNECT_LOCK="$(PYTHONPATH="${PROJECT_DIR}/src/python" "$PYTHON" -c 'import sys; from trackmania_mac.guard import operation_guard as g; print(g.operation_lock_path(sys.argv[1]))' "$CONNECT_PREFIX")"
+
+tm2020() {
+  env PATH="${TEST_ROOT}/no-network:${PATH}" \
+    TRACKMANIA_MAC_TITLE=tm-2020 \
+    TRACKMANIA_MAC_ROOT="$CONNECT_ROOT" \
+    TRACKMANIA_MAC_PREFIX="$CONNECT_PREFIX" \
+    TRACKMANIA_MAC_USERDATA="${FAKE_DATA}/saves/tm-2020" \
+    TRACKMANIA_MAC_APP="${FAKE_HOME}/Connect Apps/Trackmania (2020).app" \
+    TRACKMANIA_MAC_PYTHON="$FETCH_STUB" \
+    TRACKMANIA_MAC_TEST_PYTHON="$PYTHON" \
+    TRACKMANIA_MAC_TEST_HELD="${TEST_ROOT}/held.py" \
+    TRACKMANIA_MAC_TEST_HOLDER="${TEST_ROOT}/holder.py" \
+    TRACKMANIA_MAC_TEST_CONNECT="$CONNECT_TEST_DIR" \
+    TRACKMANIA_MAC_TEST_LOCKS="${CONNECT_LOCK}:${CONNECT_LOG}.lock" \
+    "$@"
+}
+
+# install.sh's own flow, holding the lock as its guarded re-run does, with the
+# Rosetta step left out (it would run softwareupdate where Rosetta is missing).
+tm2020_install() {
+  tm2020 /usr/bin/env PYTHONPATH="${PROJECT_DIR}/src/python" "$PYTHON" -m trackmania_mac.guard.operation_guard \
+    run "$CONNECT_PREFIX" /bin/bash -c '. "$1/src/shell/cli/install.sh"; install_rosetta() { :; }; shift; main "$@"' \
+    install "$PROJECT_DIR" "$@" 2>&1
+}
+
+expect_refusal() {  # MESSAGE COMMAND...
+  local message="$1" output
+  shift
+  if output="$("$@" 2>&1)"; then
+    echo "accepted: $*" >&2; exit 1
+  fi
+  grep -Fq -- "$message" <<<"$output" || { printf 'unexpected output for %s:\n%s\n' "$*" "$output" >&2; exit 1; }
+}
+
+# Commands that do not apply to a Connect title refuse in one sentence, before
+# they migrate, lock or touch the prefix.
+cli="${PROJECT_DIR}/src/shell/cli/trackmania-mac"
+expect_refusal 'Ubisoft Connect keeps Trackmania (2020) up to date.' tm2020 "$cli" update
+expect_refusal 'Trackmania (2020) brings its own DirectX; nothing to install here.' tm2020 "$cli" d9vk
+expect_refusal 'Trackmania (2020) brings its own DirectX; nothing to install here.' tm2020 "$cli" directx
+expect_refusal 'Trackmania (2020) starts through Ubisoft Connect; use play.' tm2020 "$cli" play-vanilla
+expect_refusal 'Ubisoft Connect downloads Trackmania (2020); there is nothing to import.' tm2020 "$cli" import
+expect_refusal 'Trackmania (2020) has no launch defaults here; change them in the game.' tm2020 "$cli" defaults --audio off
+expect_refusal 'Renaming the Trackmania (2020) apps is not supported yet.' tm2020 "$cli" rename-apps Speed
+expect_refusal 'Trackmania (2020) is set up with install.' tm2020 "$cli" setup
+test ! -e "$CONNECT_LOCK"
+expect_refusal 'TrackMania Nations Forever does not download through Ubisoft Connect.' "$cli" check-download
+expect_refusal 'TrackMania Nations Forever does not offer Openplanet.' "$cli" install --openplanet on
+expect_refusal '--openplanet needs on or off.' tm2020 "$cli" install --openplanet maybe
+expect_refusal 'Give --openplanet only once.' tm2020 "$cli" install --openplanet on --openplanet=off
+expect_refusal 'is installed with install alone; it brings its own DirectX.' tm2020 "$cli" install directx
+test ! -e "$CONNECT_LOCK"
+expect_refusal 'Ubisoft Connect is not installed. Choose Install or Repair in the hub.' tm2020 "$cli" play
+
+# A downloaded installer whose signature fails is kept and never run.
+: >"$CALL_LOG"
+if output="$(TRACKMANIA_MAC_TEST_FETCH=unsigned tm2020_install)"; then
+  echo 'install ran an installer whose signature failed' >&2; exit 1
+fi
+grep -Fq "The downloaded Ubisoft Connect installer's signature could not be verified, so it was not run; it is kept at ${CONNECT_INSTALLER}." <<<"$output"
+test -f "$CONNECT_INSTALLER"
+test ! -e "${CONNECT_LAUNCHER_DIR}/UbisoftConnect.exe"
+if grep -Fq '<start>' "$CALL_LOG"; then echo 'the unverified installer ran' >&2; exit 1; fi
+
+# Install: the sign-in notice, Connect's silent installer, its Wine settings and
+# DXVK, Openplanet on by default, the apps and the doctor.
+: >"$CALL_LOG"
+install_output="$(tm2020_install)"
+grep -Fq 'reports an AMD Radeon RX 6800 XT' <<<"$install_output"
+grep -Fq "args=<start></wait></unix><${CONNECT_INSTALLER}></S>" "$CALL_LOG"
+grep -Fq 'overrides=mscoree,mshtml=d' "$CALL_LOG"
+test -f "${CONNECT_LAUNCHER_DIR}/UbisoftConnect.exe"
+test ! -e "$CONNECT_INSTALLER"
+grep -Fq 'args=<reg><add><HKCU\Software\Wine\Direct3D></v><renderer></t><REG_SZ></d><gl></f>' "$CALL_LOG"
+grep -Fq 'args=<reg><add><HKCU\Software\Wine\AppDefaults\UplayWebCore.exe\DllOverrides></v><d3d11></t><REG_SZ></d><native></f>' "$CALL_LOG"
+grep -Fq 'args=<reg><add><HKCU\Software\Wine\AppDefaults\Trackmania.exe\DllOverrides></v><dxgi></t><REG_SZ></d><native></f>' "$CALL_LOG"
+cmp -s "${FAKE_RUNTIME}/lib/dxvk/x32/d3d11.dll" "${CONNECT_PREFIX}/drive_c/windows/syswow64/d3d11.dll"
+cmp -s "${FAKE_RUNTIME}/lib/dxvk/x64/dxgi.dll" "${CONNECT_PREFIX}/drive_c/windows/system32/dxgi.dll"
+test "$(cat "${CONNECT_ROOT}/.trackmania-mac-openplanet-choice")" = on
+grep -Fq 'Openplanet: installs before the next Play once the game is downloaded' <<<"$install_output"
+grep -Fq 'Ubisoft Connect: installed' <<<"$install_output"
+grep -Fq 'Download server: ' <<<"$install_output"
+grep -Fq 'Open Ubisoft Connect from the hub, sign in and install Trackmania. Play then starts it.' <<<"$install_output"
+test -d "${FAKE_HOME}/Connect Apps/Trackmania (2020).app"
+# Every Wine start ran without the lock and without the older titles' off-switches.
+grep -Fxq 'locks=none' "$CALL_LOG"
+grep -Fxq 'server-locks=none' "$CALL_LOG"
+if grep -vFxq -e 'locks=none' -e 'server-locks=none' < <(grep -E '^locks=|^server-locks=' "$CALL_LOG"); then
+  echo 'a Wine process of the Connect install held a lock' >&2; exit 1
+fi
+if grep -vFxq 'fastpaths=,,,' < <(grep '^fastpaths=' "$CALL_LOG"); then
+  echo 'a Connect title ran with the older titles Wine off-switches' >&2; exit 1
+fi
+grep -Fxq 'fastpaths=,,,' "$CALL_LOG"
+
+# --openplanet off is recorded; a later install without the flag keeps it.
+grep -Fq 'Openplanet: off' <<<"$(tm2020_install --openplanet off)"
+test "$(cat "${CONNECT_ROOT}/.trackmania-mac-openplanet-choice")" = off
+tm2020_install >/dev/null
+test "$(cat "${CONNECT_ROOT}/.trackmania-mac-openplanet-choice")" = off
+expect_refusal 'Openplanet is off. Choose Install or Repair and tick Openplanet to turn it on.' tm2020 "$cli" openplanet
+tm2020_install --openplanet=on >/dev/null
+test "$(cat "${CONNECT_ROOT}/.trackmania-mac-openplanet-choice")" = on
+expect_refusal 'Install Trackmania (2020) in Ubisoft Connect first.' tm2020 "$cli" openplanet
+
+# Turning Openplanet off removes it with its own uninstaller, run in place;
+# the marker goes once Openplanet.dll is gone.
+mkdir -p "${CONNECT_GAME}/Openplanet"
+touch "${CONNECT_GAME}/Trackmania.exe" "${CONNECT_GAME}/Openplanet.dll" "${CONNECT_GAME}/dinput8.dll" \
+  "${CONNECT_GAME}/OpenplanetUninstall.exe" "${CONNECT_PREFIX}/.trackmania-mac-openplanet"
+: >"$CALL_LOG"
+off_output="$(tm2020_install --openplanet off)"
+grep -Fq "args=<${CONNECT_GAME}/OpenplanetUninstall.exe></S><_?=C:\\Program Files (x86)\\Ubisoft\\Ubisoft Game Launcher\\games\\Trackmania>" "$CALL_LOG"
+grep -Fq 'Removed Openplanet' <<<"$off_output"
+test ! -e "${CONNECT_GAME}/Openplanet.dll"
+test ! -e "${CONNECT_GAME}/OpenplanetUninstall.exe"
+test ! -e "${CONNECT_PREFIX}/.trackmania-mac-openplanet"
+test -f "${CONNECT_GAME}/Trackmania.exe"
+# Without an uninstaller it stays, and the user is told how to remove it.
+tm2020_install --openplanet on >/dev/null
+touch "${CONNECT_GAME}/Openplanet.dll" "${CONNECT_PREFIX}/.trackmania-mac-openplanet"
+off_output="$(tm2020_install --openplanet off)"
+grep -Fq "Openplanet stays installed: it has no uninstaller. To remove it, delete Openplanet.dll, dinput8.dll and the Openplanet folder from ${CONNECT_GAME}." <<<"$off_output"
+test -f "${CONNECT_GAME}/Openplanet.dll"
+test -f "${CONNECT_PREFIX}/.trackmania-mac-openplanet"
+rm -f "${CONNECT_GAME}/Openplanet.dll" "${CONNECT_PREFIX}/.trackmania-mac-openplanet" "${CONNECT_GAME}/Trackmania.exe"
+tm2020_install --openplanet on >/dev/null
+
+# Play hands the lock to a session keeper and returns at once; the keeper holds
+# it (and the Connect log's lock) until Connect's Wine server is gone. No Wine
+# process it starts holds either lock.
+: >"$CALL_LOG"
+rm -f "${CONNECT_TEST_DIR}/release"
+play_output="$(tm2020 "$cli" play 2>&1)"
+grep -Fq "Started Ubisoft Connect; its output goes to ${CONNECT_LOG}." <<<"$play_output"
+grep -Fq 'Openplanet was not updated: the game is not installed yet.' <<<"$play_output"
+keeper="$(cat "${CONNECT_ROOT}/.trackmania-mac-connect-session")"
+kill -0 "$keeper"
+for _ in $(seq 1 200); do
+  grep -Fq 'args=<C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\UbisoftConnect.exe><uplay://launch/5595/0>' "$CALL_LOG" \
+    && test -s "${CONNECT_TEST_DIR}/holder.pid" && break
+  sleep 0.05
+done
+grep -Fq 'args=<C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\UbisoftConnect.exe><uplay://launch/5595/0>' "$CALL_LOG"
+busy_status=0
+tm2020 "$PYTHON" -c 'import sys; sys.path.insert(0, sys.argv[1]); from trackmania_mac.guard import operation_guard as g; sys.exit(0 if g.busy(sys.argv[2]) else 3)' \
+  "${PROJECT_DIR}/src/python" "$CONNECT_PREFIX" || busy_status=$?
+test "$busy_status" = 0
+# A second Play and the second app hand their request to the running Connect
+# without waiting for the lock.
+second_output="$(TRACKMANIA_MAC_LOCK_WAIT=0 tm2020 "$cli" play 2>&1)"
+grep -Fq 'Ubisoft Connect is running; handing it uplay://launch/5595/0.' <<<"$second_output"
+open_output="$(TRACKMANIA_MAC_LOCK_WAIT=0 tm2020 "$cli" configure 2>&1)"
+grep -Fq 'Ubisoft Connect is running; handing it the window request.' <<<"$open_output"
+test "$(grep -c -F 'args=<C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\UbisoftConnect.exe><uplay://launch/5595/0>' "$CALL_LOG")" = 2
+grep -Fxq 'args=<C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\UbisoftConnect.exe>' "$CALL_LOG"
+# clean logs keeps the log the session writes.
+grep -Fq "Kept ${CONNECT_LOG} (a game is writing it)" <<<"$("$cli" clean logs)"
+test -f "$CONNECT_LOG"
+kill -0 "$keeper"
+touch "${CONNECT_TEST_DIR}/release"
+for _ in $(seq 1 200); do
+  kill -0 "$keeper" 2>/dev/null || break
+  sleep 0.05
+done
+if kill -0 "$keeper" 2>/dev/null; then echo 'the session keeper outlived Connect' >&2; exit 1; fi
+test ! -e "${CONNECT_ROOT}/.trackmania-mac-connect-session"
+busy_status=0
+tm2020 "$PYTHON" -c 'import sys; sys.path.insert(0, sys.argv[1]); from trackmania_mac.guard import operation_guard as g; sys.exit(0 if g.busy(sys.argv[2]) else 3)' \
+  "${PROJECT_DIR}/src/python" "$CONNECT_PREFIX" || busy_status=$?
+test "$busy_status" = 3
+grep -Fq 'Ubisoft Connect session (launch) pid' "$CONNECT_LOG"
+grep -Fq 'Ubisoft Connect session ended' "$CONNECT_LOG"
+grep -Fxq "server=<-w> prefix=${CONNECT_PREFIX}" "$CALL_LOG"
+grep -Fxq 'locks=none' "$CALL_LOG"
+grep -Fxq 'server-locks=none' "$CALL_LOG"
+if grep -vFxq -e 'locks=none' -e 'server-locks=none' < <(grep -E '^locks=|^server-locks=' "$CALL_LOG"); then
+  echo 'a Wine process of the Connect session held a lock' >&2; exit 1
+fi
+if grep -vFxq 'fastpaths=,,,' < <(grep '^fastpaths=' "$CALL_LOG"); then
+  echo 'a Connect title ran with the older titles Wine off-switches' >&2; exit 1
+fi
+# With the session over, Play starts a new one instead of forwarding.
+rm -f "${CONNECT_TEST_DIR}/release"
+grep -Fq 'Started Ubisoft Connect' <<<"$(tm2020 "$cli" play 2>&1)"
+touch "${CONNECT_TEST_DIR}/release"
+for _ in $(seq 1 200); do
+  test -e "${CONNECT_ROOT}/.trackmania-mac-connect-session" || break
+  sleep 0.05
+done
+test ! -e "${CONNECT_ROOT}/.trackmania-mac-connect-session"
 
 echo "CLI tests passed"

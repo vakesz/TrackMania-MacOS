@@ -75,6 +75,9 @@ def log_dir(home: pathlib.Path | None = None) -> pathlib.Path:
 
 # The actions that write a log in log_dir(), one file per title and action.
 LOG_ACTIONS = ("play", "configure")
+# A Ubisoft Connect title's session log (`<id>-connect.log`): Connect's own output,
+# which can hold account details, so diagnostics never collect it.
+CONNECT_LOG_ACTION = "connect"
 
 
 def log_name(title_id: str, action: str) -> str:

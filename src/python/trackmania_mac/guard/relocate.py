@@ -939,10 +939,6 @@ def _unmark(marked: typing.Sequence[Path]) -> None:
             pass
 
 
-# Where Ubisoft Connect keeps its sign-in and settings in a Wine profile.
-CONNECT_PROFILE_DATA = "AppData/Local/Ubisoft Game Launcher"
-
-
 def _port_app_dirs(home: Path) -> tuple[Path, ...]:
     """Where a port's app may be: the folders its project wrote it to."""
     return (Path("/Applications"), home / "Applications")
@@ -1093,23 +1089,9 @@ def _launcher_folder(port: legacy.Port) -> typing.Callable[[Path], bool]:
 
 def _check_profile_user(prefix: Path, report: typing.Callable[[str], None]) -> None:
     """Warn when Connect's data is under another Windows user than the one Wine uses now."""
-    profile = connect.profile_dir(prefix)
-    if (profile / CONNECT_PROFILE_DATA).is_dir():
-        return
-    users = prefix / "drive_c" / "users"
-    others = [
-        path
-        for path in sorted(users.iterdir())
-        if path.name != "Public"
-        and path != profile
-        and not path.is_symlink()
-        and (path / CONNECT_PROFILE_DATA).is_dir()
-    ]
-    if len(others) == 1:
-        report(
-            f"warning: Ubisoft Connect's data is under the Windows user {others[0].name}; you may "
-            "have to sign in again."
-        )
+    note = connect.profile_user_note(prefix)
+    if note:
+        report(note)
 
 
 def _finish_port(

@@ -235,6 +235,13 @@ case "${1:-}" in
     trackmania_mac_load_title "$TRACKMANIA_MAC_TITLE" \
       || die "Invalid title registry entry: ${TRACKMANIA_MAC_TITLES_DIR}/${TRACKMANIA_MAC_TITLE}.json"
     : "${TRACKMANIA_MAC_ROOT:=${TRACKMANIA_MAC_DATA_DIR}/games/${TRACKMANIA_MAC_TITLE}}"
+    # The runtime's Wine fast paths (patches/wine 0013, 0016-0018) are tuned for
+    # titles with the wine-fast-paths component; every other title runs with them
+    # switched off. A value already in the environment wins.
+    if ! title_has wine-fast-paths; then
+      export WINEVULKAN_NO_BATCH="${WINEVULKAN_NO_BATCH-1}" WINE_QPC_NO_TSC="${WINE_QPC_NO_TSC-1}" \
+        WINE_MSGWAIT_ASK_SERVER="${WINE_MSGWAIT_ASK_SERVER-1}" WINE_WOW64_FAR_JMP="${WINE_WOW64_FAR_JMP-1}"
+    fi
     ;;
 esac
 
@@ -712,6 +719,18 @@ wineboot_binary() {
   fi
 }
 
+# title_game_dir — the game folder: where Ubisoft Connect installed the game for
+# a Connect title (install/connect.py game-dir, which the hub reads too; fails
+# with its message when that is outside the prefix), else GAME_DIR.
+title_game_dir() {
+  if title_has ubisoft-connect; then
+    trackmania_mac_python -m trackmania_mac.install.connect game-dir "$TRACKMANIA_MAC_PREFIX" \
+      "$TRACKMANIA_MAC_TITLE_UBISOFT_GAME_ID" "$TRACKMANIA_MAC_TITLE_GAME_DIR_NAME"
+  else
+    printf '%s\n' "$GAME_DIR"
+  fi
+}
+
 run_wine() {
   local wine_bin
   wine_bin="$(wine_binary)" || die "Wine is not installed. Run src/shell/cli/install.sh first."
@@ -796,6 +815,12 @@ without_operation_lock() (
     eval "exec ${TRACKMANIA_MAC_OPERATION_FD}>&-"
   fi
   unset TRACKMANIA_MAC_OPERATION_FD
+  # A Connect session keeper also holds its log's lock (operation_guard keep).
+  if test "${TRACKMANIA_MAC_LOG_LOCK_FD+x}" = x; then
+    case "$TRACKMANIA_MAC_LOG_LOCK_FD" in ''|*[!0-9]*) die "Invalid log lock descriptor." ;; esac
+    eval "exec ${TRACKMANIA_MAC_LOG_LOCK_FD}>&-"
+  fi
+  unset TRACKMANIA_MAC_LOG_LOCK_FD
   # No exec here: "$@" may be a shell function (exec only replaces external
   # commands). The descriptor above is already closed in this subshell.
   "$@"

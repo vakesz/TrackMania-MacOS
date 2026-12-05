@@ -22,19 +22,22 @@ icon_tool() (
 # cache is missing or older than the executable. Returns nonzero when no icon
 # could be produced; callers treat that as cosmetic.
 ensure_title_icon() {
-  local icons="${TRACKMANIA_MAC_SUPPORT}/icons" cache work
+  local icons="${TRACKMANIA_MAC_SUPPORT}/icons" cache work dir exe
   cache="${icons}/${TRACKMANIA_MAC_TITLE}.icns"
   # A title whose executable icon is unusable (registry game_icon false) never extracts one.
   test "${TRACKMANIA_MAC_TITLE_GAME_ICON:-true}" = false && return 0
-  test -f "$GAME_EXE" || return 0
-  if test -f "$cache" && test ! -L "$cache" && test ! "$GAME_EXE" -nt "$cache"; then
+  # A Connect title's game is wherever Connect put it; none yet keeps the bundled art.
+  dir="$(title_game_dir 2>/dev/null)" || return 0
+  exe="${dir}/${TRACKMANIA_MAC_TITLE_GAME_EXE}"
+  test -f "$exe" || return 0
+  if test -f "$cache" && test ! -L "$cache" && test ! "$exe" -nt "$cache"; then
     return 0
   fi
   is_safe_managed_path "$icons" 2>/dev/null || return 1
   test ! -L "$cache" || return 1
   mkdir -p "$icons" || return 1
   work="$(mktemp -d "${icons}/.extract.XXXXXX")" || return 1
-  if icon_tool "$GAME_EXE" "${work}/icon.icns" 2>/dev/null && test -s "${work}/icon.icns" \
+  if icon_tool "$exe" "${work}/icon.icns" 2>/dev/null && test -s "${work}/icon.icns" \
     && mv -f "${work}/icon.icns" "$cache"; then
     rm -rf -- "$work"
     return 0

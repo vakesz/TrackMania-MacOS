@@ -128,7 +128,10 @@ def best_images(data):
             )
             if reserved or w != h or ident not in images:
                 continue
-            if not size or size != len(images[ident]):
+            # Trackmania (2020) records a wrong size for its PNG entry; a PNG carries
+            # its own length, and the entry below is rebuilt from the real one.
+            png = images[ident].startswith(b"\x89PNG\r\n\x1a\n")
+            if not size or (size != len(images[ident]) and not png):
                 raise ValueError("icon image size does not match its group")
             side = w or 256
             if side not in candidates or bits > candidates[side][0]:

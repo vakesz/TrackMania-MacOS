@@ -81,6 +81,10 @@ doctor() {
     fi
   fi
 
+  if title_has ubisoft-connect; then
+    doctor_connect
+    return
+  fi
   say "TrackMania Mac $TRACKMANIA_MAC_VERSION"
   say "Title: $TRACKMANIA_MAC_TITLE ($title_name)"
   say "macOS: $(sw_vers -productVersion 2>/dev/null || echo unknown) ($(uname -m))"

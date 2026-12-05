@@ -1383,6 +1383,98 @@ class HubBackendTests(unittest.TestCase):
                 hub_main.main(["run", "tm-sunrise-extreme", "import", "--source", "/x"])
         self.assertEqual([call.kwargs["track_pack"] for call in run.call_args_list], ["off", None])
 
+    def test_openplanet_flag_is_only_for_installing_a_title_that_offers_it(self):
+        for value in ("on", "off", None):
+            with (
+                self.subTest(value=value),
+                mock.patch.dict(os.environ, {"TRACKMANIA_MAC_OPENPLANET": "on"}),
+                mock.patch.object(hub_run, "available_action_ids", return_value={"install"}),
+                mock.patch.object(hub_run.os, "execve", side_effect=KeyboardInterrupt) as execve,
+                self.assertRaises(KeyboardInterrupt),
+            ):
+                hub_run.run("tm-2020", "install", None, openplanet=value)
+            command, env = execve.call_args.args[1], execve.call_args.args[2]
+            self.assertTrue(command[1].endswith("src/shell/cli/install.sh"))
+            self.assertEqual(command[2:], [])
+            # An inherited value never reaches the shell; only the flag sets it.
+            self.assertEqual(env.get("TRACKMANIA_MAC_OPENPLANET"), value)
+        for title_id, action, value, message in (
+            ("tm-2020", "doctor", "on", "does not accept --openplanet"),
+            ("tm-2020", "openplanet", "off", "does not accept --openplanet"),
+            ("tmnf", "install", "on", "does not offer Openplanet"),
+            ("tm-2020", "install", "yes", "expected on or off"),
+            ("tm-2020", "install", "", "expected on or off"),
+        ):
+            stderr = io.StringIO()
+            with (
+                self.subTest(title=title_id, action=action, value=value),
+                mock.patch.object(hub_run.os, "execve") as execve,
+                contextlib.redirect_stderr(stderr),
+                self.assertRaises(SystemExit),
+            ):
+                hub_run.run(title_id, action, None, openplanet=value)
+            execve.assert_not_called()
+            self.assertIn(message, stderr.getvalue())
+
+    def test_an_inherited_openplanet_choice_never_reaches_other_actions(self):
+        with (
+            mock.patch.dict(os.environ, {"TRACKMANIA_MAC_OPENPLANET": "off"}),
+            mock.patch.object(hub_run, "available_action_ids", return_value={"doctor"}),
+            mock.patch.object(hub_run.os, "execve", side_effect=KeyboardInterrupt) as execve,
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            hub_run.run("tm-2020", "doctor", None)
+        self.assertNotIn("TRACKMANIA_MAC_OPENPLANET", execve.call_args.args[2])
+
+    def test_cli_parses_openplanet(self):
+        from trackmania_mac.hub import __main__ as hub_main
+
+        with mock.patch.object(hub_main.hub_run, "run", side_effect=SystemExit(0)) as run:
+            with self.assertRaises(SystemExit):
+                hub_main.main(["run", "tm-2020", "install", "--openplanet", "off"])
+            with self.assertRaises(SystemExit):
+                hub_main.main(["run", "tm-2020", "install"])
+        self.assertEqual([call.kwargs["openplanet"] for call in run.call_args_list], ["off", None])
+
+    def test_connect_actions_run_their_cli_commands_without_flags(self):
+        for action in ("openplanet", "check-download"):
+            with (
+                self.subTest(action=action),
+                mock.patch.object(hub_run, "available_action_ids", return_value={action}),
+                mock.patch.object(hub_run.os, "execve", side_effect=KeyboardInterrupt) as execve,
+                self.assertRaises(KeyboardInterrupt),
+            ):
+                hub_run.run("tm-2020", action, None)
+            command = execve.call_args.args[1]
+            self.assertTrue(command[1].endswith("src/shell/cli/trackmania-mac"))
+            self.assertEqual(command[2:], [action])
+            self.assertEqual(execve.call_args.args[2]["TRACKMANIA_MAC_TITLE"], "tm-2020")
+
+    def test_a_connect_title_refuses_launch_defaults_and_app_names(self):
+        for action, kwargs, message in (
+            (
+                "set-defaults",
+                {"launch_options": {"--window-size": "1280x720"}},
+                "Trackmania (2020) has no launch defaults here; change them in the game.",
+            ),
+            (
+                "rename-apps",
+                {"app_name": "Speed"},
+                "Renaming the Trackmania (2020) apps is not supported yet.",
+            ),
+        ):
+            stderr = io.StringIO()
+            with (
+                self.subTest(action=action),
+                mock.patch.object(hub_run, "available_action_ids", return_value={action}),
+                mock.patch.object(hub_run.os, "execve") as execve,
+                contextlib.redirect_stderr(stderr),
+                self.assertRaises(SystemExit),
+            ):
+                hub_run.run("tm-2020", action, None, **kwargs)
+            execve.assert_not_called()
+            self.assertIn(message, stderr.getvalue())
+
     def platform_items(self, game=False):
         items = {
             name: state.Probe(True, "") for name in ("runtime", "prefix", "directx", "renderer")

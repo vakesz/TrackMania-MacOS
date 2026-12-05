@@ -271,11 +271,127 @@ class OpenplanetStateTests(unittest.TestCase):
             choice.symlink_to(root / "elsewhere")
             self.assertTrue(connect.openplanet_enabled(root))
 
-    def test_later_parts_are_not_implemented_yet(self):
-        with self.assertRaises(NotImplementedError):
-            connect.software_compositing(Path("/nonexistent"))
-        with self.assertRaises(NotImplementedError):
-            connect.check_download()
+
+def make_profile(prefix: Path, name: str | None = None) -> Path:
+    profile = prefix / "drive_c/users" / (name or pwd.getpwuid(os.getuid()).pw_name)
+    profile.mkdir(parents=True)
+    return profile
+
+
+class SoftwareCompositingTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(dir="/private/tmp")
+        self.addCleanup(temporary.cleanup)
+        self.prefix = Path(temporary.name) / "prefix"
+        self.profile = make_profile(self.prefix)
+        self.state = self.profile / connect.LOCAL_STATE_DIR / connect.LOCAL_STATE
+        self.lines: list[str] = []
+
+    def run_edit(self):
+        with mock.patch.dict(os.environ, {"USER": ""}):
+            return connect.software_compositing(self.prefix, self.lines.append)
+
+    def test_a_missing_file_is_created_with_the_setting(self):
+        self.assertTrue(self.run_edit())
+        self.assertEqual(
+            json.loads(self.state.read_text()), {"hardware_acceleration_mode": {"enabled": False}}
+        )
+        self.assertFalse(self.run_edit())
+
+    def test_other_settings_are_kept(self):
+        self.state.parent.mkdir(parents=True)
+        self.state.write_text(json.dumps({"a": 1, "hardware_acceleration_mode": {"enabled": True}}))
+        self.assertTrue(self.run_edit())
+        self.assertEqual(
+            json.loads(self.state.read_text()),
+            {"a": 1, "hardware_acceleration_mode": {"enabled": False}},
+        )
+        self.assertEqual(list(self.state.parent.iterdir()), [self.state])
+
+    def test_malformed_json_is_replaced_with_a_warning(self):
+        self.state.parent.mkdir(parents=True)
+        self.state.write_text("{oops")
+        self.assertTrue(self.run_edit())
+        self.assertEqual(
+            json.loads(self.state.read_text()), {"hardware_acceleration_mode": {"enabled": False}}
+        )
+        self.assertEqual(len(self.lines), 1)
+
+    def test_links_are_never_followed(self):
+        outside = self.prefix.parent / "outside"
+        outside.mkdir()
+        target = outside / "Local State"
+        target.write_text("{}")
+        self.state.parent.mkdir(parents=True)
+        self.state.symlink_to(target)
+        with self.assertRaises(OSError):
+            self.run_edit()
+        self.assertEqual(target.read_text(), "{}")
+        self.state.unlink()
+        folder = self.profile / "AppData/Local/Ubisoft Game Launcher/cache"
+        (folder / "http2").rmdir()
+        (folder / "http2").symlink_to(outside)
+        with self.assertRaises(OSError):
+            self.run_edit()
+        self.assertEqual(sorted(p.name for p in outside.iterdir()), ["Local State"])
+
+    def test_a_missing_profile_is_an_error(self):
+        with self.assertRaises(OSError):
+            connect.software_compositing(self.prefix / "nothing", self.lines.append)
+
+
+class ProfileNoteTests(unittest.TestCase):
+    def test_only_one_other_user_with_connect_data_is_reported(self):
+        with tempfile.TemporaryDirectory(dir="/private/tmp") as folder:
+            prefix = Path(folder) / "prefix"
+            mine = make_profile(prefix)
+            with mock.patch.dict(os.environ, {"USER": ""}):
+                self.assertIsNone(connect.profile_user_note(prefix))
+                other = make_profile(prefix, "someone")
+                (other / connect.CONNECT_PROFILE_DATA).mkdir(parents=True)
+                note = connect.profile_user_note(prefix)
+                self.assertIn("Windows user someone", note)
+                (mine / connect.CONNECT_PROFILE_DATA).mkdir(parents=True)
+                self.assertIsNone(connect.profile_user_note(prefix))
+
+
+class CheckDownloadTests(unittest.TestCase):
+    def test_answers_are_classified(self):
+        cases = {
+            "": "NO ANSWER",
+            "HTTP/1.1 200 OK\r\nServer: AkamaiGHost\r\n\r\nbody": "OPEN",
+            "HTTP/1.1 403 Forbidden\r\n\r\n<h1>Application Control Violation</h1>": "BLOCKED",
+            "HTTP/1.1 200 OK\r\nServer: nginx\r\n\r\nServer: akamai": "UNKNOWN",
+        }
+        for response, status in cases.items():
+            with self.subTest(status=status):
+                self.assertEqual(connect._download_status(response)[0], status)
+        self.assertIn(
+            "server: nginx", connect._download_status("HTTP/1.1 200 OK\r\nServer: nginx\r\n\r\n")[1]
+        )
+
+    def test_a_missing_curl_reads_as_no_answer(self):
+        with mock.patch.dict(os.environ, {"PATH": "/nonexistent"}):
+            status, _ = connect.check_download()
+        self.assertEqual(status, "NO ANSWER")
+
+
+class SessionTests(unittest.TestCase):
+    def test_only_a_live_pid_counts(self):
+        with tempfile.TemporaryDirectory(dir="/private/tmp") as folder:
+            root = Path(folder)
+            record = root / markers.CONNECT_SESSION
+            self.assertFalse(connect.session_alive(root))
+            record.write_text(f"{os.getpid()}\n")
+            self.assertTrue(connect.session_alive(root))
+            for text in ("1", "0", "abc", "", "99999999"):
+                record.write_text(text)
+                with self.subTest(text=text):
+                    self.assertFalse(connect.session_alive(root))
+            record.unlink()
+            (root / "pid").write_text(str(os.getpid()))
+            record.symlink_to(root / "pid")
+            self.assertFalse(connect.session_alive(root))
 
 
 if __name__ == "__main__":

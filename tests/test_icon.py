@@ -130,6 +130,20 @@ class IconResources(unittest.TestCase):
                 struct.pack_into(fmt, data, offset, value)
                 icon.best_images(data)
 
+    def test_a_png_image_with_a_wrong_group_size_is_used_at_its_real_size(self):
+        # Trackmania (2020)'s icon group records a wrong size for its PNG entry.
+        png = b"\x89PNG\r\n\x1a\nwide"
+        data = executable()
+        data[RAW + 336 : RAW + 336 + len(png)] = png
+        struct.pack_into("<II", data, RAW + 256, RVA + 336, len(png))
+        ico = icon.best_images(data)[256]
+        self.assertEqual(struct.unpack_from("<I", ico, 14)[0], len(png))
+        self.assertEqual(ico[22:], png)
+        # Any other image with a wrong size is still refused.
+        data[RAW + 336] = 0
+        with self.assertRaisesRegex(ValueError, "does not match its group"):
+            icon.best_images(data)
+
     def test_missing_and_nonsquare_images_are_skipped(self):
         data = executable()
         # Remove the small group; make the rich group's 16px entries unusable.

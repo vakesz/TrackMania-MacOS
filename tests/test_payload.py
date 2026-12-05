@@ -77,6 +77,18 @@ class BuildRevisionRecord(unittest.TestCase):
         source = self.project / "config/game-settings.json"
         self.assertEqual(staged.read_bytes(), source.read_bytes())
 
+    def test_pinned_roots_are_staged_for_installer_checks(self):
+        # install/authenticode.py finds its root under config/trust in launchers and the hub.
+        self.commit()
+        staged = self.stage().parent / "trust"
+        sources = sorted((ROOT / "config/trust").glob("*.cer"))
+        self.assertTrue(sources)
+        self.assertEqual(sorted(p.name for p in staged.iterdir()), [p.name for p in sources])
+        for source in sources:
+            self.assertEqual((staged / source.name).read_bytes(), source.read_bytes())
+        again = self.stage(project=staged.parents[1], name="again").parent / "trust"
+        self.assertEqual(sorted(p.name for p in again.iterdir()), [p.name for p in sources])
+
     def test_game_exe_patches_are_staged_for_install(self):
         outside = self.root / "outside"
         (outside / "folder").mkdir(parents=True)

@@ -8,6 +8,13 @@ always agree.
 
 Usage: python -m trackmania_mac.install.connect game-dir PREFIX GAME_ID FALLBACK
        python -m trackmania_mac.install.connect profile PREFIX
+       python -m trackmania_mac.install.connect profile-note PREFIX
+       python -m trackmania_mac.install.connect software-compositing PREFIX
+       python -m trackmania_mac.install.connect link-openplanet PREFIX USERDATA
+       python -m trackmania_mac.install.connect openplanet-state PREFIX GAME_DIR GAME_EXE
+       python -m trackmania_mac.install.connect record-openplanet PREFIX GAME_DIR VERSION GAME_EXE
+       python -m trackmania_mac.install.connect check-download
+       python -m trackmania_mac.install.connect session-alive TITLE_ROOT
 """
 
 from __future__ import annotations
@@ -22,6 +29,7 @@ import re
 import secrets
 import shutil
 import stat
+import subprocess
 import sys
 import typing
 
@@ -42,6 +50,10 @@ OPENPLANET_DLL = "Openplanet.dll"
 OPENPLANET_FOLDER = "OpenplanetNext"
 # The ~/Documents folders an earlier install kept the game's and Openplanet's files in.
 DOCUMENTS_FOLDERS = ("Trackmania", OPENPLANET_FOLDER)
+# Connect's data in the Wine profile, and its browser's preferences file within it.
+CONNECT_PROFILE_DATA = "AppData/Local/Ubisoft Game Launcher"
+LOCAL_STATE_DIR = CONNECT_PROFILE_DATA + "/cache/http2"
+LOCAL_STATE = "Local State"
 # Room left on the volume after a copy.
 _SPARE_BYTES = 1 << 30
 
@@ -334,31 +346,188 @@ def record_openplanet(
     os.replace(staging, marker)
 
 
-def software_compositing(prefix: pathlib.Path) -> None:
-    """Turn off hardware acceleration in Connect's browser (its Local State file).
+def profile_user_note(prefix: pathlib.Path) -> str | None:
+    """A warning when Connect's data is under another Windows user than the one
+    Wine uses now (a prefix made under another Mac account), else None."""
+    profile = profile_dir(prefix)
+    if (profile / CONNECT_PROFILE_DATA).is_dir():
+        return None
+    try:
+        users = sorted((prefix / "drive_c" / "users").iterdir())
+    except OSError:
+        return None
+    others = [
+        path
+        for path in users
+        if path.name != "Public"
+        and path != profile
+        and not path.is_symlink()
+        and (path / CONNECT_PROFILE_DATA).is_dir()
+    ]
+    if len(others) != 1:
+        return None
+    return (
+        f"warning: Ubisoft Connect's data is under the Windows user {others[0].name}; you may "
+        "have to sign in again."
+    )
 
-    Not implemented yet (T3 main step)."""
-    raise NotImplementedError("software_compositing")
+
+def _real_folder(base: pathlib.Path, relative: str) -> pathlib.Path:
+    """BASE/RELATIVE, created as needed; OSError when any part is a link or not a folder."""
+    folder = base
+    for part in pathlib.PurePosixPath(relative).parts:
+        folder = folder / part
+        try:
+            folder.mkdir()
+        except FileExistsError:
+            pass
+        info = folder.lstat()
+        if not stat.S_ISDIR(info.st_mode):
+            raise OSError(errno.ENOTDIR, "not a real folder", str(folder))
+    return folder
+
+
+def software_compositing(prefix: pathlib.Path, report: Report = _stderr) -> bool:
+    """Turn off hardware acceleration in Connect's browser, in its Local State file.
+
+    Its GPU process cannot draw into Connect's window through OpenGL under winemac;
+    software compositing goes through GDI. Connect ignores Chromium switches, so the
+    preference is the only way. Returns whether the file changed. The file is
+    replaced atomically and never written through a link."""
+    profile = profile_dir(prefix)
+    if profile.is_symlink() or not profile.is_dir():
+        raise OSError(errno.ENOENT, "the Wine profile is missing", str(profile))
+    folder = _real_folder(profile, LOCAL_STATE_DIR)
+    path = folder / LOCAL_STATE
+    state: dict = {}
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        descriptor = None
+    if descriptor is not None:
+        with os.fdopen(descriptor, "rb") as stream:
+            text = stream.read()
+        try:
+            loaded = json.loads(text)
+            if not isinstance(loaded, dict):
+                raise ValueError("not an object")
+            state = loaded
+        except (ValueError, UnicodeDecodeError):
+            report(f"warning: {path} was not valid JSON; it now holds only the compositing setting")
+    if state.get("hardware_acceleration_mode") == {"enabled": False}:
+        return False
+    state["hardware_acceleration_mode"] = {"enabled": False}
+    staging = folder / f".{LOCAL_STATE}.{secrets.token_hex(4)}"
+    try:
+        with open(staging, "x", encoding="utf-8") as stream:
+            json.dump(state, stream)
+        os.replace(staging, path)
+    finally:
+        if os.path.lexists(staging):
+            os.unlink(staging)
+    return True
+
+
+def _download_status(response: str) -> tuple[str, str]:
+    if not response.strip():
+        return "NO ANSWER", "Ubisoft's download server could not be reached from this network."
+    if re.search(r"Application Control Violation|Policy Violation", response, re.IGNORECASE):
+        return (
+            "BLOCKED",
+            "a firewall on this network answered instead of Ubisoft's download server.",
+        )
+    headers = response.split("\r\n\r\n", 1)[0].split("\n\n", 1)[0]
+    if re.search(r"^server: *akamai", headers, re.IGNORECASE | re.MULTILINE):
+        return "OPEN", "Ubisoft's download server answered directly. Try Install in Connect."
+    server = re.search(r"^server: *([^\r\n]{1,80})", headers, re.IGNORECASE | re.MULTILINE)
+    detail = f" (server: {server.group(1).strip()})" if server else ""
+    return "UNKNOWN", f"something else answered, possibly another network's filter{detail}."
 
 
 def check_download() -> tuple[str, str]:
-    """Whether Ubisoft's download server answers: (OPEN | BLOCKED | NO ANSWER |
-    UNKNOWN, a sentence). Not implemented yet (T3 main step)."""
-    raise NotImplementedError("check_download")
+    """Whether Ubisoft's download server answers on this network: (OPEN | BLOCKED |
+    NO ANSWER | UNKNOWN, a sentence). Only the response headers are kept."""
+    try:
+        result = subprocess.run(
+            ["curl", "-q", "--silent", "--include", "--max-time", "10",
+             "--max-filesize", "1M", DOWNLOAD_CHECK_URL],
+            capture_output=True,
+            check=False,
+            timeout=20,
+        )  # fmt: skip
+        response = result.stdout[:65536].decode("latin-1")
+    except (OSError, subprocess.TimeoutExpired):
+        response = ""
+    return _download_status(response)
+
+
+def session_alive(root: pathlib.Path) -> bool:
+    """Whether the Connect session record in the title root names a live process."""
+    record = root / markers.CONNECT_SESSION
+    try:
+        if record.is_symlink():
+            return False
+        text = record.read_text().strip()
+    except (OSError, UnicodeDecodeError):
+        return False
+    if not text.isdigit() or int(text) <= 1:
+        return False
+    try:
+        os.kill(int(text), 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
 
 
 def main(argv: list[str] | None = None) -> int:
     arguments = list(sys.argv[1:] if argv is None else argv)
-    if len(arguments) == 4 and arguments[0] == "game-dir" and arguments[2].isdigit():
-        location, problem = game_dir(pathlib.Path(arguments[1]), int(arguments[2]), arguments[3])
+    command, rest = (arguments[0], arguments[1:]) if arguments else ("", [])
+    if command == "game-dir" and len(rest) == 3 and rest[1].isdigit():
+        location, problem = game_dir(pathlib.Path(rest[0]), int(rest[1]), rest[2])
         if problem is not None:
             print(f"error: the game is {problem}", file=sys.stderr)
             return 1
         print(location)
         return 0
-    if len(arguments) == 2 and arguments[0] == "profile":
-        print(profile_dir(pathlib.Path(arguments[1])))
+    if command == "profile" and len(rest) == 1:
+        print(profile_dir(pathlib.Path(rest[0])))
         return 0
+    if command == "profile-note" and len(rest) == 1:
+        note = profile_user_note(pathlib.Path(rest[0]))
+        if note:
+            print(note)
+        return 0
+    if command == "software-compositing" and len(rest) == 1:
+        try:
+            software_compositing(pathlib.Path(rest[0]))
+        except OSError as error:
+            print(f"error: cannot set Connect's compositing ({error})", file=sys.stderr)
+            return 1
+        return 0
+    if command == "link-openplanet" and len(rest) == 2:
+        link_openplanet_folder(pathlib.Path(rest[0]), pathlib.Path(rest[1]))
+        return 0
+    if command == "openplanet-state" and len(rest) == 3:
+        state = openplanet_state(pathlib.Path(rest[0]), pathlib.Path(rest[1]), game_exe=rest[2])
+        print(state["status"], state["version"] or "-")
+        return 0
+    if command == "record-openplanet" and len(rest) == 4:
+        try:
+            record_openplanet(
+                pathlib.Path(rest[0]), pathlib.Path(rest[1]), rest[2], game_exe=rest[3]
+            )
+        except OSError as error:
+            print(f"error: cannot record Openplanet ({error})", file=sys.stderr)
+            return 1
+        return 0
+    if command == "check-download" and not rest:
+        status, text = check_download()
+        print(f"{status}: {text}")
+        return 0 if status == "OPEN" else 1
+    if command == "session-alive" and len(rest) == 1:
+        return 0 if session_alive(pathlib.Path(rest[0])) else 1
     print(__doc__.split("Usage: ", 1)[1].rstrip(), file=sys.stderr)
     return 2
 

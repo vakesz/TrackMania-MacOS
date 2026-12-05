@@ -10,14 +10,11 @@ paths, no Python files (a game folder must never be able to supply code to this
 project's Python), no setuid, setgid or sticky bits, and a bounded unpacked size
 and entry count. A zip entry must also be unencrypted and stored or deflated.
 
-`--root` names an archive folder the game files are in, and may be given more
-than once: every entry must lie in one of them, and is taken relative to the
-one that holds it, so the folders are unpacked side by side into the game
-folder. Two roots may both hold a folder, but never the same file. `--skip`
-names a file (relative to the roots) that is checked like the others but never
-unpacked; each must be in the archive. `--last` and `--remove` are relative to
-the roots as well. Folders that hold a root (an archive's top folder) are
-accepted and write nothing.
+`--root` names the archive folder the game files are in: every entry must lie
+in it, and paths are taken relative to it. `--skip` names a file (relative to
+the root) that is checked like the others but never unpacked; each must be in
+the archive. `--last` and `--remove` are relative to the root as well. Folders
+above the root (an archive's top folder) are accepted and write nothing.
 
 trackmania_mac.install.game_archive also unpacks a player's game archive with
 `apply`: its `ignore` names files outside the root (full archive paths) that
@@ -32,7 +29,7 @@ executable) moves last, so a verified executable means every file is in;
 the files the overlay makes obsolete are removed after it.
 
     python -m trackmania_mac.install.overlay apply ARCHIVE SHA256 GAME_DIR \
-        --last GAME_EXE [--remove NAME]... [--root FOLDER]... [--skip PATH]...
+        --last GAME_EXE [--remove NAME]... [--root FOLDER] [--skip PATH]...
 """
 
 from __future__ import annotations
@@ -75,13 +72,13 @@ def _members(
     last: str,
     remove: typing.Sequence[str],
     archive_size: int,
-    roots: typing.Sequence[str] = (),
+    root: str = "",
     skip: typing.Sequence[str] = (),
     ignore: typing.Sequence[str] = (),
     keep_out: typing.Sequence[str] = (),
     label: str = "Overlay",
 ) -> typing.Dict[str, _Entry]:
-    """Every entry to unpack by its checked name relative to its root, in archive order."""
+    """Every entry to unpack by its checked name relative to root, in archive order."""
     lower = label.lower()
     checked: typing.Dict[str, _Entry] = {}
     spellings: typing.Dict[str, str] = {}
@@ -107,41 +104,23 @@ def _members(
         if name in checked:
             raise ValueError("Duplicate {} entry: {}".format(lower, name))
         checked[name] = entry
-    # Folders that hold a root, such as an archive's top folder, write nothing.
-    above_roots = {
-        "/".join(root.split("/")[:index])
-        for root in roots
-        for index in range(1, root.count("/") + 1)
-    }
+    # Folders above the root, such as an archive's top folder, write nothing.
+    above_root = {"/".join(root.split("/")[:index]) for index in range(1, root.count("/") + 1)}
     members: typing.Dict[str, _Entry] = {}
-    relative_spellings: typing.Dict[str, str] = {}
     ignored = set(ignore)
     for name, entry in checked.items():
-        if name in roots:
+        if root and name == root:
             if not entry.is_dir:
-                raise ValueError("The {} folder {} is a file".format(lower, name))
+                raise ValueError("The {} folder {} is a file".format(lower, root))
             continue
-        root = next((root for root in roots if name.startswith(root + "/")), None)
-        if roots and root is None:
-            if entry.is_dir and name in above_roots:
+        if root and not name.startswith(root + "/"):
+            if entry.is_dir and name in above_root:
                 continue
             if name in ignored and not entry.is_dir:
                 ignored.discard(name)
                 continue
-            raise ValueError("{} entry outside {}: {}".format(label, " and ".join(roots), name))
-        relative = name[len(root) + 1 :] if root else name
-        if len(roots) > 1:
-            # Two roots may share a folder, never a file or a spelling.
-            parts = relative.split("/")
-            for index in range(1, len(parts) + 1):
-                prefix = "/".join(parts[:index])
-                if relative_spellings.setdefault(_fold(prefix), prefix) != prefix:
-                    raise ValueError("Colliding {} paths: {}".format(lower, name))
-            if relative in members:
-                if not (members[relative].is_dir and entry.is_dir):
-                    raise ValueError("Colliding {} paths: {}".format(lower, name))
-                continue
-        members[relative] = entry
+            raise ValueError("{} entry outside {}: {}".format(label, root, name))
+        members[name[len(root) + 1 :] if root else name] = entry
     if ignored:
         raise ValueError(
             "The {} does not contain {}, which it should leave out".format(lower, min(ignored))
@@ -230,7 +209,7 @@ def apply(
     game_dir: str,
     last: str,
     remove: typing.Sequence[str] = (),
-    roots: typing.Sequence[str] = (),
+    root: str = "",
     skip: typing.Sequence[str] = (),
     ignore: typing.Sequence[str] = (),
     keep_out: typing.Sequence[str] = (),
@@ -239,24 +218,14 @@ def apply(
     """Unpack ARCHIVE over GAME_DIR (see the module docstring). ARCHIVE is a
     path, or a binary file already open for reading (read from its start and
     left open), so a caller that checked the open file hashes that file. ignore names
-    files outside every root, as full archive paths, that are checked and left
-    out; keep_out names folders, relative to the roots, that are never written.
+    files outside the root, as full archive paths, that are checked and left
+    out; keep_out names folders, relative to the root, that are never written.
     label starts the error messages ("Overlay", "Game archive")."""
     lower = label.lower()
     if not re.fullmatch(r"[0-9a-f]{64}", expected):
         raise ValueError("Invalid {} SHA-256".format(lower))
     last = _member_name(last, lower)
-    roots = [_member_name(root, lower) for root in roots]
-    for index, root in enumerate(roots):
-        for other in roots[:index]:
-            if (
-                _fold(root) == _fold(other)
-                or (root + "/").startswith(other + "/")
-                or (other + "/").startswith(root + "/")
-            ):
-                raise ValueError(
-                    "{} folders must differ and not lie inside each other".format(label)
-                )
+    root = _member_name(root, lower) if root else ""
     skip = [_member_name(name, lower) for name in skip]
     if last in skip:
         raise ValueError("The {} cannot skip {}".format(lower, last))
@@ -292,7 +261,7 @@ def apply(
                     stack.enter_context(tarfile.open(fileobj=stream, mode="r:*")), label
                 )
             members = _members(
-                entries, last, remove, archive_size, roots, skip, ignore, keep_out, label
+                entries, last, remove, archive_size, root, skip, ignore, keep_out, label
             )
             _merge(dest, members, last, remove, label)
 
@@ -356,7 +325,7 @@ def main(argv: typing.Optional[typing.List[str]] = None) -> int:
     command.add_argument("game_dir")
     command.add_argument("--last", required=True)
     command.add_argument("--remove", action="append", default=[])
-    command.add_argument("--root", action="append", default=[])
+    command.add_argument("--root", default="")
     command.add_argument("--skip", action="append", default=[])
     args = parser.parse_args(argv)
     try:

@@ -305,6 +305,20 @@ class CommittedPatchTests(unittest.TestCase):
             [(0x810685, "8b54247c8b", 0x00), (0x810D17, "8b8c249800", 0x20)],
         )
 
+    def test_the_original_patch_skips_the_stub_call_and_returns_after_it(self):
+        title = registry.get("tm-original", ROOT / "config/titles")
+        patch = exe_patch.load(ROOT / "config/exe-patches" / title.game_exe_patch.file)
+        self.assertEqual((patch.name, patch.rva), (".tmo", 0x7D9000))
+        self.assertEqual(
+            [(hook.va, hook.replaces.hex(), hook.target) for hook in patch.hooks],
+            [(0x410A70, "e88bfcffff", 0x0)],
+        )
+        # One jmp from the section's start to the stub's second call.
+        self.assertEqual(patch.data[:1], b"\xe9")
+        (distance,) = struct.unpack_from("<i", patch.data, 1)
+        self.assertEqual(0x400000 + patch.rva + 5 + distance, 0x410A75)
+        self.assertEqual(len(patch.data), 5)
+
 
 if __name__ == "__main__":
     unittest.main()

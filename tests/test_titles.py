@@ -80,7 +80,7 @@ class TitleRegistryTests(unittest.TestCase):
             {
                 "tmnf": "supported",
                 "tmu": "supported",
-                "tm-original": "unsupported",
+                "tm-original": "supported",
                 "tm-sunrise-extreme": "supported",
                 "tm-canyon": "unsupported",
                 "tm-turbo": "unsupported",
@@ -595,7 +595,10 @@ class TitleRegistryTests(unittest.TestCase):
         )
         for title_id in ("tm-canyon", "tm-turbo"):
             self.assertEqual(components[title_id], (), title_id)
-        self.assertEqual(components["tm-original"], ("nx-compat", "game-saves", "track-pack"))
+        self.assertEqual(
+            components["tm-original"],
+            ("nx-compat", "game-exe-patch", "game-saves", "game-system-config", "track-pack"),
+        )
         self.assertEqual(
             components["tm-sunrise-extreme"],
             (
@@ -660,7 +663,7 @@ class TitleRegistryTests(unittest.TestCase):
                     overlay.sha256 if overlay else "",
                     str(overlay.size) if overlay else "",
                     " ".join(overlay.remove) if overlay else "",
-                    "\n".join(overlay.root) if overlay else "",
+                    overlay.root if overlay else "",
                     " ".join(overlay.skip) if overlay else "",
                     " ".join(title.nx_compat),
                     pack.url if pack else "",
@@ -1057,7 +1060,7 @@ class RegistryValidationTests(unittest.TestCase):
         self.assertEqual(
             title.overlay,
             self.registry.Overlay(
-                "https://example.com/o/overlay.tar.gz", "2" * 64, 7, ("old.exe", "old.dat"), (), ()
+                "https://example.com/o/overlay.tar.gz", "2" * 64, 7, ("old.exe", "old.dat"), "", ()
             ),
         )
         self.assertEqual(title.components[-2:], ("updates", "overlay"))
@@ -1071,7 +1074,7 @@ class RegistryValidationTests(unittest.TestCase):
         nested = self.layered(
             overlay=dict(overlay, root="Windows 10 patch", skip=["d3d9.dll", "Docs/readme.txt"])
         )
-        self.assertEqual(nested.overlay.root, ("Windows 10 patch",))
+        self.assertEqual(nested.overlay.root, "Windows 10 patch")
         self.assertEqual(nested.overlay.skip, ("d3d9.dll", "Docs/readme.txt"))
         self.assertEqual(nested.overlay.label, "")
         labelled = self.layered(overlay=dict(overlay, label="Build without StarForce"))
@@ -1084,11 +1087,6 @@ class RegistryValidationTests(unittest.TestCase):
         self.assertEqual(names["TRACKMANIA_MAC_TITLE_OVERLAY_ROOT"], "Windows 10 patch")
         self.assertEqual(names["TRACKMANIA_MAC_TITLE_OVERLAY_FILE"], "overlay.tar.gz")
         self.assertEqual(names["TRACKMANIA_MAC_TITLE_OVERLAY_SKIP"], "d3d9.dll Docs/readme.txt")
-        # Several roots go to the shell one per line.
-        both = self.layered(overlay=dict(overlay, root=["Game files", "Extra/GameData"]))
-        self.assertEqual(both.overlay.root, ("Game files", "Extra/GameData"))
-        names = dict(self.registry.shell_assignments(both))
-        self.assertEqual(names["TRACKMANIA_MAC_TITLE_OVERLAY_ROOT"], "Game files\nExtra/GameData")
         self.assertIsNone(self.layered(source_size=None).download_size)
 
     def test_layered_install_fields_are_validated(self):
@@ -1136,24 +1134,10 @@ class RegistryValidationTests(unittest.TestCase):
             self.layered(overlay=dict(overlay, remove=[self.data["game_exe"].upper()]))
         with self.assertRaisesRegex(self.registry.RegistryError, "skip must not list game_exe"):
             self.layered(overlay=dict(overlay, skip=[self.data["game_exe"].lower()]))
-        for root in (
-            "../x",
-            "/abs",
-            "a//b",
-            " lead",
-            "a/",
-            5,
-            "a\\b",
-            [],
-            ["a", 5],
-            ["a", "../x"],
-            ["a", "A"],
-            ["a", "a/b"],
-            ["A/b", "a"],
-        ):
+        for root in ("../x", "/abs", "a//b", " lead", "a/", 5, "a\\b", ["a"]):
             with (
                 self.subTest(root=root),
-                self.assertRaisesRegex(self.registry.RegistryError, "overlay root"),
+                self.assertRaisesRegex(self.registry.RegistryError, "root must be"),
             ):
                 self.layered(overlay=dict(overlay, root=root))
         for skip in ("d3d9.dll", ["a b.txt"], ["../x"], ["a//b"], [""], ["a.dll", "A.DLL"], [5]):
@@ -1166,6 +1150,16 @@ class RegistryValidationTests(unittest.TestCase):
             self.layered(overlay=None)
         with self.assertRaises(self.registry.RegistryError):
             self.layered(source_interactive="yes")
+
+    def test_the_installer_is_compared_under_its_raw_cache_name(self):
+        # The installer is cached under the last component of its URL as it is
+        # (titles.sh _cache_installer_path), so "Setup%20One.exe" does not
+        # collide with an update cached as "Setup-One.exe".
+        update = {"url": "https://example.com/u/Setup-One.exe", "sha256": "1" * 64, "size": 5}
+        title = self.layered(source_url="https://example.com/Setup%20One.exe", updates=[update])
+        self.assertEqual(len(title.updates), 1)
+        with self.assertRaisesRegex(self.registry.RegistryError, "distinct file names"):
+            self.layered(source_url="https://example.com/Setup-One.exe", updates=[update])
 
     def test_cache_file_names_are_plain(self):
         name = self.registry.url_file_name
@@ -1242,11 +1236,14 @@ class RegistryValidationTests(unittest.TestCase):
         title = self.retail(overlay=overlay, nx_compat=["Game.exe"])
         self.assertEqual(title.components, ("overlay", "nx-compat"))
         for installer in ("steam-copy", "online-retail", "online-trial"):
-            for changes in ({"overlay": overlay}, {"nx_compat": ["Game.exe"]}):
+            for changes, kinds in (
+                ({"overlay": overlay}, "online or disk-image"),
+                ({"nx_compat": ["Game.exe"]}, "online, disk-image or archive"),
+            ):
                 with (
                     self.subTest(installer=installer, changes=changes),
                     self.assertRaisesRegex(
-                        self.registry.RegistryError, "requires installer kind online or disk-image"
+                        self.registry.RegistryError, "requires installer kind " + kinds
                     ),
                 ):
                     if installer == "steam-copy":
@@ -1348,6 +1345,32 @@ class RegistryValidationTests(unittest.TestCase):
         values.update(changes)
         return self.retail(**values)
 
+    def test_archive_titles_may_patch_the_executable_and_seed_the_settings(self):
+        # An archive import ends with the NX_COMPAT step, then the patch and the seed
+        # (finish_after_overlay), as the online flow does.
+        seed = {"format": "text-2006", "file": "Default.SystemConfig.Gbx"}
+        patch = {"file": "tmu/fix.json", "sha256_before": "3" * 64}
+        skip = self.SOURCE_ARCHIVE["skip"] + ["default.systemconfig.gbx"]
+        title = self.archived(
+            source_archive=dict(self.SOURCE_ARCHIVE, skip=skip),
+            game_exe_patch=patch,
+            game_system_config=seed,
+        )
+        self.assertEqual(title.components, ("nx-compat", "game-exe-patch", "game-system-config"))
+        self.assertEqual(title.game_exe_patch, self.registry.GameExePatch("tmu/fix.json", "3" * 64))
+        with self.assertRaisesRegex(
+            self.registry.RegistryError, "game_exe_patch requires installer kind online or archive"
+        ):
+            self.retail(game_exe_patch=patch, nx_compat=["Game.exe"])
+
+    def test_an_archive_title_seeds_only_a_settings_file_its_archive_leaves_out(self):
+        # The archive's own copy would hold a previous owner's settings and key.
+        seed = {"format": "text-2006", "file": "Default.SystemConfig.Gbx"}
+        with self.assertRaisesRegex(
+            self.registry.RegistryError, "game_system_config file must be in source_archive skip"
+        ):
+            self.archived(game_system_config=seed)
+
     def test_archive_titles_pin_the_players_archive(self):
         title = self.archived(
             game_save_dirs=["GameData/Profiles", "GameData/Tracks/Downloaded"],
@@ -1402,7 +1425,6 @@ class RegistryValidationTests(unittest.TestCase):
 
     def test_archive_titles_get_no_setup_steps(self):
         download = {"url": "https://example.com/u/update.exe", "sha256": "1" * 64, "size": 5}
-        seed = {"format": "text-2006", "file": "Default.SystemConfig.Gbx"}
         patch = {
             "header_sha256": "6" * 64,
             "edits": [{"offset": "0x10", "before": "00", "after": "01"}],
@@ -1413,7 +1435,6 @@ class RegistryValidationTests(unittest.TestCase):
         for changes in (
             {"updates": [download]},
             {"overlay": download},
-            {"game_system_config": seed},
             {"source_interactive": True},
             {"source_patch": patch},
         ):
@@ -1437,6 +1458,8 @@ class RegistryValidationTests(unittest.TestCase):
             {"skip": "d3d9.dll"},
             {"ignore": ["Repack/Game/readme.txt"]},
             {"ignore": ["repack/game/readme.txt"]},
+            {"ignore": ["Repack"]},
+            {"ignore": ["repack/game", "Repack"]},
             {"ignore": ["a//b"]},
             {"ignore": ["a.txt", "A.txt"]},
             {"ignore": "a.txt"},
@@ -1461,7 +1484,7 @@ class RegistryValidationTests(unittest.TestCase):
                 source_archive=dict(self.SOURCE_ARCHIVE, skip=["M4D.dll"]),
             )
 
-    def test_the_shipped_archive_title_unpacks_its_repack(self):
+    def test_the_shipped_archive_title_pins_its_repack(self):
         title = self.registry.get("tm-original")
         self.assertEqual(title.installer, "archive")
         self.assertIsNone(title.source_url)
@@ -1544,7 +1567,7 @@ class RegistryValidationTests(unittest.TestCase):
             self.retail(game_system_config=seed)
         title = self.retail(game_system_config=seed, nx_compat=["Game.exe"])
         self.assertIn("game-system-config", title.components)
-        with self.assertRaisesRegex(self.registry.RegistryError, "online or disk-image"):
+        with self.assertRaisesRegex(self.registry.RegistryError, "online, disk-image or archive"):
             self.retail(installer="steam-copy", game_system_config=seed, nx_compat=["Game.exe"])
 
     def test_nx_compat_is_a_list_of_plain_file_names(self):

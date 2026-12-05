@@ -11,8 +11,8 @@ from hang_guard import SUBPROCESS_TIMEOUT
 ROOT = Path(__file__).resolve().parents[1]
 # A retail title with no steps after its setup. No shipped title is one any
 # more, so tests that need it import a copy of TrackMania Original made a
-# disk-image title without its archive pins, flag, save folders and track pack,
-# from a registry of their own.
+# disk-image title without its archive pins, flag, executable patch, settings
+# seed, key check, save folders and track pack, from a registry of their own.
 PLAIN = "tm-original"
 PLAIN_LAYERS = (
     "source_archive",
@@ -20,6 +20,9 @@ PLAIN_LAYERS = (
     "source_size",
     "installer_note",
     "nx_compat",
+    "game_exe_patch",
+    "game_system_config",
+    "cd_key_in_system_config",
     "game_save_dirs",
     "track_pack",
     "game_version",
@@ -141,6 +144,7 @@ class ImportFlowTests(unittest.TestCase):
         'if test "$1" = "$GAME_EXE"; then test -f "$HOME/pinned"; fi; }; '
         "apply_overlay() { step overlay; }; "
         "apply_nx_compat() { step nx; }; "
+        "apply_game_exe_patch() { step exe-patch; }; "
         "verify_installed_game() { step verify-game; }; "
         'game_exe_finish_pending() { test -f "$HOME/nx-pending"; }; '
         "sync_game_save_links() { if title_has game-saves; then step save-links; fi; }; "
@@ -399,6 +403,15 @@ class ImportFlowTests(unittest.TestCase):
             )
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("has no disc image to download", result.stderr)
+            self.assertEqual(self.steps(home), [])
+            result = self.run_import(
+                "tm-original",
+                "--download-disc",
+                home,
+                self.UPDATE_STUBS + self.DISC_STUBS,
+                shipped=True,
+            )
+            self.assertIn("choose its game archive", result.stderr)
             self.assertEqual(self.steps(home), [])
 
     PACK_SHA = "3c34c28b4dd195064663b85d40457880164fa354dde02691e20334a92bab3abf"
@@ -761,12 +774,16 @@ class ImportFlowTests(unittest.TestCase):
             self.assertEqual(self.steps(home)[-1], "detach")
             self.assertEqual(list((home / "Cache").glob("import-mount.*")), [])
 
-    # The game archive's unpack is recorded instead of run: it creates the game
+    # The game archive's check and unpack are recorded instead of run: the check
+    # fails when $HOME/check-fails exists; the unpack creates the game
     # executable, or fails when $HOME/unpack-fails exists.
     ARCHIVE_STUBS = (
         'eval "real_$(declare -f trackmania_mac_python)"; '
         "trackmania_mac_python() { "
         'if test "$2" = trackmania_mac.install.game_archive; then '
+        'if test "$3" = check; then '
+        'step check "${4##*/}" "${5#"$TRACKMANIA_MAC_PREFIX"/}"; '
+        'test ! -f "$HOME/check-fails" || return 1; return 0; fi; '
         'step unpack "${4##*/}" "${5#"$TRACKMANIA_MAC_PREFIX"/}"; '
         'test ! -f "$HOME/unpack-fails" || return 1; touch "$GAME_EXE"; return 0; fi; '
         'real_trackmania_mac_python "$@"; }; '
@@ -804,15 +821,21 @@ class ImportFlowTests(unittest.TestCase):
             self.assertEqual(
                 self.steps(home),
                 [
+                    "check Repack.zip drive_c/Program Files (x86)/TrackMania Original",
                     self.ARCHIVE_PACK_DOWNLOAD,
                     "unpack Repack.zip drive_c/Program Files (x86)/TrackMania Original",
                     "nx",
+                    "exe-patch",
                     "verify-game",
                     "save-links",
                     "pack",
                 ],
             )
             self.assertTrue(self.archive_game(home).is_file())
+            # The seed runs for real: a settings file of our own, with no key.
+            settings = self.archive_game(home).parent / "Default.SystemConfig.Gbx"
+            self.assertTrue(settings.read_bytes().startswith(b"GBX\x06\x00TUUE"))
+            self.assertNotIn(b"b005012", settings.read_bytes())
             self.assertIn("game files are installed", result.stdout)
 
     def test_an_archive_import_without_the_pack_downloads_nothing(self):
@@ -822,6 +845,18 @@ class ImportFlowTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertFalse(any(step.startswith("download") for step in self.steps(home)))
             self.assertNotIn("pack", self.steps(home))
+
+    def test_a_wrong_archive_is_refused_before_the_track_pack_downloads(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            (home / "check-fails").touch()
+            result = self.run_archive_import(home, track_pack="on")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Could not install TrackMania Original", result.stderr)
+            self.assertEqual(
+                self.steps(home),
+                ["check Repack.zip drive_c/Program Files (x86)/TrackMania Original"],
+            )
 
     def test_a_failed_archive_unpack_stops_the_import(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -856,7 +891,7 @@ class ImportFlowTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(
                 self.steps(home),
-                ["verify-file TMORIGINAL.EXE", "nx", "verify-game", "save-links"],
+                ["verify-file TMORIGINAL.EXE", "nx", "exe-patch", "verify-game", "save-links"],
             )
             self.assertIn("Finishing", result.stdout)
 

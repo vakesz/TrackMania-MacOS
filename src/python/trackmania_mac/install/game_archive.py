@@ -29,15 +29,21 @@ a file in one that is not skipped is refused. The game executable moves into
 place last, so a game folder that has it holds every file.
 
     python -m trackmania_mac.install.game_archive apply ARCHIVE GAME_DIR
+    python -m trackmania_mac.install.game_archive check ARCHIVE GAME_DIR
 
 The title is TRACKMANIA_MAC_TITLE, read from the registry. `apply` changes files
 and needs the prefix operation lock; it exits 0 when the files are in and 1 on
-an error, with one `error:` line.
+an error, with one `error:` line. `check` only reads: it runs the file and
+game folder checks `apply` starts with (a regular file of `source_size` bytes,
+no leftover file the archive leaves out; the game folder may be missing), so the
+import can refuse a wrong file before it downloads anything. It does not hash
+the file; `apply` does.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import stat
 import sys
@@ -47,7 +53,7 @@ import zipfile
 
 from trackmania_mac.guard import managed_paths
 from trackmania_mac.hub import registry
-from trackmania_mac.install import overlay
+from trackmania_mac.install import archives, overlay
 
 LABEL = "Game archive"
 
@@ -58,8 +64,12 @@ def _find(game_dir: str, relative: str) -> typing.Optional[str]:
     folder = game_dir
     parts = relative.split("/")
     for index, part in enumerate(parts):
-        wanted = overlay._fold(part)
-        match = next((name for name in os.listdir(folder) if overlay._fold(name) == wanted), None)
+        wanted = archives.fold(part)
+        try:
+            names = os.listdir(folder)
+        except FileNotFoundError:
+            return None
+        match = next((name for name in names if archives.fold(name) == wanted), None)
         if match is None:
             return None
         path = os.path.join(folder, match)
@@ -76,9 +86,9 @@ def check_clean(game_dir: str, title: registry.Title) -> None:
     spec = title.source_archive
     if spec is None:
         return
-    saves = [overlay._fold(folder) for folder in title.game_save_dirs]
+    saves = [archives.fold(folder) for folder in title.game_save_dirs]
     for relative in spec.skip:
-        folded = overlay._fold(relative)
+        folded = archives.fold(relative)
         if any(folded.startswith(folder + "/") for folder in saves):
             continue
         found = _find(game_dir, relative)
@@ -91,19 +101,11 @@ def check_clean(game_dir: str, title: registry.Title) -> None:
             )
 
 
-def apply(archive: str, game_dir: str, title: registry.Title) -> None:
-    """Unpack ARCHIVE, which must be the title's pinned archive, into GAME_DIR."""
-    spec = title.source_archive
-    if title.installer != registry.ARCHIVE_INSTALLER or spec is None:
-        raise ValueError("{} is not installed from a game archive".format(title.name))
-    # The registry requires both pins for an archive title.
-    expected = typing.cast(str, title.source_sha256)
-    check_clean(game_dir, title)
+@contextlib.contextmanager
+def _open(archive: str, title: registry.Title) -> typing.Iterator[typing.BinaryIO]:
+    """ARCHIVE opened once, as a regular file of exactly the title's `source_size`."""
     not_a_file = "Choose the game archive file, not a folder or special file: {}".format(archive)
-    try:
-        descriptor = os.open(archive, os.O_RDONLY | os.O_NONBLOCK)
-    except IsADirectoryError:
-        raise ValueError(not_a_file) from None
+    descriptor = os.open(archive, os.O_RDONLY | os.O_NONBLOCK)
     # The open file is the one checked, hashed and unpacked. It is checked
     # before it becomes a Python file, which refuses a folder with its own error.
     try:
@@ -121,12 +123,40 @@ def apply(archive: str, game_dir: str, title: registry.Title) -> None:
                     title.name, info.st_size, title.source_size
                 )
             )
+        yield stream
+
+
+def _archive_spec(title: registry.Title) -> registry.SourceArchive:
+    spec = title.source_archive
+    if title.installer != registry.ARCHIVE_INSTALLER or spec is None:
+        raise ValueError("{} is not installed from a game archive".format(title.name))
+    return spec
+
+
+def check(archive: str, game_dir: str, title: registry.Title) -> None:
+    """Refuse a wrong file or a dirty game folder before anything is downloaded
+    or written: ARCHIVE must be a regular file of the pinned size, and GAME_DIR
+    (which may not exist yet) must hold no file the archive leaves out. The hash
+    is checked by `apply`."""
+    _archive_spec(title)
+    with _open(archive, title):
+        pass
+    check_clean(game_dir, title)
+
+
+def apply(archive: str, game_dir: str, title: registry.Title) -> None:
+    """Unpack ARCHIVE, which must be the title's pinned archive, into GAME_DIR."""
+    spec = _archive_spec(title)
+    # The registry requires both pins for an archive title.
+    expected = typing.cast(str, title.source_sha256)
+    check_clean(game_dir, title)
+    with _open(archive, title) as stream:
         overlay.apply(
             stream,
             expected,
             game_dir,
             title.game_exe,
-            roots=[spec.root],
+            root=spec.root,
             skip=spec.skip,
             ignore=spec.ignore,
             keep_out=title.game_save_dirs,
@@ -137,12 +167,14 @@ def apply(archive: str, game_dir: str, title: registry.Title) -> None:
 def main(argv: typing.Optional[typing.List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
-    command = commands.add_parser("apply")
-    command.add_argument("archive")
-    command.add_argument("game_dir")
+    for name in ("apply", "check"):
+        command = commands.add_parser(name)
+        command.add_argument("archive")
+        command.add_argument("game_dir")
     args = parser.parse_args(argv)
+    run = apply if args.command == "apply" else check
     try:
-        apply(args.archive, args.game_dir, registry.get(managed_paths._current_title()))
+        run(args.archive, args.game_dir, registry.get(managed_paths._current_title()))
     except (
         OSError,
         ValueError,

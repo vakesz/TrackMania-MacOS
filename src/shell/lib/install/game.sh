@@ -332,7 +332,7 @@ apply_overlay() {
   local archive options=() name names=()
   archive="$(_cache_download_path "$TRACKMANIA_MAC_TITLE" "$TRACKMANIA_MAC_TITLE_OVERLAY_FILE")"
   # The registry allows only plain file names in remove and skip paths, so
-  # splitting on spaces is exact. The roots come one per line and may hold spaces.
+  # splitting on spaces is exact. The root may hold spaces, so it is one word.
   read -r -a names <<<"${TRACKMANIA_MAC_TITLE_OVERLAY_REMOVE:-}"
   for name in ${names[@]+"${names[@]}"}; do
     options+=(--remove "$name")
@@ -341,11 +341,9 @@ apply_overlay() {
   for name in ${names[@]+"${names[@]}"}; do
     options+=(--skip "$name")
   done
-  while IFS= read -r name; do
-    if test -n "$name"; then
-      options+=(--root "$name")
-    fi
-  done <<<"${TRACKMANIA_MAC_TITLE_OVERLAY_ROOT:-}"
+  if test -n "${TRACKMANIA_MAC_TITLE_OVERLAY_ROOT:-}"; then
+    options+=(--root "$TRACKMANIA_MAC_TITLE_OVERLAY_ROOT")
+  fi
   say "Adding the $TRACKMANIA_MAC_TITLE_NAME $TRACKMANIA_MAC_TITLE_GAME_VERSION game files"
   trackmania_mac_python -m trackmania_mac.install.overlay apply "$archive" \
     "$TRACKMANIA_MAC_TITLE_OVERLAY_SHA256" "$GAME_DIR" --last "$TRACKMANIA_MAC_TITLE_GAME_EXE" \
@@ -368,7 +366,7 @@ apply_nx_compat() {
 # apply_game_exe_patch — the game-exe-patch component: patch the game executable
 # with the registry's game_exe_patch (trackmania_mac.install.exe_patch).
 apply_game_exe_patch() {
-  say "Adding the faster particle code to the game"
+  say "Patching the $TRACKMANIA_MAC_TITLE_NAME game executable"
   TRACKMANIA_MAC_TITLE="$TRACKMANIA_MAC_TITLE" TRACKMANIA_MAC_TITLES_DIR="$TRACKMANIA_MAC_TITLES_DIR" \
     trackmania_mac_python -m trackmania_mac.install.exe_patch apply "$GAME_DIR" \
     || die "Could not patch the $TRACKMANIA_MAC_TITLE_NAME game executable."

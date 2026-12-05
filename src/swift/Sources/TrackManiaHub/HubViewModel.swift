@@ -358,11 +358,19 @@ extension HubViewModel {
         return confirmInstallerNote(title, note)
     }
 
+    /// The alert's first button, named for what the picker that follows takes.
+    static func installerNoteButton(for kind: InstallerKind?) -> String {
+        switch kind {
+        case .archive: String(localized: "Choose Archive…")
+        default: String(localized: "Choose Installer…")
+        }
+    }
+
     static func askInstallerNote(for title: HubTitle, note: String) -> Bool {
         let alert = NSAlert()
         alert.messageText = String(localized: "Install \(title.name)")
         alert.informativeText = note
-        alert.addButton(withTitle: String(localized: "Choose Installer…"))
+        alert.addButton(withTitle: installerNoteButton(for: title.kind))
         alert.addButton(withTitle: String(localized: "Cancel"))
         return alert.runModal() == .alertFirstButtonReturn
     }

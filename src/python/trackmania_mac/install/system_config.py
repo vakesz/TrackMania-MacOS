@@ -6,14 +6,14 @@ launcher writes it the first time. The registry's `game_system_config` names
 the file and its format, and install writes a minimal one when none exists, so
 the first start already uses the runtime's defaults.
 
-`text-2006` is the text GBX TrackMania Nations ESWC and Sunrise eXtreme read
-as Default.SystemConfig.Gbx: the 9-byte header `GBX`, version 6, `TUUE`, then
-tokens each followed by CRLF. The body is class CSystemConfig (0x0B005000) with
-its three header fields, then chunks: a chunk id, the skip marker 1397442896
-("PIKS" read as a little-endian integer), the byte length of the chunk's tokens
-with their CRLFs, then the tokens. A nested node ends with `facade01`, and the
-file ends with `facade01` and one empty token. The only node written is the
-display node 0x0B005020 (IsSafeMode False), holding:
+`text-2006` is the text GBX TrackMania Nations ESWC, Sunrise eXtreme and
+Original read as Default.SystemConfig.Gbx: the 9-byte header `GBX`, version 6,
+`TUUE`, then tokens each followed by CRLF. The body is class CSystemConfig
+(0x0B005000) with its three header fields, then chunks: a chunk id, the skip
+marker 1397442896 ("PIKS" read as a little-endian integer), the byte length of
+the chunk's tokens with their CRLFs, then the tokens. A nested node ends with
+`facade01`, and the file ends with `facade01` and one empty token. The only node
+written is the display node 0x0B005020 (IsSafeMode False), holding:
 
 - 0x0B013001: width, height, then `3 1 0 0 False` as the launcher writes them
   (meaning unknown), then fullscreen, written False (windowed);
@@ -34,10 +34,10 @@ config/game-settings.json, the values the Forever titles' seeded settings use.
     python -m trackmania_mac.install.system_config seed GAME_DIR SETTINGS_JSON
 
 `install_key_present` tells the hub whether a game that keeps its registered
-key in this text GBX (registry `cd_key_in_system_config`, Sunrise eXtreme) has
-one: the third token of the top-level chunk 0x0B005012 is the key the game
-launcher registered, and empty before that. Only that the token is not empty is
-reported; the key itself never leaves the function.
+key in this text GBX (registry `cd_key_in_system_config`, Sunrise eXtreme and
+Original) has one: the third token of the top-level chunk 0x0B005012 is the key
+the game launcher registered, and empty before that. Only that the token is not
+empty is reported; the key itself never leaves the function.
 
 The title is TRACKMANIA_MAC_TITLE, read from the registry; a title without the
 field gets nothing. The file is written to a temporary file in the game folder

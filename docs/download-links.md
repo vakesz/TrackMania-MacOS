@@ -198,7 +198,10 @@ null): you download the zip yourself and pick it in the hub.
   - `TMORIGINAL.EXE` has only `.text`, `.rdata`, `.data` and `.rsrc` sections
     (no StarForce) and imports only system DLLs, `m4d.dll` and `d3d9.dll`. It
     is the "Online Patch v2" executable of 2023 (GreffMASTER), which points the
-    master server at `game.trackmania.com`.
+    master server at `game.trackmania.com`. Its SHA-256 in the zip is
+    `828a8518711825ae425c3e95ae4cbf7ff5de679738d31c1d5aebb47855834255`; the hub
+    patches it to skip a broken start-up call, see "Startup patch" in
+    `docs/runtime.md`.
   - `GameData` holds 4,843 loose files, unpacked from the StarForce
     containers.
   - What the hub leaves out (the title's `source_archive.skip` and `ignore`):

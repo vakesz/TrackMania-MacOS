@@ -70,7 +70,7 @@ import_source() {
   test -n "${source:-}" || die "Usage: trackmania-mac import <.iso|.dmg|setup.exe|disc-folder|steam-game-folder|game-archive.zip|--download-disc>"
   case "$TRACKMANIA_MAC_TITLE_INSTALLER" in
     online|online-retail|online-trial)
-      die "$TRACKMANIA_MAC_TITLE_NAME installs from its official download (src/shell/cli/install.sh); import is for Steam copies and retail discs." ;;
+      die "$TRACKMANIA_MAC_TITLE_NAME installs from its official download (src/shell/cli/install.sh); import is for Steam copies, retail discs and zip game archives." ;;
   esac
   require_owned_managed_layout
 
@@ -122,8 +122,13 @@ find_disc_setup() {
 # verified cached copy) and imports it; see the header for when it is kept.
 import_downloaded_disc() {
   local image
-  title_has disc-download \
-    || die "$TRACKMANIA_MAC_TITLE_NAME has no disc image to download; import your own disc image instead."
+  if ! title_has disc-download; then
+    case "$TRACKMANIA_MAC_TITLE_INSTALLER" in
+      archive) die "$TRACKMANIA_MAC_TITLE_NAME has no disc image to download; choose its game archive (a .zip file) instead." ;;
+      steam-copy) die "$TRACKMANIA_MAC_TITLE_NAME has no disc image to download; choose its Steam game folder instead." ;;
+      *) die "$TRACKMANIA_MAC_TITLE_NAME has no disc image to download; import your own disc image instead." ;;
+    esac
+  fi
   if import_skips_setup; then
     say "$TRACKMANIA_MAC_TITLE_NAME is already installed at $GAME_DIR, so the disc image is not needed."
     # The setup is skipped, so import_setup never reads its source.
@@ -254,6 +259,14 @@ import_game_archive() {
     else
       die "Another build of $TRACKMANIA_MAC_TITLE_NAME is in $GAME_DIR. Uninstall it from the hub, then install from the archive again."
     fi
+  fi
+  if test "$state" = new; then
+    # The file's size and the game folder are checked here too, so a wrong zip
+    # costs no track pack download. The hash is checked by the unpack.
+    check_game_dir_chain
+    TRACKMANIA_MAC_TITLE="$TRACKMANIA_MAC_TITLE" TRACKMANIA_MAC_TITLES_DIR="$TRACKMANIA_MAC_TITLES_DIR" \
+      trackmania_mac_python -m trackmania_mac.install.game_archive check "$source" "$GAME_DIR" \
+      || die "Could not install $TRACKMANIA_MAC_TITLE_NAME from $source."
   fi
   if fetch_track_pack; then
     pack=true

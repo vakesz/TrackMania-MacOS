@@ -41,13 +41,14 @@ seconds, for up to 15 minutes, until the key is ready. Titles without the item,
 such as Nations Forever, are never gated. The gate is
 in the hub only; the Game app and `trackmania-mac play` don't check the key.
 
-A title with `cd_key_in_system_config` (Sunrise eXtreme) carries the same
-`cdKey` item. Its launcher stores the registered key in the text
+A title with `cd_key_in_system_config` (Sunrise eXtreme and TrackMania
+Original) carries the same `cdKey` item. Its launcher stores the registered key in the text
 `Default.SystemConfig.Gbx` in the game folder, as the third value of the
 settings chunk 0x0B005012, which is empty until a key is registered. The item
 is ready when that value is not empty. The hub reads the file only to check
-this, never through a symlink, and the snapshot never includes the key. No
-installer step writes this file for the title, so the key is never replaced.
+this, never through a symlink, and the snapshot never includes the key. The
+only installer step that writes this file is the keyless settings seed, and only
+when the file is missing, so a registered key is never replaced.
 
 ## Backend contract
 
@@ -259,7 +260,7 @@ is now `local.trackmania-mac.hub`.
 | --- | --- | --- | --- |
 | Nations Forever (`tmnf`) | free Nadeo download | Competition Patch and CoreMod | supported |
 | United Forever (`tmu`) | pinned official retail installer; asks for a serial key | Competition Patch and CoreMod | supported |
-| Original (`tm-original`) | a community repack zip of the installed game that you download yourself (kind `archive`, pinned by size and hash, read in place) and a 98 MB RAR4 pack of about 24,700 community tracks; asks for a serial key | its own game executable | unsupported |
+| Original (`tm-original`) | a community repack zip of the installed game that you download yourself (kind `archive`, pinned by size and hash, read in place) and a 98 MB RAR4 pack of about 24,700 community tracks; asks for a serial key | its own game executable | supported |
 | Sunrise eXtreme (`tm-sunrise-extreme`) | pinned copy of the Sunrise disc image on archive.org (you click through its setup), then the pinned official eXtreme 1.5.0 update and 1.5.1 patch, a community StarForce-free build and about 9,000 community tracks; asks for a serial key | its own game executable | supported |
 | TrackMania 2 Canyon (`tm-canyon`) | pinned official ManiaPlanet trial | its own game executable | unsupported |
 | Turbo (`tm-turbo`) | existing Steam game folder | its own game executable | unsupported |
@@ -290,8 +291,10 @@ for the separate Trackmania2020-MacOS project. The hub opens only https links.
 
 Each title entry also carries `installerNote`, text or `null`, from the registry's
 optional `installer_note` (one line, at most 300 characters, disk-image and
-archive titles only). When present, the hub shows it in an alert with "Choose Installer…" and
-"Cancel" before the import file picker opens; Cancel stops the import.
+archive titles only). When present, the hub shows it in an alert with a first button named for the
+kind ("Choose Installer…", or "Choose Archive…" for an archive title) and
+"Cancel" before the import file picker opens; Cancel stops the import. The hub
+picks the label from the title's `kind`, as it does the picker's text.
 TrackMania Original uses it to ask for the community repack zip.
 
 Each title entry also carries `releaseDate`, the title's first release as
@@ -356,8 +359,10 @@ A title with installer kind `archive` (TrackMania Original) takes a `.zip` that
 the player downloaded, not a disc. The backend reads it in place, never copying
 it to the cache, checks its size and SHA-256 against the registry, unpacks the
 registry's `source_archive` folder into the game folder, and then sets the
-memory protection flag and checks the game executable. It runs no setup program
-and no updates. See "TrackMania Original" in `docs/runtime.md`.
+memory protection flag, patches the game executable, seeds the keyless settings
+file and checks the executable. It refuses a file of the wrong size, or a game
+folder with leftover files, before the track pack downloads. It runs no setup
+program and no updates. See "TrackMania Original" in `docs/runtime.md`.
 
 A retail title with pinned official updates in its registry entry (Sunrise
 eXtreme) downloads and verifies them before the setup starts, so a failed

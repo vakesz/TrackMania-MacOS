@@ -161,8 +161,9 @@ class HubBackendTests(unittest.TestCase):
             # track pack is offered apart.
             original = titles["tm-original"]
             self.assertEqual(original["kind"], "archive")
+            self.assertEqual(original["status"], "supported")
             self.assertIsNone(original["sourceSize"])
-            self.assertIn("community repack zip", original["installerNote"])
+            self.assertIn("Win10-Community-Repack.zip", original["installerNote"])
             self.assertEqual(
                 original["link"],
                 {
@@ -321,6 +322,33 @@ class HubBackendTests(unittest.TestCase):
             real.write_bytes(sunrise_system_config(FAKE_SUNRISE_KEY))
             settings.symlink_to(real)
             self.assertEqual(cd_key(), {"ready": False, "note": "CD key required"})
+
+    def test_cd_key_gate_reads_the_key_registered_in_the_original_settings_file(self):
+        # TrackMania Original's launcher registers the key the way Sunrise's does.
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            game = home / "Library/TrackManiaMacOS/games/tm-original/prefix/drive_c"
+            game = game / "Program Files (x86)/TrackMania Original"
+            game.mkdir(parents=True)
+
+            def snapshot_text():
+                result = self.run_hub("snapshot", home=home)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return result.stdout
+
+            def cd_key():
+                titles = {t["id"]: t for t in json.loads(snapshot_text())["titles"]}
+                return titles["tm-original"]["state"].get("cdKey")
+
+            self.assertIsNone(cd_key())
+            (game / "TMORIGINAL.EXE").touch()
+            self.assertEqual(cd_key(), {"ready": False, "note": "CD key required"})
+            settings = game / "Default.SystemConfig.Gbx"
+            settings.write_bytes(sunrise_system_config(""))
+            self.assertEqual(cd_key(), {"ready": False, "note": "CD key required"})
+            settings.write_bytes(sunrise_system_config(FAKE_SUNRISE_KEY))
+            self.assertEqual(cd_key(), {"ready": True, "note": "CD key present"})
+            self.assertNotIn(FAKE_SUNRISE_KEY, snapshot_text())
 
     def test_cd_key_gate_accepts_a_key_registered_in_the_game_launcher(self):
         # The retail launcher's Register key stores the key in the player's

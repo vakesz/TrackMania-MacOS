@@ -43,6 +43,7 @@
     "sha256": "de3ec4cce962ba2d1283bb37fb7458c53be684355fadaf79bcab597d3411f883",
     "size": 135814066,
     "root": "Windows 10 patch",
+    "label": "Build without StarForce",
     "skip": ["d3d9.dll", "readme.txt"],
     "remove": ["tms.exe", "tms.dll", "tms.dat", "tms.msg", "tmsunrise.dll", "tmsunrise.dat"]
   },

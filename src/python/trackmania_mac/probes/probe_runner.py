@@ -77,14 +77,15 @@ def main():
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     print(
-                        "FAIL: probe exceeded %g seconds: %s"
-                        % (args.timeout, " ".join(args.command)),
+                        "FAIL: probe exceeded {:g} seconds: {}".format(
+                            args.timeout, " ".join(args.command)
+                        ),
                         file=sys.stderr,
                     )
                     return 124
                 exited = bool(queue.control(None, 1, min(remaining, 0.1)))
     except OSError as error:
-        print("FAIL: cannot run probe: %s" % error, file=sys.stderr)
+        print(f"FAIL: cannot run probe: {error}", file=sys.stderr)
         return 127
     finally:
         if process is not None:
@@ -99,7 +100,7 @@ def main():
             except PermissionError as error:
                 # Darwin killpg reports EPERM for a zombie-only group.
                 if not exited:
-                    print("FAIL: cannot signal probe group: %s" % error, file=sys.stderr)
+                    print(f"FAIL: cannot signal probe group: {error}", file=sys.stderr)
             try:
                 result = process.wait(timeout=1)
             except subprocess.TimeoutExpired:

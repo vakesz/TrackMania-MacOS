@@ -65,17 +65,17 @@ def build(work: Path) -> Path:
     return exe
 
 
-def run(wine, prefix, harness, game_exe, translator, args) -> typing.List[str]:
+def run(wine, prefix, harness, game_exe, translator, args) -> list[str]:
     """The harness's result lines; SystemExit when it does not finish."""
     env = x87_wine.environment(prefix, translator)
     status, output = x87_wine.run(env, [str(wine), str(harness), game_exe, *args], 3600)
     lines = [line for line in output.splitlines() if line[:2] in ("H ", "T ")]
     if status or "DONE" not in output.splitlines():
-        raise SystemExit("The harness did not finish ({}):\n{}".format(status, output[-2000:]))
+        raise SystemExit(f"The harness did not finish ({status}):\n{output[-2000:]}")
     return lines
 
 
-def calls(lines: typing.List[str]) -> typing.Dict[str, typing.Dict[str, str]]:
+def calls(lines: list[str]) -> dict[str, dict[str, str]]:
     """H lines by call number: group, count, fallbacks, sse, x87, state, MXCSR before and after."""
     result = {}
     for line in lines:
@@ -94,7 +94,7 @@ def calls(lines: typing.List[str]) -> typing.Dict[str, typing.Dict[str, str]]:
     return result
 
 
-def compare(results: typing.Dict[typing.Tuple[str, str], typing.Dict[str, dict]]) -> int:
+def compare(results: dict[tuple[str, str], dict[str, dict]]) -> int:
     """Print the comparison of check runs keyed by (orig|stub, translator); 1 on failure."""
     reference = results[("orig", x87_wine.STOCK)]
     particles = sum(int(call["count"]) for call in reference.values())
@@ -123,7 +123,7 @@ def compare(results: typing.Dict[typing.Tuple[str, str], typing.Dict[str, dict]]
                 differ["MXCSR not restored"] += 1
         # The x87 loop follows the translator; the patch must match stock Rosetta.
         if impl == "orig":
-            failures: typing.Dict[str, int] = {}
+            failures: dict[str, int] = {}
         elif translator == x87_wine.STOCK:
             failures = dict(differ)
         else:
@@ -163,7 +163,7 @@ def main() -> int:
     # The harness calls fixed addresses in this exact build.
     if hashlib.sha256((game / title.game_exe).read_bytes()).hexdigest() != title.game_exe_sha256:
         raise SystemExit(f"{game / title.game_exe} is not the pinned, patched build. Run install.")
-    game_exe = "C:\\Program Files (x86)\\{}\\{}".format(title.game_dir_name, title.game_exe)
+    game_exe = f"C:\\Program Files (x86)\\{title.game_dir_name}\\{title.game_exe}"
     translators = [(x87_wine.STOCK, x87_wine.STOCK)]
     translators += [x87_wine.parse_sidecar(arg) for arg in args.sidecar] or [
         ("installed", installed)

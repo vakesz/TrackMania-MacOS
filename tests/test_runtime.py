@@ -113,7 +113,7 @@ class RuntimeInstall(unittest.TestCase):
     def write_manifest(self, root=None):
         root = root or self.bundle
         manifest = "".join(
-            "{}  {}\n".format(hashlib.sha256(p.read_bytes()).hexdigest(), p.relative_to(root))
+            f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.relative_to(root)}\n"
             for p in sorted(root.rglob("*"))
             if p.is_file() and not p.is_symlink() and p.name != "SHA256SUMS"
         )
@@ -597,7 +597,7 @@ class RuntimeInstall(unittest.TestCase):
 
     def serve_runtime(self):
         self.package()
-        name = "trackmania-mac-{}-runtime.tar.xz".format(self.version)
+        name = f"trackmania-mac-{self.version}-runtime.tar.xz"
         shutil.copy2(self.archive, self.serve / name)
         (self.serve / (name + ".sha256")).write_text(
             hashlib.sha256(self.archive.read_bytes()).hexdigest() + "  " + name + "\n"
@@ -628,7 +628,7 @@ class RuntimeInstall(unittest.TestCase):
         digest = digest or hashlib.sha256(self.archive.read_bytes()).hexdigest()
         (self.project / "config").mkdir(exist_ok=True)
         (self.project / "config/runtime-pin").write_text(
-            text if text is not None else "{} {}\n".format(version or self.version, digest)
+            text if text is not None else f"{version or self.version} {digest}\n"
         )
 
     def test_matching_pin_supplies_the_expected_checksum_without_warning(self):
@@ -652,7 +652,7 @@ class RuntimeInstall(unittest.TestCase):
 
     def test_pin_installs_when_the_release_checksum_is_unreachable(self):
         self.serve_runtime()
-        (self.serve / "trackmania-mac-{}-runtime.tar.xz.sha256".format(self.version)).unlink()
+        (self.serve / f"trackmania-mac-{self.version}-runtime.tar.xz.sha256").unlink()
         self.write_pin()
         result = self.install(extra_env=self.source_env("download"), explicit=False)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -661,7 +661,7 @@ class RuntimeInstall(unittest.TestCase):
 
     def test_unpinned_install_needs_the_release_checksum(self):
         self.serve_runtime()
-        (self.serve / "trackmania-mac-{}-runtime.tar.xz.sha256".format(self.version)).unlink()
+        (self.serve / f"trackmania-mac-{self.version}-runtime.tar.xz.sha256").unlink()
         result = self.install(
             extra_env=self.source_env("download", TRACKMANIA_MAC_RUNTIME_ALLOW_UNPINNED="1"),
             explicit=False,
@@ -671,7 +671,7 @@ class RuntimeInstall(unittest.TestCase):
 
     def write_release_assets(self, digest=None, name=None, extra=""):
         digest = digest or hashlib.sha256(self.archive.read_bytes()).hexdigest()
-        name = name or "trackmania-mac-{}-runtime.tar.xz".format(self.version)
+        name = name or f"trackmania-mac-{self.version}-runtime.tar.xz"
         (self.project / "config").mkdir(exist_ok=True)
         (self.project / "config/release-assets.sha256").write_text(
             "{}  trackmania-mac-{}-source.tar.xz\n{}  {}\n{}".format(
@@ -704,7 +704,7 @@ class RuntimeInstall(unittest.TestCase):
 
     def test_release_assets_entry_must_match_the_archive_name_exactly(self):
         self.serve_runtime()
-        self.write_release_assets(name="trackmania-mac-{}-runtime.tar.xz.sig".format(self.version))
+        self.write_release_assets(name=f"trackmania-mac-{self.version}-runtime.tar.xz.sig")
         result = self.install(extra_env=self.source_env("download"), explicit=False)
         self.assert_rejected(result)
         self.assertIn("No pinned checksum", result.stderr)
@@ -740,7 +740,7 @@ class RuntimeInstall(unittest.TestCase):
 
     def test_malformed_pin_is_ignored_with_a_warning(self):
         self.serve_runtime()
-        self.write_pin(text="{} not-a-digest\n".format(self.version))
+        self.write_pin(text=f"{self.version} not-a-digest\n")
         result = self.install(
             extra_env=self.source_env("download", TRACKMANIA_MAC_RUNTIME_ALLOW_UNPINNED="1"),
             explicit=False,

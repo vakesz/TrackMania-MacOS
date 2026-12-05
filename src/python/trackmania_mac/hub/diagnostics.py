@@ -62,7 +62,7 @@ def redact(text: str, home: str, user: str, serials: typing.Iterable[str] = ()) 
     return text
 
 
-def _run(command: typing.List[str], timeout: int = 20) -> str:
+def _run(command: list[str], timeout: int = 20) -> str:
     try:
         result = subprocess.run(
             command,
@@ -77,7 +77,7 @@ def _run(command: typing.List[str], timeout: int = 20) -> str:
     return result.stdout + result.stderr
 
 
-def _stop_group(child: "subprocess.Popen[str]") -> None:
+def _stop_group(child: subprocess.Popen[str]) -> None:
     """Stop a timed-out doctor and everything it started.
 
     The direct child is operation_guard, which forwards SIGTERM to the doctor's own
@@ -158,7 +158,7 @@ def _system() -> str:
     return f"macOS {version} ({build}), {_chip()}"
 
 
-def _serials() -> typing.List[str]:
+def _serials() -> list[str]:
     """The Mac's hardware serial number, best effort."""
     found = SERIAL.search(_run(["/usr/sbin/ioreg", "-rd1", "-c", "IOPlatformExpertDevice"]))
     return [found.group(1)] if found else []
@@ -174,7 +174,7 @@ def _summary(title_id: str) -> str:
     )
 
 
-def _doctor_lines(header: str, output: str) -> typing.List[str]:
+def _doctor_lines(header: str, output: str) -> list[str]:
     """The Title line plus the doctor's warnings, errors, result and exit note."""
     lines = [header]
     for raw in output.splitlines():
@@ -184,10 +184,10 @@ def _doctor_lines(header: str, output: str) -> typing.List[str]:
     return [line[:FORM_LINE_LIMIT] for line in lines]
 
 
-def _form_url(fields: typing.Dict[str, str], lines: typing.List[str]) -> str:
+def _form_url(fields: dict[str, str], lines: list[str]) -> str:
     """The prefilled issue form, with doctor lines dropped from the end until it fits."""
 
-    def url(doctor: typing.List[str]) -> str:
+    def url(doctor: list[str]) -> str:
         query = dict(fields, doctor="\n".join(doctor))
         return ISSUE_FORM + "?" + urllib.parse.urlencode(query, quote_via=urllib.parse.quote)
 
@@ -209,26 +209,16 @@ def _tail(path: pathlib.Path) -> str:
         return stream.read().decode("utf-8", "replace")
 
 
-def _is_title_log(name: str, title_id: str) -> bool:
-    """tmnf keeps the unprefixed play/configure logs; other titles use `<id>-<action>.log`."""
-    if title_id == "tmnf":
-        return name in ("play.log", "configure.log")
-    return name.startswith(f"{title_id}-") and name.endswith(".log")
-
-
-def _recent_logs(directory: pathlib.Path, title_id: str) -> typing.List[pathlib.Path]:
+def _recent_logs(directory: pathlib.Path, title_id: str) -> list[pathlib.Path]:
+    names = {hub_paths.log_name(title_id, action) for action in hub_paths.LOG_ACTIONS}
     try:
-        logs = [
-            path
-            for path in directory.glob("*.log")
-            if path.is_file() and _is_title_log(path.name, title_id)
-        ]
+        logs = [path for path in directory.glob("*.log") if path.is_file() and path.name in names]
         return sorted(logs, key=lambda path: path.stat().st_mtime, reverse=True)[:LOG_COUNT]
     except OSError:
         return []
 
 
-def build(title_id: str, doctor_output: typing.Optional[str] = None) -> Report:
+def build(title_id: str, doctor_output: str | None = None) -> Report:
     title = registry.get(title_id)
     home = str(pathlib.Path.home())
     try:
@@ -240,7 +230,7 @@ def build(title_id: str, doctor_output: typing.Optional[str] = None) -> Report:
     directory.mkdir(parents=True, exist_ok=True)
 
     doctor = doctor_output if doctor_output is not None else _doctor(title_id)
-    members: typing.Dict[str, str] = {
+    members: dict[str, str] = {
         "summary.txt": _summary(title_id),
         "doctor.txt": doctor,
         "snapshot.json": json.dumps(snapshot.contained_payload(title), indent=2, sort_keys=True),

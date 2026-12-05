@@ -34,8 +34,15 @@ struct HubRootView: View {
                     }
                 }
             } else if let message = model.message {
-                ContentUnavailableView("TrackMania Mac needs attention", systemImage: "exclamationmark.triangle",
-                                       description: Text(message))
+                ContentUnavailableView {
+                    Label("TrackMania Mac needs attention", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(message)
+                } actions: {
+                    if model.canReload {
+                        Button("Try Again", systemImage: "arrow.clockwise") { model.reload() }
+                    }
+                }
             } else {
                 ProgressView("Loading installed-title state…")
             }
@@ -69,7 +76,7 @@ struct HubSidebar: View {
 
     var body: some View {
         let sections = titles.sidebarSections
-        List(selection: $model.selectedTitleID) {
+        List(selection: Binding(get: { model.selectedTitleID }, set: { if let id = $0 { model.selectedTitleID = id } })) {
             if !sections.installed.isEmpty {
                 Section("Installed") { rows(sections.installed) }
             }

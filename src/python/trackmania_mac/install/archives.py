@@ -33,7 +33,7 @@ class Entry(typing.NamedTuple):
     is_dir: bool
     size: int
     mode: int
-    open: typing.Callable[[], typing.Optional[typing.IO[bytes]]]
+    open: typing.Callable[[], typing.IO[bytes] | None]
 
 
 def zip_entries(archive: zipfile.ZipFile, label: str = "Overlay") -> typing.Iterator[Entry]:
@@ -41,17 +41,17 @@ def zip_entries(archive: zipfile.ZipFile, label: str = "Overlay") -> typing.Iter
         name = info.filename
         is_dir = name.endswith("/")
         if info.flag_bits & 0x1:
-            raise ValueError("{} entries must not be encrypted: {}".format(label, name))
+            raise ValueError(f"{label} entries must not be encrypted: {name}")
         if info.compress_type not in ZIP_METHODS:
-            raise ValueError("Unsupported {} compression: {}".format(label.lower(), name))
+            raise ValueError(f"Unsupported {label.lower()} compression: {name}")
         mode = (DIR_MODE if is_dir else FILE_MODE) | (stat.S_IFDIR if is_dir else stat.S_IFREG)
         if info.create_system == ZIP_UNIX and info.external_attr >> 16:
             mode = info.external_attr >> 16
         kind = stat.S_IFMT(mode)
         if kind not in (0, stat.S_IFREG, stat.S_IFDIR):
-            raise ValueError("{} entries must be files or folders: {}".format(label, name))
+            raise ValueError(f"{label} entries must be files or folders: {name}")
         if kind and stat.S_ISDIR(mode) != is_dir:
-            raise ValueError("{} entries must be files or folders: {}".format(label, name))
+            raise ValueError(f"{label} entries must be files or folders: {name}")
         yield Entry(
             name,
             is_dir,
@@ -64,7 +64,7 @@ def zip_entries(archive: zipfile.ZipFile, label: str = "Overlay") -> typing.Iter
 def tar_entries(tar: tarfile.TarFile, label: str = "Overlay") -> typing.Iterator[Entry]:
     for member in tar:
         if not (member.isreg() or member.isdir()):
-            raise ValueError("{} entries must be files or folders: {}".format(label, member.name))
+            raise ValueError(f"{label} entries must be files or folders: {member.name}")
         yield Entry(
             member.name,
             member.isdir(),
@@ -84,7 +84,7 @@ def member_name(name: str, label: str = "overlay") -> str:
         or any(ord(char) < 32 or ord(char) == 127 for char in name)
         or any(part in ("", ".", "..") for part in name.split("/"))
     ):
-        raise ValueError("Unsafe {} path: {!r}".format(label, name))
+        raise ValueError(f"Unsafe {label} path: {name!r}")
     return name
 
 

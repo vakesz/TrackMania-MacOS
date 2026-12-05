@@ -17,7 +17,6 @@ from __future__ import annotations
 import os
 import re
 import stat
-import typing
 from pathlib import Path
 
 from trackmania_mac import legacy
@@ -112,7 +111,7 @@ def word_value(word: str) -> str:
     return value
 
 
-def read(path: Path) -> typing.Dict[str, str]:
+def read(path: Path) -> dict[str, str]:
     """Settings by name without their dialect prefix (TITLE, RUNTIME, AUDIO, ...).
 
     Raises LauncherConfigError when the file is not a plain file of ours, a
@@ -121,22 +120,22 @@ def read(path: Path) -> typing.Dict[str, str]:
     """
     info = os.lstat(path)
     if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
-        raise LauncherConfigError("{} is not a plain file of this user".format(path))
+        raise LauncherConfigError(f"{path} is not a plain file of this user")
     if info.st_size > MAX_BYTES:
-        raise LauncherConfigError("{} is too large".format(path))
-    names: typing.Dict[str, str] = {}
+        raise LauncherConfigError(f"{path} is too large")
+    names: dict[str, str] = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         if not line or line.startswith("#"):
             continue
         match = LINE.fullmatch(line)
         if not match or match.group(1) != match.group(2):
-            raise LauncherConfigError("{} has a line not in the expected form".format(path))
+            raise LauncherConfigError(f"{path} has a line not in the expected form")
         names[match.group(1)] = word_value(match.group(3))
     dialect = next((prefix for prefix in DIALECTS if prefix + "TITLE" in names), None)
     if dialect is None:
-        raise LauncherConfigError("{} does not name its game".format(path))
+        raise LauncherConfigError(f"{path} does not name its game")
     if any(not name.startswith(dialect) for name in names):
-        raise LauncherConfigError("{} mixes setting names of two releases".format(path))
+        raise LauncherConfigError(f"{path} mixes setting names of two releases")
     return {name[len(dialect) :]: value for name, value in names.items()}
 
 

@@ -1,7 +1,6 @@
 """Local TLS fixture checks. No Wine, installed roots, or external endpoints."""
 
 from contextlib import contextmanager
-import hashlib
 import http.client
 import json
 import os
@@ -291,7 +290,7 @@ class LegacyTLS10Server(unittest.TestCase):
             try:
                 tls10 = self.legacy_client(ssl.TLSVersion.TLSv1)
             except (ValueError, ssl.SSLError) as error:
-                self.skipTest("local client cannot speak TLS 1.0: %s" % error)
+                self.skipTest(f"local client cannot speak TLS 1.0: {error}")
             with connect(url, tls10) as connection:
                 self.assertEqual(connection.version(), "TLSv1")
                 self.assertIn(connection.cipher()[0], TLS["LEGACY_TLS10_CIPHERS"].split(":"))
@@ -315,19 +314,6 @@ class LegacyTLS10Server(unittest.TestCase):
 
 
 class NetworkProbe(unittest.TestCase):
-    def test_local_probe_mode_arguments_preserve_urls_and_expectations(self):
-        runtime = runpy.run_path(str(ROOT / "tests/test_network_runtime.py"))
-        self.assertEqual(runtime["REQUEST_MODES"], ("sync", "async"))
-        arguments = runtime["local_probe_arguments"]
-        control, case_url = "https://127.0.0.1:12345/", "https://127.0.0.1:12346/"
-        for case in ("valid", "untrusted", "expired", "hostname"):
-            with self.subTest(case=case):
-                sync = arguments("sync", control, case_url, case)
-                self.assertEqual(sync, ["--local", control, case_url, case])
-                self.assertEqual(arguments("async", control, case_url, case), ["--async", *sync])
-        with self.assertRaisesRegex(ValueError, "unknown WinHTTP request mode"):
-            arguments("invalid", control, case_url, "valid")
-
     def test_runtime_environment_does_not_inherit_caller_settings(self):
         runtime = runpy.run_path(str(ROOT / "tests/test_network_runtime.py"))
         with mock.patch.dict(
@@ -355,87 +341,6 @@ class NetworkProbe(unittest.TestCase):
             "https_proxy",
         ):
             self.assertNotIn(name, env)
-        overlay_env = runtime["fixture_environment"](
-            Path("/runtime"),
-            Path("/scratch/home"),
-            Path("/scratch/prefix"),
-            "a" * 64,
-            winhttp_overlay=True,
-        )
-        self.assertEqual(overlay_env["WINEDLLOVERRIDES"], "mscoree,mshtml=;winhttp=n")
-        self.assertEqual(dict(overlay_env, WINEDLLOVERRIDES=env["WINEDLLOVERRIDES"]), env)
-
-    def test_overlay_copy_checks_hash_architecture_and_native_marker(self):
-        copy = runpy.run_path(str(ROOT / "tests/test_network_runtime.py"))["copy_winhttp_overlay"]
-        for arch, directory, machine in (
-            ("i686", "i386-windows", 0x14C),
-            ("x86_64", "x86_64-windows", 0x8664),
-        ):
-            for failure in (None, "hash", "architecture", "builtin", "signature", "truncated"):
-                with (
-                    self.subTest(architecture=arch, failure=failure),
-                    tempfile.TemporaryDirectory() as temp,
-                ):
-                    root = Path(temp)
-                    source = root / "native" / directory / "winhttp.dll"
-                    source.parent.mkdir(parents=True)
-                    appdir = root / ("bin-" + arch)
-                    appdir.mkdir()
-                    data = bytearray(160)
-                    data[:2] = b"MZ"
-                    data[60:64] = (128).to_bytes(4, "little")
-                    data[128:132] = b"PE\0\0"
-                    data[132:134] = (0 if failure == "architecture" else machine).to_bytes(
-                        2, "little"
-                    )
-                    if failure == "builtin":
-                        data[64:80] = b"Wine builtin DLL"
-                    if failure == "signature":
-                        data[128] = 0
-                    if failure == "truncated":
-                        data = data[:63]
-                    source.write_bytes(data)
-                    source.chmod(0o444)
-                    digest = hashlib.sha256(data).hexdigest()
-                    manifest = {
-                        "test_only": True,
-                        "revision": "a" * 40,
-                        "patch_sha256": "b" * 64,
-                        "artifacts": {
-                            "native/" + directory + "/winhttp.dll": "0" * 64
-                            if failure == "hash"
-                            else digest
-                        },
-                    }
-                    (root / "build.json").write_text(json.dumps(manifest))
-                    if failure is None:
-                        copy(root / "native", appdir, arch)
-                        self.assertEqual((appdir / "winhttp.dll").read_bytes(), data)
-                        with self.assertRaises(FileExistsError):
-                            copy(root / "native", appdir, arch)
-                    else:
-                        with self.assertRaises(ValueError):
-                            copy(root / "native", appdir, arch)
-                        self.assertFalse((appdir / "winhttp.dll").exists())
-                    self.assertEqual(source.read_bytes(), data)
-                    self.assertEqual(source.stat().st_mode & 0o777, 0o444)
-
-    def test_overlay_module_proof_rejects_missing_builtin_and_wrong_appdir(self):
-        check = runpy.run_path(str(ROOT / "tests/test_network_runtime.py"))["assert_overlay_module"]
-        appdir = Path("/private/tmp/trackmania-mac-tls-runtime-owned/bin-i686")
-        good = "INFO: winhttp module=Z:\\private\\tmp\\trackmania-mac-tls-runtime-owned\\bin-i686\\winhttp.dll\n"
-        check(good, appdir)
-        check(good.replace("winhttp.dll", "WINHTTP.DLL"), appdir)
-        for output in (
-            "",
-            good + good,
-            good.replace("bin-i686", "bin-x86_64"),
-            good.replace("runtime-owned", "runtime-other"),
-            good.replace("Z:\\", ""),
-            "INFO: winhttp module=C:\\windows\\system32\\winhttp.dll\n",
-        ):
-            with self.subTest(output=output), self.assertRaises(AssertionError):
-                check(output, appdir)
 
     def test_runtime_prefix_ownership_checks(self):
         check = runpy.run_path(str(ROOT / "tests/test_network_runtime.py"))["check_owned_prefix"]
@@ -519,6 +424,7 @@ class NetworkProbe(unittest.TestCase):
             (root / "src/shell/lib/common.sh").write_text(
                 'have() { command -v "$1" >/dev/null; }\n'
                 'die() { printf "%s\\n" "$*" >&2; exit 1; }\n'
+                "check_python() { :; }\n"
                 'wine_binary() { printf "%s\\n" "$FAKE_WINE"; }\n'
                 "configure_translation() { :; }\n"
                 'trackmania_mac_python() { PYTHONPATH="'

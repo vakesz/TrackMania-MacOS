@@ -697,7 +697,7 @@ class GuardPlanTests(unittest.TestCase):
 
     def test_hostile_bundle_identifier_is_quoted_and_never_a_removal(self):
         self.fx.install("tmnf", apps=False)
-        hostile = "x\nremove\tz\t{}\tq".format(self.home)
+        hostile = f"x\nremove\tz\t{self.home}\tq"
         make_app(self.fx.apps / TITLES["tmnf"].app_name, hostile)
         entries = self.plan()
         kept = self.kept(entries)[self.fx.apps / TITLES["tmnf"].app_name]
@@ -1067,7 +1067,7 @@ class GuardPlanTests(unittest.TestCase):
             entries = self.plan()
         self.assertEqual(
             self.kept(entries)[prefix].reason,
-            "contains a mounted volume at {}; unmount it first".format(inner),
+            f"contains a mounted volume at {inner}; unmount it first",
         )
         entries = self.plan()
         real_stat = os.stat
@@ -1077,7 +1077,7 @@ class GuardPlanTests(unittest.TestCase):
             return faked_device(info, info.st_dev + 1) if path == "drive_c" else info
 
         with mock.patch.object(uninstall.os, "stat", side_effect=stat):
-            with self.assertRaisesRegex(ValueError, "mounted volume at {}".format(inner)):
+            with self.assertRaisesRegex(ValueError, f"mounted volume at {inner}"):
                 uninstall.remove(
                     [e for e in entries if e.kind == "prefix"], report=lambda line: None
                 )
@@ -1132,7 +1132,7 @@ class GuardPlanTests(unittest.TestCase):
         (other / "user.reg").write_text(
             "WINE REGISTRY Version 2\n"
             "[Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Explorer\\\\Shell Folders] 1\n"
-            '"Personal"="Z:{}"\n'.format(target)
+            f'"Personal"="Z:{target}"\n'
         )
         self.assertTrue(
             any(
@@ -1158,6 +1158,8 @@ class ShellUninstallTests(unittest.TestCase):
             "PATH": "/usr/bin:/bin",
             "HOME": str(self.home),
             "TMPDIR": str(self.home),
+            # The uninstaller needs Python 3.12 or newer; /usr/bin/python3 can be older.
+            "TRACKMANIA_MAC_PYTHON": sys.executable,
             "TRACKMANIA_MAC_TITLE": title,
             "TRACKMANIA_MAC_APPS_DIR": str(self.fx.apps),
         }
@@ -1272,7 +1274,7 @@ class ShellUninstallTests(unittest.TestCase):
         self.fx.install("tmnf", apps=False)
         sentinel = self.home / "precious.txt"
         sentinel.write_text("keep")
-        hostile = "x\nremove\tz\t{}\tq".format(self.home)
+        hostile = f"x\nremove\tz\t{self.home}\tq"
         app = make_app(self.fx.apps / TITLES["tmnf"].app_name, hostile)
         result = self.run_cli("uninstall", "--yes")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -1290,7 +1292,7 @@ class ShellUninstallTests(unittest.TestCase):
         result = self.run_cli("uninstall", "--yes", title="tmu")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(tomb.exists())
-        self.assertIn("Removed {}".format(tomb), result.stdout)
+        self.assertIn(f"Removed {tomb}", result.stdout)
 
     def test_cancel_then_keep_saves_never_deletes_unfinished_saves(self):
         self.fx.install("tmnf")

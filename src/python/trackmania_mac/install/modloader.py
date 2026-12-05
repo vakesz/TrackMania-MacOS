@@ -39,9 +39,9 @@ class PinnedFile(typing.NamedTuple):
 class Release(typing.NamedTuple):
     """A version's entry in the product server's index.json."""
 
-    priority: typing.Optional[int]
+    priority: int | None
     # (product id, semver range or None)
-    dependencies: typing.Tuple[typing.Tuple[str, typing.Optional[str]], ...]
+    dependencies: tuple[tuple[str, str | None], ...]
     changelog: str
 
 
@@ -54,12 +54,12 @@ class Product(typing.NamedTuple):
     shell_rel: str  # shell variable holding the main file's relative path
     label: str
     # Product-level description.yaml fields, in TMLoader's order.
-    details: typing.Tuple[typing.Tuple[str, typing.Union[str, bool]], ...]
+    details: tuple[tuple[str, str | bool], ...]
     # Version-level description.yaml fields for each version that may be pinned.
     releases: typing.Mapping[str, Release]
 
 
-PRODUCTS: typing.Tuple[Product, ...] = (
+PRODUCTS: tuple[Product, ...] = (
     Product(
         id="Competition Patch",
         pin="tmcomp",
@@ -166,7 +166,7 @@ def archive_name(product: Product, pins: typing.Mapping[str, str]) -> str:
     return f"ModLoader-{product.slug}-{version(product, pins)}.zip"
 
 
-def pinned_files(pins: typing.Mapping[str, str]) -> typing.List[PinnedFile]:
+def pinned_files(pins: typing.Mapping[str, str]) -> list[PinnedFile]:
     """Every file the installed ModLoader must provide, in verification order."""
     files = [
         PinnedFile(
@@ -190,7 +190,7 @@ _PLAIN = re.compile(r"^[A-Za-z0-9^(][A-Za-z0-9 ._^/()-]*$")
 _RESERVED = {"true", "false", "yes", "no", "on", "off", "null", "~"}
 
 
-def _scalar(value: typing.Union[str, bool, int], indent: str) -> str:
+def _scalar(value: str | bool | int, indent: str) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, int):
@@ -209,7 +209,7 @@ def _scalar(value: typing.Union[str, bool, int], indent: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 
 
-def _yaml(fields: typing.Iterable[typing.Tuple[str, typing.Any]]) -> str:
+def _yaml(fields: typing.Iterable[tuple[str, typing.Any]]) -> str:
     lines = []
     for key, value in fields:
         if isinstance(value, list):
@@ -224,13 +224,13 @@ def _yaml(fields: typing.Iterable[typing.Tuple[str, typing.Any]]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def description_files(pins: typing.Mapping[str, str]) -> typing.List[typing.Tuple[str, str]]:
+def description_files(pins: typing.Mapping[str, str]) -> list[tuple[str, str]]:
     """(relative path, text) of both description.yaml levels for every product."""
     files = []
     for product in PRODUCTS:
         entry = release(product, pins)
         files.append((f"{PRODUCTS_DIR}/{product.id}/{DESCRIPTION}", _yaml(product.details)))
-        fields: typing.List[typing.Tuple[str, typing.Any]] = [("executable", product.main_file)]
+        fields: list[tuple[str, typing.Any]] = [("executable", product.main_file)]
         if entry.priority is not None:
             fields.append(("priority", entry.priority))
         fields.append(
@@ -256,7 +256,7 @@ def describe(root: pathlib.Path, pins: typing.Mapping[str, str]) -> None:
             stream.write(text)
 
 
-def config_files() -> typing.Tuple[str, str]:
+def config_files() -> tuple[str, str]:
     """The product settings and the Play profile that configuration writes."""
     return (
         f"{PRODUCTS_DIR}/{PROGRAM_ID}/settings.yaml",
@@ -264,7 +264,7 @@ def config_files() -> typing.Tuple[str, str]:
     )
 
 
-def shell_assignments(pins: typing.Mapping[str, str]) -> typing.List[typing.Tuple[str, str]]:
+def shell_assignments(pins: typing.Mapping[str, str]) -> list[tuple[str, str]]:
     """(NAME, value) pairs for the shell: program, profile, products and relative paths."""
     settings, profile = config_files()
     pairs = [
@@ -281,7 +281,7 @@ def shell_assignments(pins: typing.Mapping[str, str]) -> typing.List[typing.Tupl
     return pairs
 
 
-def main(argv: typing.Optional[typing.List[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     arguments = list(sys.argv[1:] if argv is None else argv)
     if len(arguments) != 2 or arguments[0] != "describe":
         print("usage: python -m trackmania_mac.install.modloader describe DIR", file=sys.stderr)

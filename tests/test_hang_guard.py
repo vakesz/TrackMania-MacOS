@@ -24,13 +24,11 @@ def short_limits(name: str, source: str) -> list[str]:
                 continue
             values = [k.value for k in node.keywords if k.arg == "timeout"]
         elif isinstance(node, ast.FunctionDef) and not node.name.startswith("_fake"):
-            pairs = zip(reversed(node.args.args), reversed(node.args.defaults))
+            pairs = zip(reversed(node.args.args), reversed(node.args.defaults), strict=False)
             values = [default for arg, default in pairs if arg.arg == "timeout"]
         for value in values:
             if isinstance(value, ast.Constant) and value.value < SUBPROCESS_TIMEOUT:
-                found.append(
-                    (value.lineno, "{}:{}: timeout={}".format(name, value.lineno, value.value))
-                )
+                found.append((value.lineno, f"{name}:{value.lineno}: timeout={value.value}"))
     return [line for _, line in sorted(found)]
 
 

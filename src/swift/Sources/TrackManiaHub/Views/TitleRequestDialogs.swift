@@ -22,7 +22,7 @@ struct TitleRequestDialogs: ViewModifier {
                     Button("Download Prebuilt (Recommended)") {
                         model.resolveRuntime(.download, action: action, title: title)
                     }
-                    Button("Build from Source…") {
+                    Button("Build from Source") {
                         model.resolveRuntime(.build, action: action, title: title)
                     }
                 }

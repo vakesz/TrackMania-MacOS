@@ -7,7 +7,6 @@ actual run through the installer. No Wine process is started here.
 
 from __future__ import annotations
 
-import hashlib
 import os
 import pathlib
 import stat
@@ -16,7 +15,7 @@ import typing
 from . import paths as hub_paths
 from . import registry
 from trackmania_mac.guard import managed_paths, operation_guard, storage, uninstall
-from trackmania_mac.install import modloader, system_config
+from trackmania_mac.install import hashing, modloader, system_config
 from trackmania_mac.install import version as project_version
 
 __all__ = ["install_key", "probe", "session_active"]
@@ -36,14 +35,6 @@ class Probe(typing.NamedTuple):
         return value
 
 
-def _digest(path: pathlib.Path) -> str:
-    result = hashlib.sha256()
-    with pathlib.Path(path).open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            result.update(chunk)
-    return result.hexdigest()
-
-
 def _same_bytes(left: pathlib.Path, right: pathlib.Path) -> bool:
     if not (left.is_file() and right.is_file()):
         return False
@@ -61,7 +52,7 @@ def _same_bytes(left: pathlib.Path, right: pathlib.Path) -> bool:
 
 def _pin_ok(path: pathlib.Path, expected: str) -> bool:
     try:
-        return path.is_file() and _digest(path) == expected
+        return path.is_file() and hashing.sha256_file(path) == expected
     except OSError:
         return False
 
@@ -70,7 +61,7 @@ def _loader_dir(prefix: pathlib.Path) -> pathlib.Path:
     return prefix / modloader.PREFIX_DIR
 
 
-def _runtime_ready(wine: typing.Optional[pathlib.Path]) -> Probe:
+def _runtime_ready(wine: pathlib.Path | None) -> Probe:
     if wine is None:
         return Probe(False, "Wine runtime not installed")
     return Probe(True, "Wine runtime present")
@@ -117,7 +108,7 @@ def _directx_ready(prefix: pathlib.Path) -> Probe:
     return Probe(False, "DirectX June 2010 runtimes missing")
 
 
-def _renderer_ready(prefix: pathlib.Path, wine: typing.Optional[pathlib.Path]) -> Probe:
+def _renderer_ready(prefix: pathlib.Path, wine: pathlib.Path | None) -> Probe:
     if wine is None:
         return Probe(False, "Renderer needs the runtime installed first")
     source = wine.parent.parent / "lib" / "d9vk" / "d3d9.dll"
@@ -210,14 +201,14 @@ def _game_ready(title: registry.Title, paths: hub_paths.TitlePaths, prefix: path
 _CD_KEY_PLACEHOLDERS = frozenset({"", "%cdkey%", "ask"})
 
 
-def install_key(ini: pathlib.Path) -> typing.Optional[str]:
+def install_key(ini: pathlib.Path) -> str | None:
     """The InstallKey value from the [TmForever] section of Nadeo.ini, or None."""
     try:
         text = ini.read_bytes().decode("latin-1")
     except OSError:
         return None
     section = ""
-    found: typing.Optional[str] = None
+    found: str | None = None
     for raw in text.splitlines():
         line = raw.strip()
         if not line or line.startswith(";"):
@@ -319,7 +310,7 @@ def outdated_launcher_note(used: str, current: str) -> str:
     )
 
 
-def _launcher_runtime_problem(paths: hub_paths.TitlePaths, title_id: str) -> typing.Optional[str]:
+def _launcher_runtime_problem(paths: hub_paths.TitlePaths, title_id: str) -> str | None:
     """The note for a launcher that uses another release's runtime, or None.
 
     install_app records the runtime path the shell computes by default,
@@ -340,7 +331,7 @@ def _launcher_runtime_problem(paths: hub_paths.TitlePaths, title_id: str) -> typ
     return outdated_launcher_note(used, current)
 
 
-def _app_probe(app: pathlib.Path, launcher_ok: bool, outdated: typing.Optional[str]) -> Probe:
+def _app_probe(app: pathlib.Path, launcher_ok: bool, outdated: str | None) -> Probe:
     if not _app_ready(app):
         return Probe(False, "")
     if not launcher_ok:
@@ -350,9 +341,7 @@ def _app_probe(app: pathlib.Path, launcher_ok: bool, outdated: typing.Optional[s
     return Probe(True, "")
 
 
-def probe(
-    title: registry.Title, paths: typing.Optional[hub_paths.TitlePaths] = None
-) -> typing.Dict[str, Probe]:
+def probe(title: registry.Title, paths: hub_paths.TitlePaths | None = None) -> dict[str, Probe]:
     """State items, exactly the ones the shell flows gate on, plus cdKey.
 
     cdKey gates only the hub's Play button; it is added once the game files

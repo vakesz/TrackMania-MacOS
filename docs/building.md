@@ -30,9 +30,18 @@ bundled inside the download.
   app wrappers, icons and the launcher payload, and `src/shell/lib/install/`
   holds installer steps. `src/shell/tools/` holds build and package scripts.
 - `src/swift/` holds the native hub UI. It calls `trackmania-mac hub snapshot`,
-  `trackmania-mac hub run` and `trackmania-mac hub migrate`; it does not duplicate install rules.
+  `trackmania-mac hub run`, `trackmania-mac hub migrate` and `trackmania-mac hub clean`;
+  it does not duplicate install rules.
 
 Generated runtime output belongs under `.build/` and is never a source input.
+
+## Python
+
+A source checkout needs Python 3.12 or newer. The `make` targets and the
+`trackmania-mac` CLI look for `python3.12`, `python3.13` or `python3.14` on `PATH`,
+then a uv-managed 3.12 (`uv python find 3.12`), then `python3`, and fail with
+"install Python 3.12 or newer" if the one they find is too old. The released app
+bundles its own CPython 3.12.14 (see [Build the native hub](#build-the-native-hub)).
 
 ## Validate a checkout
 
@@ -50,7 +59,7 @@ GitHub forms run nothing, Swift runs only the Swift jobs, and any path it has
 no rule for runs the scripts check.
 
 Run `make smoke` only from a checkout with a built runtime and initialized
-prefix, with Rosetta 2, Python 3 and network access for the HTTPS probe. Close
+prefix, with Rosetta 2, Python 3.12 or newer and network access for the HTTPS probe. Close
 the game and Settings app first; audio checks need a working output device.
 
 ## Build a runtime from source
@@ -175,15 +184,10 @@ each build, and prints nanoseconds per iteration. It uses no game files.
 it, and calls each function with deterministic random and edge-case inputs in PC24
 with all four rounding modes and in PC53. Every later build must give the same
 hash per function and mode as the first, or the gate fails. Each build is also
-compared with stock Rosetta, for information. The numbers in this paragraph are
-historical measurements taken against runtime 0.3.0, not results of the current
-build. The differences from stock predate
-the fast paths: runtime 0.3.0's translator (4e9c738 with the old patch) differs in
-125 of 1150 results, 0b7c5e5 with patch 0001 in 113, and patches 0002-0004 change
-none of them. No result that matched stock in 0.3.0 differs now. All remaining
-differences need inputs a race does not produce: angles of 2.7e9 radians and more
-(fsin, fcos and fptan match stock below that, checked with 30 million random
-angles), overflowing squares and degenerate camera frustums.
+compared with stock Rosetta, for information. The remaining differences need inputs
+a race does not produce: angles of 2.7e9 radians and more (fsin, fcos and fptan
+match stock below that, checked with 30 million random angles), overflowing squares
+and degenerate camera frustums.
 
 `--explain NAME` prints the values one function computes differently, with their
 inputs. Functions that need game state the harness does not set up are listed in

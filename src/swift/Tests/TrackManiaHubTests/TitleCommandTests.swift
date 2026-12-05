@@ -69,6 +69,31 @@ final class TitleCommandTests: XCTestCase {
         XCTAssertEqual(HubViewModel.help(.play, for: keyless), HubUIText.cdKeyRequired)
     }
 
+    func testLogsCommandNeedsAReportedFolder() {
+        let title = playable()
+        XCTAssertFalse(HubViewModel.isEnabled(.openLogsFolder, for: title, busy: false, pendingOpens: [], logsAvailable: false))
+        XCTAssertTrue(HubViewModel.isEnabled(.openLogsFolder, for: title, busy: false, pendingOpens: [], logsAvailable: true))
+    }
+
+    func testPlayIsOffWhileBusy() {
+        XCTAssertFalse(HubViewModel.isEnabled(.play, for: playable(), busy: true, pendingOpens: []))
+    }
+
+    func testQuitPrompt() {
+        XCTAssertNil(HubAppDelegate.quitPrompt(migrating: false, runningLabel: nil))
+        let move = HubAppDelegate.quitPrompt(migrating: true, runningLabel: nil)
+        XCTAssertEqual(move?.cancelsWork, false)
+        XCTAssertEqual(move?.cancel, "Keep Running")
+        let running = HubAppDelegate.quitPrompt(migrating: false, runningLabel: "Install")
+        XCTAssertEqual(running?.cancelsWork, true)
+    }
+
+    func testSettingsStatusBelongsToItsPane() {
+        let status = SettingsStatus(pane: .games, outcome: .done("Saved"))
+        XCTAssertEqual(status.pane, .games)
+        XCTAssertNotEqual(status, SettingsStatus(pane: .storage, outcome: .done("Saved")))
+    }
+
     func testEnabledRules() {
         let title = playable()
         let enabled = { (command: TitleCommand, busy: Bool, opens: Set<String>) in
@@ -115,6 +140,8 @@ final class TitleCommandTests: XCTestCase {
 
     func testInstallWithoutRuntimeAsksHowToGetIt() throws {
         let model = try model()
+        // The backend flags the install actions that need a runtime first.
+        let install = HubAction(id: "install", label: "Install", primary: true, kind: .install, runtimeChoice: true)
         let title = HubTitle(id: "t", name: "T", actions: [install])
         model.request(install, for: title)
         XCTAssertEqual(model.pendingRequest, .chooseRuntime(install, title))

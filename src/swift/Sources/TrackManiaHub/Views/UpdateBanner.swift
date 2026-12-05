@@ -19,7 +19,7 @@ struct UpdateBanner: View {
             HStack(spacing: HubSpacing.xSmall) {
                 Button("Download") { NSWorkspace.shared.open(info.url) }
                     .buttonStyle(.borderedProminent)
-                Button("Not Now", action: dismiss)
+                Button("Skip This Version", action: dismiss)
             }
             .controlSize(.small)
         }

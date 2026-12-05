@@ -117,9 +117,7 @@ class ReadTests(unittest.TestCase):
             'if test -z "${TRACKMANIA_MAC_TITLE:-}"; then export TRACKMANIA_MAC_TITLE=$(id); fi\n',
             'if test -z "${TRACKMANIA_MAC_AUDIO:-}"; then export TRACKMANIA_MAC_AUDIO=on; fi\n',
             'if test -z "${TRACKMANIA_MAC_TITLE:-}"; then export TRACKMANIA_MAC_TITLE=tmnf; fi\n'
-            + 'if test -z "${{{0}AUDIO:-}}"; then export {0}AUDIO=on; fi\n'.format(
-                legacy.ENV_PREFIX
-            ),
+            + f'if test -z "${{{legacy.ENV_PREFIX}AUDIO:-}}"; then export {legacy.ENV_PREFIX}AUDIO=on; fi\n',
         )
         for text in cases:
             with self.subTest(text=text):

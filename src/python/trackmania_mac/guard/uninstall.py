@@ -56,9 +56,7 @@ LOG_SUFFIXES = ("", ".1", ".2", ".3")
 # Always matched with fullmatch: "$" would also accept a trailing newline. An
 # earlier release's tombstones are recognised too and finished the same way.
 TOMBSTONE = re.compile(
-    r"\.(?P<name>.+)(?:{}|{})\.[0-9a-f]{{8}}".format(
-        re.escape(markers.TOMBSTONE_INFIX), re.escape(legacy.TOMBSTONE_INFIX)
-    )
+    rf"\.(?P<name>.+)(?:{re.escape(markers.TOMBSTONE_INFIX)}|{re.escape(legacy.TOMBSTONE_INFIX)})\.[0-9a-f]{{8}}"
 )
 MOUNTED = "is a mounted volume; unmount it first"
 GAME_SAVES_MOVED = "saves in the game folder; moved to the saves folder before removal"
@@ -66,7 +64,7 @@ UNFINISHED_SAVES = "saves from an unfinished uninstall"
 # plan exits with this status when nothing is left to remove.
 NOTHING_TO_REMOVE = 3
 
-Identity = typing.Tuple[int, int]
+Identity = tuple[int, int]
 
 
 class Entry(typing.NamedTuple):
@@ -78,15 +76,15 @@ class Entry(typing.NamedTuple):
     reason: str = ""
     # (st_dev, st_ino) of the path and of its parent when planned; removal
     # refuses to act on anything that no longer matches.
-    identity: typing.Optional[Identity] = None
-    parent: typing.Optional[Identity] = None
-    target: typing.Optional[Path] = None
+    identity: Identity | None = None
+    parent: Identity | None = None
+    target: Path | None = None
 
     def describe(self) -> str:
         if self.verb == "keep":
-            return "{} ({})".format(self.path, self.reason)
+            return f"{self.path} ({self.reason})"
         if self.verb == "restore":
-            return "{} ({}; moved back to {})".format(self.path, self.reason, self.target)
+            return f"{self.path} ({self.reason}; moved back to {self.target})"
         return str(self.path)
 
 
@@ -136,7 +134,7 @@ def _plain_absolute(value: str, what: str) -> Path:
         or any(part in (".", "..") for part in value.split("/"))
         or not _printable(value)
     ):
-        raise ValueError("Unsafe {} path: {!r}".format(what, value))
+        raise ValueError(f"Unsafe {what} path: {value!r}")
     return Path(value.rstrip("/") or "/")
 
 
@@ -152,7 +150,7 @@ def _same(left: Path, right: Path) -> bool:
         return False
 
 
-def load_titles() -> typing.Tuple[registry.Title, typing.List[registry.Title]]:
+def load_titles() -> tuple[registry.Title, list[registry.Title]]:
     """(this title, every registry entry), from TRACKMANIA_MAC_TITLES_DIR and the shipped registry.
 
     Fails closed: without every title, `limits` cannot prove that a removal
@@ -164,7 +162,7 @@ def load_titles() -> typing.Tuple[registry.Title, typing.List[registry.Title]]:
     if shipped.resolve() != directories[0].resolve():
         directories.append(shipped)
     current = None
-    titles: typing.List[registry.Title] = []
+    titles: list[registry.Title] = []
     for index, directory in enumerate(directories):
         loaded, schema_errors, unreadable = registry.load_registry(directory)
         problems = [f"{stem}: {message}" for stem, message in sorted(schema_errors.items())]
@@ -177,7 +175,7 @@ def load_titles() -> typing.Tuple[registry.Title, typing.List[registry.Title]]:
         if index == 0:
             current = next((title for title in loaded if title.id == title_id), None)
     if current is None:
-        raise ValueError("Unknown title: {}".format(title_id))
+        raise ValueError(f"Unknown title: {title_id}")
     return current, titles
 
 
@@ -189,7 +187,7 @@ def default_userdata(title: registry.Title, home: Path) -> Path:
     return hub_paths.default_userdata(title.id, home)
 
 
-def installer_cache_path(title: registry.Title, cache: Path) -> typing.Optional[Path]:
+def installer_cache_path(title: registry.Title, cache: Path) -> Path | None:
     """Mirror of _cache_installer_path in src/shell/lib/titles.sh (parity-tested)."""
     if not title.source_url:
         return None
@@ -200,16 +198,14 @@ def installer_cache_path(title: registry.Title, cache: Path) -> typing.Optional[
     return cache / "games" / title.id / name
 
 
-def download_cache_paths(
-    title: registry.Title, cache: Path
-) -> typing.List[typing.Tuple[Path, str]]:
+def download_cache_paths(title: registry.Title, cache: Path) -> list[tuple[Path, str]]:
     """(path, role) of every pinned download: the installer, updates, overlay, track pack.
 
     Mirrors _cache_installer_path and _cache_download_path in
     src/shell/lib/titles.sh (parity-tested). Extra downloads always sit in
     `games/<id>`; role is installer, update, overlay or track-pack.
     """
-    paths: typing.List[typing.Tuple[Path, str]] = []
+    paths: list[tuple[Path, str]] = []
     installer = installer_cache_path(title, cache)
     if installer is not None:
         paths.append((installer, "installer"))
@@ -222,7 +218,7 @@ def download_cache_paths(
     return paths
 
 
-def shared_cache_names() -> typing.Set[str]:
+def shared_cache_names() -> set[str]:
     """Files directly in the cache that every title uses (see common.sh)."""
     pins = registry.pins()
     return {
@@ -234,15 +230,16 @@ def shared_cache_names() -> typing.Set[str]:
     } | {modloader.archive_name(product, pins) for product in modloader.PRODUCTS}
 
 
-def log_names(title_id: str) -> typing.Set[str]:
-    """tmnf keeps play.log/configure.log; other titles use `<id>-<action>.log`."""
-    bases: typing.Tuple[str, ...] = ("play.log", "configure.log")
-    if title_id != "tmnf":
-        bases = tuple("{}-{}".format(title_id, base) for base in bases)
-    return {base + suffix for base in bases for suffix in LOG_SUFFIXES}
+def log_names(title_id: str) -> set[str]:
+    """A title's logs (hub_paths.log_name) and their rotated backups."""
+    return {
+        hub_paths.log_name(title_id, action) + suffix
+        for action in hub_paths.LOG_ACTIONS
+        for suffix in LOG_SUFFIXES
+    }
 
 
-def _chain(path: Path) -> typing.Set[Identity]:
+def _chain(path: Path) -> set[Identity]:
     """Identities of PATH (if it exists) and of every existing ancestor, symlinks followed."""
     found = set()
     for candidate in (path, *path.parents):
@@ -263,11 +260,11 @@ class Limits:
     def __init__(self, protected: typing.Sequence[Path], foreign: typing.Sequence[Path]):
         # A removal equals or contains a protected path exactly when its identity
         # is that path's own or one of its existing ancestors'.
-        self.containing: typing.Dict[Identity, Path] = {}
+        self.containing: dict[Identity, Path] = {}
         for path in protected:
             for identity in _chain(path):
                 self.containing.setdefault(identity, path)
-        self.foreign: typing.Dict[Identity, Path] = {}
+        self.foreign: dict[Identity, Path] = {}
         for area in foreign:
             try:
                 self.foreign[_identity(os.stat(area))] = area
@@ -278,16 +275,12 @@ class Limits:
         identity = entry.identity or _identity(os.lstat(entry.path))
         if identity in self.containing:
             raise ValueError(
-                "Refusing to remove {}: it is or contains {}, which is kept".format(
-                    entry.path, self.containing[identity]
-                )
+                f"Refusing to remove {entry.path}: it is or contains {self.containing[identity]}, which is kept"
             )
         for ancestor in _chain(entry.path.parent):
             if ancestor in self.foreign:
                 raise ValueError(
-                    "Refusing to remove {}: it belongs to another title ({})".format(
-                        entry.path, self.foreign[ancestor]
-                    )
+                    f"Refusing to remove {entry.path}: it belongs to another title ({self.foreign[ancestor]})"
                 )
 
 
@@ -332,7 +325,7 @@ def logs_dir(home: Path) -> Path:
 
 
 def tombstone_name(name: str) -> str:
-    return ".{}{}.{}".format(name, markers.TOMBSTONE_INFIX, secrets.token_hex(4))
+    return f".{name}{markers.TOMBSTONE_INFIX}.{secrets.token_hex(4)}"
 
 
 def has_marker(folder: Path, key: str) -> bool:
@@ -344,7 +337,7 @@ def has_marker(folder: Path, key: str) -> bool:
     return any(path.is_file() for path in names)
 
 
-def wrapper_executable(contents: Path) -> typing.Optional[Path]:
+def wrapper_executable(contents: Path) -> Path | None:
     """The executable a wrapper's Info.plist names, when it is ours and exists.
 
     Ours means this release's name or an earlier release's; a wrapper written
@@ -367,7 +360,7 @@ def wrapper_executable(contents: Path) -> typing.Optional[Path]:
     return None
 
 
-def bundle_ids(title: registry.Title, kind: str) -> typing.Set[str]:
+def bundle_ids(title: registry.Title, kind: str) -> set[str]:
     """The identifiers this title's app of KIND carries now or carried before."""
     if kind == "game-app":
         found = {title.bundle_id_game, title.legacy_bundle_id_game}
@@ -376,7 +369,7 @@ def bundle_ids(title: registry.Title, kind: str) -> typing.Set[str]:
     return {identifier for identifier in found if identifier}
 
 
-def leftover_entries(directory: Path, name: str, kind: str) -> typing.List[Entry]:
+def leftover_entries(directory: Path, name: str, kind: str) -> list[Entry]:
     """Tombstones of NAME that an interrupted uninstall left in DIRECTORY.
 
     Names compare casefolded: a tombstone keeps the spelling the folder was
@@ -399,8 +392,8 @@ def leftover_entries(directory: Path, name: str, kind: str) -> typing.List[Entry
 
 
 def app_entry(
-    value: str, title: registry.Title, kind: str, root: typing.Optional[Path] = None
-) -> typing.Optional[Entry]:
+    value: str, title: registry.Title, kind: str, root: Path | None = None
+) -> Entry | None:
     """Remove only our complete wrapper for this title; anything else is kept.
 
     Its name is the one the title's app-name file in ROOT (the title root by
@@ -410,7 +403,7 @@ def app_entry(
     current = names.effective(title, root if root is not None else hub_paths.title_root(title.id))
     expected = current.game if kind == "game-app" else current.settings
     if path.name != expected:
-        raise ValueError("App path {} does not end in {}".format(path, expected))
+        raise ValueError(f"App path {path} does not end in {expected}")
     if not os.path.lexists(path):
         return None
     contents = path / "Contents"
@@ -435,13 +428,13 @@ def app_entry(
         return _keep(kind, path, "not an app this hub installed")
     if identifier not in bundle_ids(title, kind):
         # The identifier comes from a file anyone could have written: repr() it.
-        return _keep(kind, path, "belongs to another app ({!r})".format(identifier))
+        return _keep(kind, path, f"belongs to another app ({identifier!r})")
     if not _owned(path):
         return _keep(kind, path, "owned by another user")
     return _remove(kind, path.parent.resolve(strict=True) / path.name)
 
 
-def launcher_entry(value: str, support: Path, title: registry.Title) -> typing.Optional[Entry]:
+def launcher_entry(value: str, support: Path, title: registry.Title) -> Entry | None:
     path = _plain_absolute(value, "launcher")
     if not os.path.lexists(path):
         return None
@@ -462,9 +455,9 @@ def _regular_file(path: Path) -> bool:
     return stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
 
 
-def _installer_files(directory: Path, name: str) -> typing.List[Entry]:
+def _installer_files(directory: Path, name: str) -> list[Entry]:
     """NAME and its `.partial.XXXXXX` downloads in DIRECTORY (see download_verified)."""
-    partial = re.compile(r"{}\.partial\.[A-Za-z0-9]{{6}}".format(re.escape(name)))
+    partial = re.compile(rf"{re.escape(name)}\.partial\.[A-Za-z0-9]{{6}}")
     entries = []
     for child in sorted(os.listdir(directory)):
         if child != name and not partial.fullmatch(child):
@@ -477,7 +470,7 @@ def _installer_files(directory: Path, name: str) -> typing.List[Entry]:
     return entries
 
 
-def cache_entries(title: registry.Title, cache: Path) -> typing.List[Entry]:
+def cache_entries(title: registry.Title, cache: Path) -> list[Entry]:
     """The title's cached downloads, their partial downloads and the unpacked staging.
 
     tmnf's installer sits directly in the shared cache. Other installers, and
@@ -492,11 +485,11 @@ def cache_entries(title: registry.Title, cache: Path) -> typing.List[Entry]:
     if (target is None and not extras) or not os.path.lexists(cache) or cache.is_symlink():
         return []
     name = target.name if target is not None else None
-    entries: typing.List[Entry] = []
+    entries: list[Entry] = []
     names = ([name] if name else []) + extras
     if title.id == "tmnf":
         if not name or name in shared_cache_names():
-            raise ValueError("The cached installer name {!r} is shared by every title".format(name))
+            raise ValueError(f"The cached installer name {name!r} is shared by every title")
         resolved_cache = managed_paths.safe_path(str(cache))
         entries = _installer_files(resolved_cache, name) if resolved_cache.is_dir() else []
         if not extras:
@@ -528,7 +521,7 @@ def cache_entries(title: registry.Title, cache: Path) -> typing.List[Entry]:
     return entries
 
 
-def log_entries(title: registry.Title, home: Path) -> typing.List[Entry]:
+def log_entries(title: registry.Title, home: Path) -> list[Entry]:
     """Exact per-title log names and diagnostics reports; launch locks stay."""
     directory = logs_dir(home)
     if not os.path.lexists(directory):
@@ -536,7 +529,7 @@ def log_entries(title: registry.Title, home: Path) -> typing.List[Entry]:
     if directory.is_symlink() or not directory.is_dir():
         return [_keep("logs", directory, "the logs folder is not a plain folder")]
     names = log_names(title.id)
-    report = re.compile(r"diagnostics-{}-\d{{8}}-\d{{6}}\.zip".format(re.escape(title.id)))
+    report = re.compile(rf"diagnostics-{re.escape(title.id)}-\d{{8}}-\d{{6}}\.zip")
     resolved = managed_paths.safe_path(str(directory))
     entries = []
     for child in sorted(os.listdir(resolved)):
@@ -550,8 +543,8 @@ def log_entries(title: registry.Title, home: Path) -> typing.List[Entry]:
     return entries
 
 
-def icon_entry(title: registry.Title, support: Path) -> typing.Optional[Entry]:
-    path = support / "icons" / "{}.icns".format(title.id)
+def icon_entry(title: registry.Title, support: Path) -> Entry | None:
+    path = support / "icons" / f"{title.id}.icns"
     if not os.path.lexists(path):
         return None
     if path.is_symlink() or not _regular_file(path):
@@ -559,7 +552,7 @@ def icon_entry(title: registry.Title, support: Path) -> typing.Optional[Entry]:
     return _remove("icon", managed_paths.safe_path(str(path)))
 
 
-def app_name_entry(root: Path) -> typing.Optional[Entry]:
+def app_name_entry(root: Path) -> Entry | None:
     """The title's app-name file (trackmania_mac.app.names), a plain file only."""
     path = root / names.FILE
     if not os.path.lexists(path):
@@ -569,19 +562,19 @@ def app_name_entry(root: Path) -> typing.Optional[Entry]:
     return _remove("app-name", path.parent.resolve(strict=True) / path.name)
 
 
-def _external_saves(prefix: Path, userdata: Path, warnings: typing.List[str]) -> typing.List[Entry]:
+def _external_saves(prefix: Path, userdata: Path, warnings: list[str]) -> list[Entry]:
     """Documents locations outside the prefix and UserData: reported, never removed."""
-    locations: typing.List[Path] = []
+    locations: list[Path] = []
     try:
         locations += list(managed_paths.profile_documents(prefix))
     except (OSError, ValueError) as error:
-        warnings.append("Could not list the prefix's Documents folders ({}).".format(error))
+        warnings.append(f"Could not list the prefix's Documents folders ({error}).")
     try:
         locations += managed_paths.redirected_documents(prefix)
     except (OSError, ValueError) as error:
         warnings.append(
-            "Could not read where the prefix keeps Documents ({}). Files outside the prefix "
-            "and the saves folder are never removed.".format(error)
+            f"Could not read where the prefix keeps Documents ({error}). Files outside the prefix "
+            "and the saves folder are never removed."
         )
     own = set()
     for path in (prefix, userdata):
@@ -589,8 +582,8 @@ def _external_saves(prefix: Path, userdata: Path, warnings: typing.List[str]) ->
             own.add(_identity(os.stat(path)))
         except OSError:
             continue
-    entries: typing.List[Entry] = []
-    seen: typing.Set[Identity] = set()
+    entries: list[Entry] = []
+    seen: set[Identity] = set()
     for location in locations:
         try:
             resolved = location.resolve(strict=True)
@@ -610,9 +603,9 @@ def prefix_entries(
     userdata_value: str,
     title: registry.Title,
     include_saves: bool,
-    warnings: typing.List[str],
+    warnings: list[str],
     move_game_saves: bool = False,
-) -> typing.List[Entry]:
+) -> list[Entry]:
     if not os.path.lexists(prefix_value.rstrip("/") or "/"):
         return []
     if not include_saves:
@@ -642,7 +635,7 @@ def userdata_entries(
     titles: typing.Sequence[registry.Title],
     home: Path,
     include_saves: bool,
-) -> typing.List[Entry]:
+) -> list[Entry]:
     """The whole default UserData folder: it is this title's Windows Documents folder.
 
     save_dirs overlap between titles (tmu also lists TmForever), so removing
@@ -655,15 +648,15 @@ def userdata_entries(
     if not include_saves:
         return [_keep("saves", path, "saves are kept")]
     if path.is_symlink():
-        raise ValueError("The saves folder is a symlink: {}".format(path))
+        raise ValueError(f"The saves folder is a symlink: {path}")
     resolved = managed_paths.safe_path(value)
     if not _same(resolved, default_userdata(title, home)):
         raise ValueError(
-            "Your saves are in a custom folder ({}) that this uninstall does not remove. "
-            "Remove it yourself, or uninstall without removing saves.".format(path)
+            f"Your saves are in a custom folder ({path}) that this uninstall does not remove. "
+            "Remove it yourself, or uninstall without removing saves."
         )
     if not resolved.is_dir() or not _owned(resolved):
-        raise ValueError("The saves folder is not a folder you own: {}".format(path))
+        raise ValueError(f"The saves folder is not a folder you own: {path}")
     ours = _identity(os.stat(resolved))
     for other in titles:
         if other.id == title.id:
@@ -677,15 +670,13 @@ def userdata_entries(
             documents += managed_paths.redirected_documents(other_prefix)
             chains = [_chain(location.resolve(strict=True)) for location in documents]
         except (OSError, ValueError) as error:
-            raise ValueError(
-                "Cannot check whether {} uses {}: {}".format(other.name, path, error)
-            ) from error
+            raise ValueError(f"Cannot check whether {other.name} uses {path}: {error}") from error
         if any(ours in chain for chain in chains):
-            raise ValueError("{} also keeps its saves in {}".format(other.name, path))
+            raise ValueError(f"{other.name} also keeps its saves in {path}")
     return [_remove("saves", resolved)]
 
 
-def _saves_kept(found: typing.List[Entry], name: str) -> typing.List[Entry]:
+def _saves_kept(found: list[Entry], name: str) -> list[Entry]:
     """Keeping saves never deletes them: an unfinished uninstall's saves go back.
 
     The first saves tombstone is renamed back to NAME (the canonical "UserData")
@@ -694,8 +685,8 @@ def _saves_kept(found: typing.List[Entry], name: str) -> typing.List[Entry]:
     reached through a symlink or a root spelled in another case still names
     the same folder.
     """
-    entries: typing.List[Entry] = []
-    taken: typing.Optional[bool] = None
+    entries: list[Entry] = []
+    taken: bool | None = None
     for entry in found:
         target = entry.path.parent / name
         if taken is None:
@@ -719,7 +710,7 @@ def _leftovers(
     launcher: Path,
     support: Path,
     include_saves: bool,
-) -> typing.List[Entry]:
+) -> list[Entry]:
     """Tombstones of every folder this title's uninstall renames before deleting.
 
     Each kind is looked for only where its live folder would pass that
@@ -781,12 +772,10 @@ def _other_titles_documents(
             documents += managed_paths.redirected_documents(other_prefix)
             chains = [_chain(location.resolve(strict=True)) for location in documents]
         except (OSError, ValueError) as error:
-            raise ValueError(
-                "Cannot check where {} keeps its saves: {}".format(other.name, error)
-            ) from error
+            raise ValueError(f"Cannot check where {other.name} keeps its saves: {error}") from error
         for entry in removals:
             if any(entry.identity in chain for chain in chains):
-                raise ValueError("{} keeps its saves inside {}".format(other.name, entry.path))
+                raise ValueError(f"{other.name} keeps its saves inside {entry.path}")
 
 
 def plan(
@@ -798,10 +787,10 @@ def plan(
     support: str,
     cache: str,
     include_saves: bool = False,
-    warnings: typing.Optional[typing.List[str]] = None,
+    warnings: list[str] | None = None,
     move_game_saves: bool = False,
-    root: typing.Optional[str] = None,
-) -> typing.List[Entry]:
+    root: str | None = None,
+) -> list[Entry]:
     """Validate every path and return what to remove and what is kept, in removal order.
 
     Raises ValueError/OSError/RuntimeError (or RegistryError) when anything is
@@ -826,7 +815,7 @@ def plan(
     bounds = limits(
         title, titles, home, support_path, cache_path.resolve(), app_path.parent.resolve()
     )
-    entries: typing.List[Entry] = []
+    entries: list[Entry] = []
     for value, kind in ((app, "game-app"), (settings_app, "settings-app")):
         entry = app_entry(value, title, kind, root_path)
         if entry is not None:
@@ -864,14 +853,14 @@ def plan(
         # Fail closed: a resolved path or reason that could break a line of
         # output is never shown, let alone removed.
         if not _printable(str(entry.path)) or not _printable(entry.reason):
-            raise ValueError("Unsafe path in the uninstall plan: {!r}".format(str(entry.path)))
+            raise ValueError(f"Unsafe path in the uninstall plan: {str(entry.path)!r}")
         if entry.verb != "keep":
             bounds.check(entry)
     _other_titles_documents(entries, title, titles, home)
     return entries
 
 
-def mounted_inside(path: Path) -> typing.Optional[Path]:
+def mounted_inside(path: Path) -> Path | None:
     """The first folder inside PATH that is another volume's mount point, if any."""
     device = os.lstat(path).st_dev
     for root, directories, _files in os.walk(path, followlinks=False):
@@ -887,9 +876,7 @@ def _contains_mount(entry: Entry) -> Entry:
     found = mounted_inside(entry.path)
     if found is None:
         return entry
-    return _keep(
-        entry.kind, entry.path, "contains a mounted volume at {}; unmount it first".format(found)
-    )
+    return _keep(entry.kind, entry.path, f"contains a mounted volume at {found}; unmount it first")
 
 
 def _same_volume(directory: int, parent: Path, name: str, device: int) -> None:
@@ -902,30 +889,19 @@ def _same_volume(directory: int, parent: Path, name: str, device: int) -> None:
         for child in directories + files:
             if os.stat(child, dir_fd=root_fd, follow_symlinks=False).st_dev != device:
                 raise ValueError(
-                    "{} contains a mounted volume at {}; unmount it first".format(
-                        parent / name, parent / root / child
-                    )
+                    f"{parent / name} contains a mounted volume at {parent / root / child}; unmount it first"
                 )
 
 
 def _delete_tree(directory: int, parent: Path, name: str, expected: Identity) -> None:
-    """Delete folder NAME inside the open DIRECTORY, which holds it under that name."""
-    if sys.version_info >= (3, 11):
-        # Fully descriptor-relative: no path is resolved again after the checks.
-        if _identity(os.stat(name, dir_fd=directory, follow_symlinks=False)) != expected:
-            raise ValueError("{} changed after it was checked".format(parent / name))
-        _same_volume(directory, parent, name, expected[0])
-        shutil.rmtree(name, dir_fd=directory)
-        return
-    # Python 3.9 and 3.10 have no rmtree(dir_fd=). The identity is checked by path
-    # immediately before; rmtree itself never follows symlinks inside the tree.
-    # Residual risk: a same-user process swapping an ancestor of PARENT between
-    # this check and rmtree's own open. The bundled Python (3.12) takes the
-    # branch above.
+    """Delete folder NAME inside the open DIRECTORY, which holds it under that name.
+
+    Fully descriptor-relative: no path is resolved again after the checks.
+    """
+    if _identity(os.stat(name, dir_fd=directory, follow_symlinks=False)) != expected:
+        raise ValueError(f"{parent / name} changed after it was checked")
     _same_volume(directory, parent, name, expected[0])
-    if _identity(os.lstat(parent / name)) != expected:
-        raise ValueError("{} changed after it was checked".format(parent / name))
-    shutil.rmtree(parent / name)
+    shutil.rmtree(name, dir_fd=directory)
 
 
 def _apply(entry: Entry) -> bool:
@@ -938,21 +914,19 @@ def _apply(entry: Entry) -> bool:
     try:
         parent_info = os.fstat(descriptor)
         if _identity(parent_info) != entry.parent:
-            raise ValueError("{} changed after it was checked".format(parent))
+            raise ValueError(f"{parent} changed after it was checked")
         try:
             info = os.stat(entry.path.name, dir_fd=descriptor, follow_symlinks=False)
         except FileNotFoundError:
             return False
         if _identity(info) != entry.identity:
-            raise ValueError("{} changed after it was checked".format(entry.path))
+            raise ValueError(f"{entry.path} changed after it was checked")
         if info.st_dev != parent_info.st_dev:
             # A mount point: deleting its contents would empty the whole volume.
-            raise ValueError("{} {}".format(entry.path, MOUNTED))
+            raise ValueError(f"{entry.path} {MOUNTED}")
         if entry.verb == "restore":
             if entry.target is None or entry.target.parent != parent:
-                raise ValueError(
-                    "Cannot restore {}: its target is not beside it".format(entry.path)
-                )
+                raise ValueError(f"Cannot restore {entry.path}: its target is not beside it")
             try:
                 os.stat(entry.target.name, dir_fd=descriptor, follow_symlinks=False)
             except FileNotFoundError:
@@ -989,7 +963,7 @@ def _apply(entry: Entry) -> bool:
 
 def remove(
     entries: typing.Sequence[Entry],
-    report: typing.Optional[typing.Callable[[str], None]] = None,
+    report: typing.Callable[[str], None] | None = None,
 ) -> int:
     """Carry out every planned entry in order and report each; returns how many acted."""
     report = report or print
@@ -1000,13 +974,13 @@ def remove(
     done = 0
     for entry in entries:
         if entry.verb == "keep":
-            report("Kept {}".format(entry.describe()))
+            report(f"Kept {entry.describe()}")
         elif _apply(entry):
             done += 1
             if entry.verb == "restore":
-                report("Restored {} from an unfinished uninstall".format(entry.target))
+                report(f"Restored {entry.target} from an unfinished uninstall")
             else:
-                report("Removed {}".format(entry.path))
+                report(f"Removed {entry.path}")
     return done
 
 
@@ -1024,13 +998,13 @@ PREVIEW_LABELS = {
 REMOVABLE_KINDS = ("prefix", "game-app", "settings-app", "launcher", "leftover")
 
 
-def preview(title: registry.Title, paths: "TitlePaths") -> dict:
+def preview(title: registry.Title, paths: TitlePaths) -> dict:
     """What an uninstall would remove, for the hub dialog. Never raises.
 
     Existence and marker checks only; `plan` performs the full validation
     (save-tree walk, nesting, registry completeness) when the action runs.
     """
-    items: typing.List[dict] = []
+    items: list[dict] = []
 
     def add(kind: str, path: Path) -> None:
         items.append({"kind": kind, "label": PREVIEW_LABELS[kind], "path": str(path)})
@@ -1102,7 +1076,7 @@ def removable(removal: dict) -> bool:
     )
 
 
-def main(argv: typing.Optional[typing.List[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("command", choices=("plan", "remove"))
     parser.add_argument("--include-saves", action="store_true")
@@ -1115,7 +1089,7 @@ def main(argv: typing.Optional[typing.List[str]] = None) -> int:
     args = parser.parse_args(argv)
     if args.move_game_saves and (args.command != "plan" or args.include_saves):
         parser.error("--move-game-saves only describes a plan that keeps saves")
-    warnings: typing.List[str] = []
+    warnings: list[str] = []
     try:
         entries = plan(
             args.prefix,
@@ -1132,7 +1106,7 @@ def main(argv: typing.Optional[typing.List[str]] = None) -> int:
         )
         for warning in warnings:
             shown = warning if _printable(warning) else repr(warning)
-            print("warning: {}".format(shown), file=sys.stderr)
+            print(f"warning: {shown}", file=sys.stderr)
         if args.command == "remove":
             if not remove(entries):
                 print("Nothing was left to remove.")
@@ -1140,9 +1114,7 @@ def main(argv: typing.Optional[typing.List[str]] = None) -> int:
     except (OSError, ValueError, RuntimeError, registry.RegistryError) as error:
         message = str(error)
         # File names inside a prefix reach messages; never print them raw.
-        print(
-            "error: {}".format(message if _printable(message) else repr(message)), file=sys.stderr
-        )
+        print(f"error: {message if _printable(message) else repr(message)}", file=sys.stderr)
         return 1
     removals = [entry for entry in entries if entry.verb == "remove"]
     restores = [entry for entry in entries if entry.verb == "restore"]
@@ -1153,15 +1125,15 @@ def main(argv: typing.Optional[typing.List[str]] = None) -> int:
     if removals:
         print("This removes:")
         for entry in removals:
-            print("  {}".format(entry.describe()))
+            print(f"  {entry.describe()}")
     if restores:
         print("This restores:")
         for entry in restores:
-            print("  {}".format(entry.describe()))
+            print(f"  {entry.describe()}")
     if kept:
         print("This keeps:")
         for entry in kept:
-            print("  {}".format(entry.describe()))
+            print(f"  {entry.describe()}")
     return 0
 
 

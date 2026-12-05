@@ -1,7 +1,8 @@
 """Names of earlier releases that installed files or a user's environment may still carry.
 
-Recognising them lives here alone; src/shell/lib/legacy.sh holds the shell side.
-tests/test_naming.py allows these names in the two files only.
+Recognising them lives here alone; src/shell/lib/legacy.sh holds the shell side and
+src/swift/Sources/TrackManiaHub/HubLegacy.swift the hub's. tests/test_naming.py allows
+these names in those three files only.
 """
 
 from __future__ import annotations
@@ -16,14 +17,22 @@ NEW_ENV_PREFIX = "TRACKMANIA_MAC_"
 # Internal names an earlier release passed between its own processes: dropped.
 INTERNAL_ENV = ("OPERATION_FD", "APP_OPERATION_FD", "MIGRATION_CHECKED", "RELOCATION_MAP")
 INTERNAL_ENV_PREFIXES = ("TITLE_",)
-# An installed launcher of an earlier release: its Python package and CLI.
-PYTHON_PACKAGE = "tmnf"
+# The CLI an installed launcher of an earlier release runs.
 CLI_NAME = "tmnf"
+# Folders of earlier releases under the home folder (guard/relocate.py moves them).
+# Runtime, launchers and icons.
+SUPPORT_DIR = ("Library", "Application Support", "TMNF")
+# Downloads.
+CACHE_DIR = ("Library", "Caches", "TMNF")
+# Logs.
+LOGS_DIR = ("Library", "Logs", "TMNF")
+# Holds each title's prefix and saves, at its registry legacy_prefix_subdir.
+GAMES_DIR = "Games"
 
 
 def adopt_settings(
-    environ: typing.Optional[typing.MutableMapping[str, str]] = None,
-    stream: typing.Optional[typing.TextIO] = None,
+    environ: typing.MutableMapping[str, str] | None = None,
+    stream: typing.TextIO | None = None,
 ) -> None:
     """Map each TMNF_X to TRACKMANIA_MAC_X (the new name wins), say so once, unset TMNF_X.
 
@@ -39,10 +48,10 @@ def adopt_settings(
             continue
         new = NEW_ENV_PREFIX + rest
         if new in environ:
-            print("warning: {} is ignored because {} is set.".format(old, new), file=stream)
+            print(f"warning: {old} is ignored because {new} is set.", file=stream)
         else:
             environ[new] = value
-            print("warning: {} is now {}; the old name still works.".format(old, new), file=stream)
+            print(f"warning: {old} is now {new}; the old name still works.", file=stream)
 
 
 # Markers of earlier releases, by the name of this release's constant in
@@ -67,8 +76,6 @@ RELINK_INFIX = ".tmnf-relink"
 OPERATION_LOCK_SUFFIX = ".tmnf-operation.lock"
 # Bundle identifier of the shared launcher app of the first releases.
 LAUNCHER_APP_ID = "local.tmnf.launcher"
-# The hub app's own bundle identifier before this release.
-HUB_BUNDLE_ID = "local.tmnf.hub"
 # Session line prefixes earlier releases wrote; logs and their backups still hold them.
 LOG_STATE = "tmnf-state:"
 LOG_MAP = "tmnf-map:"

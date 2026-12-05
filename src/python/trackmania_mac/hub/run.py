@@ -11,7 +11,7 @@ Only set-defaults accepts --window-size, --audio, --x87, --resolution and
 --frame-rate; it records them in the title's installed launcher (trackmania-mac
 defaults), which checks them. --resolution and --frame-rate need a launcher
 that applies them (launchOptions.presetsReady), and --resolution other than
-game a title whose settings file the hub can change (resolutionSupported).
+game needs a title whose settings file the hub can change (resolutionSupported).
 Only rename-apps accepts --app-name NAME or --reset-app-name, exactly one of
 them; it renames the title's installed apps (trackmania-mac rename-apps).
 Only import accepts --track-pack on|off, and only for a title with a track pack;
@@ -47,7 +47,6 @@ LAUNCH_FLAGS = ("--window-size", "--audio", "--x87", "--resolution", "--frame-ra
 PRESET_FLAGS = ("--resolution", "--frame-rate")
 LAUNCH_FLAG_NAMES = "--window-size, --audio, --x87, --resolution or --frame-rate"
 CLEAN_KINDS = ("downloads", "runtimes", "logs")
-RUNTIME_ACTIONS = ("install", "install-platform")
 # Runtime inputs the hub never takes from its own environment.
 RUNTIME_ENV = (
     "TRACKMANIA_MAC_RUNTIME_SOURCE",
@@ -60,15 +59,11 @@ TRACK_PACK_CHOICES = ("on", "off")
 
 def _scrubbed_env(
     title_id: str,
-    runtime: typing.Optional[str] = None,
-    track_pack: typing.Optional[str] = None,
-) -> typing.Dict[str, str]:
+    runtime: str | None = None,
+    track_pack: str | None = None,
+) -> dict[str, str]:
     # The same allowlist paths.compute ignores, so hub state and actions agree.
-    env = {
-        key: value
-        for key, value in os.environ.items()
-        if key not in hub_paths.TITLE_ENV and key not in RUNTIME_ENV
-    }
+    env = _shared_env()
     env["TRACKMANIA_MAC_TITLE"] = title_id
     if runtime is not None:
         env["TRACKMANIA_MAC_RUNTIME_SOURCE"] = runtime
@@ -84,16 +79,16 @@ def die(message: str) -> typing.NoReturn:
 
 def _exec(
     script: pathlib.Path,
-    argv: typing.List[str],
+    argv: list[str],
     title_id: str,
-    runtime: typing.Optional[str] = None,
-    track_pack: typing.Optional[str] = None,
+    runtime: str | None = None,
+    track_pack: str | None = None,
 ) -> typing.NoReturn:
     command = ["/bin/bash", str(script), *argv]
     os.execve("/bin/bash", command, _scrubbed_env(title_id, runtime, track_pack))
 
 
-def _shared_env() -> typing.Dict[str, str]:
+def _shared_env() -> dict[str, str]:
     """The environment of a command that is not per title."""
     return {
         key: value
@@ -106,8 +101,7 @@ def _shared_env() -> typing.Dict[str, str]:
 
 def migrate() -> typing.NoReturn:
     """Move every title's files out of the folders of earlier releases."""
-    cli = _project_script("src", "shell", "cli", hub_paths.CLI_NAME)
-    os.execve("/bin/bash", ["/bin/bash", str(cli), "migrate"], _shared_env())
+    os.execve("/bin/bash", ["/bin/bash", str(_cli()), "migrate"], _shared_env())
 
 
 def _require_moved() -> None:
@@ -124,12 +118,20 @@ def clean(kind: str) -> typing.NoReturn:
     if kind not in CLEAN_KINDS:
         die(f"Unknown cleanup '{kind}': use downloads, runtimes or logs.")
     _require_moved()
-    cli = _project_script("src", "shell", "cli", hub_paths.CLI_NAME)
-    os.execve("/bin/bash", ["/bin/bash", str(cli), "clean", kind], _shared_env())
+    os.execve("/bin/bash", ["/bin/bash", str(_cli()), "clean", kind], _shared_env())
 
 
 def _project_script(*parts: str) -> pathlib.Path:
     return registry.project_dir().joinpath(*parts)
+
+
+def _cli() -> pathlib.Path:
+    """The trackmania-mac command of this checkout or bundle."""
+    return _project_script("src", "shell", "cli", hub_paths.CLI_NAME)
+
+
+def _install_script() -> pathlib.Path:
+    return _project_script("src", "shell", "cli", "install.sh")
 
 
 def available_action_ids(title: registry.Title) -> set:
@@ -143,13 +145,13 @@ def available_action_ids(title: registry.Title) -> set:
 def run(
     title_id: str,
     action_id: str,
-    source: typing.Optional[str],
-    runtime: typing.Optional[str] = None,
+    source: str | None,
+    runtime: str | None = None,
     include_saves: bool = False,
-    launch_options: typing.Optional[typing.Dict[str, str]] = None,
-    app_name: typing.Optional[str] = None,
+    launch_options: dict[str, str] | None = None,
+    app_name: str | None = None,
     reset_app_name: bool = False,
-    track_pack: typing.Optional[str] = None,
+    track_pack: str | None = None,
 ) -> typing.NoReturn:
     title = registry.get(title_id)  # Registry-level validation with a precise message.
     options = {flag: value for flag, value in (launch_options or {}).items() if value is not None}
@@ -169,7 +171,7 @@ def run(
     elif source is not None:
         die(f"Action {action_id} does not accept --source.")
     if runtime is not None:
-        if action_id not in RUNTIME_ACTIONS:
+        if action_id not in hub_snapshot.RUNTIME_ACTIONS:
             die(f"Action {action_id} does not accept --runtime.")
         if runtime not in RUNTIME_SOURCES:
             die(f"Invalid --runtime '{runtime}': expected download or build.")
@@ -206,11 +208,11 @@ def run(
             "Refresh the hub and finish prerequisite steps."
         )
 
-    cli = _project_script("src", "shell", "cli", hub_paths.CLI_NAME)
+    cli = _cli()
     if action_id == "install":
-        _exec(_project_script("src", "shell", "cli", "install.sh"), [], title_id, runtime)
+        _exec(_install_script(), [], title_id, runtime)
     if action_id == "install-platform":
-        _exec(_project_script("src", "shell", "cli", "install.sh"), ["setup"], title_id, runtime)
+        _exec(_install_script(), ["setup"], title_id, runtime)
     if action_id == "update":
         _exec(cli, ["update"], title_id)
     if action_id == "install-apps":
@@ -231,7 +233,7 @@ def run(
     die(f"Unsupported hub action: {action_id}")
 
 
-def _set_defaults(title: registry.Title, options: typing.Dict[str, str]) -> typing.NoReturn:
+def _set_defaults(title: registry.Title, options: dict[str, str]) -> typing.NoReturn:
     if not options:
         die("Choose at least one of --window-size, --audio, --x87, --resolution and --frame-rate.")
     payload = hub_snapshot.contained_payload(title)
@@ -250,10 +252,10 @@ def _set_defaults(title: registry.Title, options: typing.Dict[str, str]) -> typi
     for flag in LAUNCH_FLAGS:
         if flag in options:
             argv += [flag, options[flag]]
-    _exec(_project_script("src", "shell", "cli", hub_paths.CLI_NAME), argv, title.id)
+    _exec(_cli(), argv, title.id)
 
 
-def _rename_apps(title: registry.Title, name: typing.Optional[str]) -> typing.NoReturn:
+def _rename_apps(title: registry.Title, name: str | None) -> typing.NoReturn:
     """Rename the title's installed apps to NAME, or back to the registry's for None."""
     payload = hub_snapshot.contained_payload(title)
     if payload.get("error"):
@@ -264,4 +266,4 @@ def _rename_apps(title: registry.Title, name: typing.Optional[str]) -> typing.No
     if not current["editable"]:
         die(current["reason"])
     argv = ["rename-apps", "--reset" if name is None else f"--name={name}"]
-    _exec(_project_script("src", "shell", "cli", hub_paths.CLI_NAME), argv, title.id)
+    _exec(_cli(), argv, title.id)

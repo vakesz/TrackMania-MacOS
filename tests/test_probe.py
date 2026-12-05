@@ -330,6 +330,7 @@ class SmokeScripts(unittest.TestCase):
                         ("1", "1", None, None),
                         ("0", "0", "5", None),
                     ],
+                    strict=False,
                 ):
                     self.assertEqual(call["args"][0], "--cooperative")
                     self.assertEqual(call["storm_pc24"], "1")

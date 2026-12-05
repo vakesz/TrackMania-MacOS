@@ -18,14 +18,17 @@ help:
 	@echo 'make package     Write runtime and source release archives'
 	@echo 'make appbundle   Build and sign the native TrackMania Mac hub'
 	@echo 'make zip         Create the distributable native hub .app.zip'
-	@echo 'make install     Install the runtime, game and Applications launchers (RUNTIME=auto|download|build)'
+	@echo 'make install     Install the runtime, game and Applications launchers (RUNTIME=auto|download|build);'
+	@echo '                  the apps keep the Python of a hub-installed launcher, or cannot start'
 	@echo 'make play        Play with Competition Patch and all runtime fixes'
 	@echo 'make diag        Play with session diagnostics, then report frame rate by game state'
+	@echo '                  (diag and report follow TRACKMANIA_MAC_TITLE)'
 	@echo 'make report      Report the last diagnostic session again'
 	@echo 'make configure   Open the original graphics/settings launcher'
 	@echo 'make doctor      Check the installed game and runtime'
 	@echo 'make stop        Stop Wine processes in the selected prefix'
-	@echo 'make app         Install the game and settings apps in Applications'
+	@echo 'make app         Install the game and settings apps in Applications (they need a bundled'
+	@echo '                  Python, kept from a hub-installed launcher)'
 	@echo 'make setup       Install runtime, prefix and DirectX without the game (RUNTIME=...)'
 	@echo 'make check       Validate scripts and run offline regression tests'
 	@echo '                  (check-scripts and check-swift run each half)'
@@ -52,13 +55,9 @@ setup:
 play configure doctor stop app:
 	./src/shell/cli/trackmania-mac $@
 
-# The session log is the apps' play log, written directly to the file.
-diag:
-	@TRACKMANIA_MAC_DIAG=on PYTHONPATH=src/python python3 -m trackmania_mac.app.launch "$(CURDIR)/src/shell/cli/trackmania-mac" play "$(HOME)/Library/TrackManiaMacOS/logs/play.log"; \
-	status=$$?; PYTHONPATH=src/python python3 -m trackmania_mac.session.report; exit $$status
-
-report:
-	@PYTHONPATH=src/python python3 -m trackmania_mac.session.report
+# The session log is the title's play log, written directly to the file.
+diag report:
+	@./src/shell/tools/diag.sh $@
 
 check: check-scripts check-swift
 

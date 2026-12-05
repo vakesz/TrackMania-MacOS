@@ -232,6 +232,12 @@ class StorageTests(unittest.TestCase):
 
     # --- runtimes ----------------------------------------------------------
 
+    def test_only_per_title_launchers_are_listed(self):
+        per_title = self.launcher("tmnf")
+        shared = self.data / "launcher"
+        self.file(shared / markers.LAUNCHER, "")
+        self.assertEqual([item.path for item in storage.launchers(self.data)], [per_title])
+
     def test_launcher_runtime_of_a_title(self):
         self.launcher("tmnf", RUNTIME=str(self.runtime_folder("0.4.0")))
         relinked = self.launcher("tmu")

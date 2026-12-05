@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate shipped runtimes without executing them. Compatible with Python 3.9.
+"""Validate shipped runtimes without executing them.
 
 CLI: verify ROOT VERSION; extract ARCHIVE STAGING SHA256; publish SOURCE DEST VERSION.
 verify_runtime(root, version) returns a comparable inventory, or raises ValueError
@@ -22,6 +22,7 @@ import tarfile
 import unicodedata
 
 from trackmania_mac import markers
+from trackmania_mac.install.hashing import sha256_file
 
 
 EXECUTABLES = ("bin/wine", "bin/wineserver", "bin/wineboot", "bin/x87sidecar")
@@ -35,18 +36,10 @@ REQUIRED_FILES = (
     "libexec/" + markers.SESSION_EXE,
     "lib/wine/x86_64-windows/conhost.exe",
 ) + tuple(
-    "lib/wine/{}/{}".format(arch, name)
+    f"lib/wine/{arch}/{name}"
     for arch in ("i386-windows", "x86_64-windows")
     for name in ("d3dx9_30.dll", "d3dx9_31.dll", "d3dx9_43.dll", "d3dcompiler_43.dll")
 )
-
-
-def digest(path):
-    result = hashlib.sha256()
-    with Path(path).open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            result.update(chunk)
-    return result.hexdigest()
 
 
 def safe_name(name):
@@ -56,7 +49,7 @@ def safe_name(name):
         or any(ord(c) < 32 or ord(c) == 127 for c in name)
         or any(part in ("", ".", "..") for part in name.split("/"))
     ):
-        raise ValueError("Unsafe runtime path: {!r}".format(name))
+        raise ValueError(f"Unsafe runtime path: {name!r}")
     return name
 
 
@@ -67,12 +60,12 @@ def safe_link(name, target):
         or "\\" in target
         or any(ord(c) < 32 or ord(c) == 127 for c in target)
     ):
-        raise ValueError("Unsafe runtime link: {} -> {!r}".format(name, target))
+        raise ValueError(f"Unsafe runtime link: {name} -> {target!r}")
     parts = name.split("/")[:-1]
     for part in target.split("/"):
         if part == "..":
             if not parts:
-                raise ValueError("Runtime link escapes root: {}".format(name))
+                raise ValueError(f"Runtime link escapes root: {name}")
             parts.pop()
         elif part not in ("", "."):
             parts.append(part)
@@ -93,7 +86,7 @@ def check_link(root, path, name, allow_dangling=False):
                 prefix.resolve(strict=True).relative_to(root)
             path.stat()  # Also reject invalid kernel paths such as regular-file/..
     except (ValueError, RuntimeError, OSError) as exc:
-        raise ValueError("Broken or escaping runtime link: {}".format(name)) from exc
+        raise ValueError(f"Broken or escaping runtime link: {name}") from exc
     return target
 
 
@@ -132,7 +125,7 @@ def check_tree_links(root, skip=(), allow_dangling=False):
     """Reject links under root that escape it (or dangle); skip names directly under root."""
     root = Path(root)
     if root.is_symlink() or not root.is_dir():
-        raise ValueError("Tree root must be a real directory: {}".format(root))
+        raise ValueError(f"Tree root must be a real directory: {root}")
     root = root.resolve()
     pending = [root]
     while pending:
@@ -150,7 +143,7 @@ def check_tree_links(root, skip=(), allow_dangling=False):
 
 def safe_root_name(name):
     if not re.fullmatch(r"[A-Za-z0-9._-]+", name) or name in (".", ".."):
-        raise ValueError("Unsafe archive root name: {!r}".format(name))
+        raise ValueError(f"Unsafe archive root name: {name!r}")
     return name
 
 
@@ -158,7 +151,7 @@ def verify_runtime(root, version):
     """Check ownership, required payload, all file hashes, and contained links."""
     root = Path(root)
     if root.is_symlink() or not root.is_dir():
-        raise ValueError("Runtime root must be a real directory: {}".format(root))
+        raise ValueError(f"Runtime root must be a real directory: {root}")
     root = root.resolve()
     inventory: dict[str, tuple] = {}
     pending = [root]
@@ -175,22 +168,22 @@ def verify_runtime(root, version):
                 pending.append(path)
             elif stat.S_ISREG(mode):
                 if mode & (stat.S_ISUID | stat.S_ISGID | stat.S_ISVTX):
-                    raise ValueError("Unsafe runtime file permissions: {}".format(name))
-                inventory[name] = ("file", stat.S_IMODE(mode), digest(path))
+                    raise ValueError(f"Unsafe runtime file permissions: {name}")
+                inventory[name] = ("file", stat.S_IMODE(mode), sha256_file(path))
             else:
-                raise ValueError("Unsupported runtime file type: {}".format(name))
+                raise ValueError(f"Unsupported runtime file type: {name}")
 
     for name in (markers.RUNTIME, "SHA256SUMS"):
         if inventory.get(name, (None,))[0] != "file":
-            raise ValueError("Missing regular runtime metadata: {}".format(name))
+            raise ValueError(f"Missing regular runtime metadata: {name}")
     if (root / markers.RUNTIME).read_text().rstrip("\n") != version:
         raise ValueError("Runtime has the wrong version")
     for name in REQUIRED_FILES + EXECUTABLES:
         path = root / name
         if not path.is_file():
-            raise ValueError("Missing required runtime file: {}".format(name))
+            raise ValueError(f"Missing required runtime file: {name}")
         if name in EXECUTABLES and not os.access(path, os.X_OK):
-            raise ValueError("Runtime binary is not executable: {}".format(name))
+            raise ValueError(f"Runtime binary is not executable: {name}")
     if not (root / "licenses").is_dir():
         raise ValueError("Runtime licenses directory is missing")
 
@@ -198,12 +191,12 @@ def verify_runtime(root, version):
     for line in (root / "SHA256SUMS").read_text().splitlines():
         match = re.fullmatch(r"([0-9a-fA-F]{64}) [ *](.+)", line)
         if not match:
-            raise ValueError("Malformed SHA256SUMS entry: {!r}".format(line))
+            raise ValueError(f"Malformed SHA256SUMS entry: {line!r}")
         checksum, name = match.groups()
         # shasum's common ./ prefix and binary marker are shipped-format compatible.
         name = safe_name(name[2:] if name.startswith("./") else name)
         if name in manifest:
-            raise ValueError("Duplicate SHA256SUMS entry: {}".format(name))
+            raise ValueError(f"Duplicate SHA256SUMS entry: {name}")
         manifest[name] = checksum.lower()
     files = {
         name: item[2]
@@ -212,13 +205,11 @@ def verify_runtime(root, version):
     }
     if manifest.keys() != files.keys():
         raise ValueError(
-            "SHA256SUMS inventory differs: missing={}, unexpected={}".format(
-                sorted(files.keys() - manifest.keys()), sorted(manifest.keys() - files.keys())
-            )
+            f"SHA256SUMS inventory differs: missing={sorted(files.keys() - manifest.keys())}, unexpected={sorted(manifest.keys() - files.keys())}"
         )
     for name, checksum in manifest.items():
         if files[name] != checksum:
-            raise ValueError("Runtime file SHA-256 mismatch: {}".format(name))
+            raise ValueError(f"Runtime file SHA-256 mismatch: {name}")
     return inventory
 
 
@@ -242,17 +233,15 @@ def extract_archive(archive, staging, expected, root_name="runtime"):
             for member in tar.getmembers():
                 name = safe_name(member.name)
                 if name != root_name and not name.startswith(prefix_name):
-                    raise ValueError("Unexpected runtime archive entry: {}".format(name))
+                    raise ValueError(f"Unexpected runtime archive entry: {name}")
                 if name in members:
-                    raise ValueError("Duplicate runtime archive entry: {}".format(name))
+                    raise ValueError(f"Duplicate runtime archive entry: {name}")
                 if not (member.isdir() or member.isreg() or member.issym() or member.islnk()):
-                    raise ValueError("Unsupported archive file type: {}".format(name))
+                    raise ValueError(f"Unsupported archive file type: {name}")
                 if member.mode & (stat.S_ISUID | stat.S_ISGID | stat.S_ISVTX):
-                    raise ValueError("Unsafe archive permissions: {}".format(name))
+                    raise ValueError(f"Unsafe archive permissions: {name}")
                 if member.isdir() and member.mode & 0o700 != 0o700:
-                    raise ValueError(
-                        "Runtime directories must be owner-accessible: {}".format(name)
-                    )
+                    raise ValueError(f"Runtime directories must be owner-accessible: {name}")
                 if name == root_name and not member.isdir():
                     raise ValueError("Archive root must be a directory")
                 # macOS normally has a case-insensitive, normalization-insensitive FS.
@@ -261,13 +250,13 @@ def extract_archive(archive, staging, expected, root_name="runtime"):
                     prefix = "/".join(parts[:index])
                     folded = unicodedata.normalize("NFD", prefix).casefold()
                     if spellings.setdefault(folded, prefix) != prefix:
-                        raise ValueError("Colliding archive paths: {}".format(name))
+                        raise ValueError(f"Colliding archive paths: {name}")
                 if member.issym():
                     safe_link(name[len(prefix_name) :], member.linkname)
                 elif member.islnk():
                     target = safe_name(member.linkname)
                     if not target.startswith(prefix_name):
-                        raise ValueError("Hard link escapes runtime: {}".format(name))
+                        raise ValueError(f"Hard link escapes runtime: {name}")
                 members[name] = member
 
             hard_targets = {}
@@ -275,17 +264,17 @@ def extract_archive(archive, staging, expected, root_name="runtime"):
                 for parent in Path(name).parents:
                     ancestor = members.get(parent.as_posix())
                     if ancestor is not None and not ancestor.isdir():
-                        raise ValueError("Archive writes through a non-directory: {}".format(name))
+                        raise ValueError(f"Archive writes through a non-directory: {name}")
                 if member.islnk():
                     target = member
                     seen = {name}
                     while target.islnk():
                         if target.linkname in seen or target.linkname not in members:
-                            raise ValueError("Invalid archive hard link: {}".format(name))
+                            raise ValueError(f"Invalid archive hard link: {name}")
                         seen.add(target.linkname)
                         target = members[target.linkname]
                     if not target.isreg():
-                        raise ValueError("Hard link must target a regular file: {}".format(name))
+                        raise ValueError(f"Hard link must target a regular file: {name}")
                     hard_targets[name] = target.name
 
             staging = Path(staging)
@@ -372,7 +361,7 @@ def main():
         else:
             publish_runtime(args.source, args.destination, args.version)
     except (ValueError, OSError, tarfile.TarError, UnicodeError) as exc:
-        print("error: {}".format(exc), file=sys.stderr)
+        print(f"error: {exc}", file=sys.stderr)
         return 1
     return 0
 

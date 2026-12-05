@@ -6,7 +6,7 @@ PROJECT_DIR="$(CDPATH='' cd -- "${SCRIPT_DIR}/../../../.." && pwd)"
 # shellcheck source=src/shell/lib/common.sh
 . "${PROJECT_DIR}/src/shell/lib/common.sh"
 
-have python3 || die "Missing python3. Install Python 3.9 or newer to run smoke probes."
+check_python
 export TRACKMANIA_MAC_X87=on
 source_dir="${TRACKMANIA_MAC_X87_SRC:-${PROJECT_DIR}/.build/release/work/x87sidecar}"
 sidecar="${source_dir}/bin/x87sidecar"

@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import os
 import pathlib
-import typing
 
 from trackmania_mac.app import launcher_config
 from trackmania_mac.guard import relocate
@@ -35,14 +34,17 @@ from . import registry
 from . import state
 
 SCHEMA = 3
+# The actions that accept --runtime; the snapshot flags them (runtimeChoice)
+# while the runtime is missing, and `hub run` refuses --runtime for the rest.
+RUNTIME_ACTIONS = ("install", "install-platform")
 
 
 def _actions(
     title: registry.Title,
-    items: typing.Dict[str, state.Probe],
+    items: dict[str, state.Probe],
     session_active: bool = False,
     removable: bool = False,
-) -> typing.List[dict]:
+) -> list[dict]:
     actions = _base_actions(title, items)
     if items["prefix"].ready:
         actions.append({"id": "doctor", "label": "Run Checks", "primary": False, "kind": "verify"})
@@ -64,20 +66,23 @@ def _actions(
         actions.append(
             {"id": "uninstall", "label": "Uninstall\u2026", "primary": False, "kind": "destructive"}
         )
+    # Whether the hub asks where the runtime comes from before running it.
+    for item in actions:
+        item["runtimeChoice"] = item["id"] in RUNTIME_ACTIONS and not items["runtime"].ready
     return actions
 
 
 _APPS_REPAIR = "Repair Game and Settings Apps"
 
 
-def _apps_broken(items: typing.Dict[str, state.Probe]) -> bool:
+def _apps_broken(items: dict[str, state.Probe]) -> bool:
     """Whether an installed app of the title must be installed again: its launcher
     is incomplete or uses an earlier release's runtime."""
     return any(items[name].repair for name in ("gameApp", "settingsApp"))
 
 
-def _base_actions(title: registry.Title, items: typing.Dict[str, state.Probe]) -> typing.List[dict]:
-    def action(action_id: str, label: str, *, primary: bool = False, kind: str = "build") -> dict:
+def _base_actions(title: registry.Title, items: dict[str, state.Probe]) -> list[dict]:
+    def action(action_id: str, label: str, *, kind: str, primary: bool = False) -> dict:
         return {"id": action_id, "label": label, "primary": primary, "kind": kind}
 
     prefix = items["prefix"].ready
@@ -161,7 +166,7 @@ PRESETS_MODULE = pathlib.Path("src/python/trackmania_mac/install/display_config.
 REINSTALL = "Reinstall the Game and Settings apps from the hub to change them here."
 
 
-def launch_options(launcher: pathlib.Path) -> typing.Optional[dict]:
+def launch_options(launcher: pathlib.Path) -> dict | None:
     """The game defaults an installed launcher records, or None without one.
 
     A value that is missing reads as its default (common.sh). The hub may
@@ -221,9 +226,9 @@ def display_presets(title: registry.Title, paths: hub_paths.TitlePaths) -> dict:
 
 def app_names(
     paths: hub_paths.TitlePaths,
-    items: typing.Dict[str, state.Probe],
-    options: typing.Optional[dict],
-) -> typing.Optional[dict]:
+    items: dict[str, state.Probe],
+    options: dict | None,
+) -> dict | None:
     """The installed apps' names, or None unless both apps are installed.
 
     They may change (`rename-apps`) under the same condition as the game
@@ -232,16 +237,14 @@ def app_names(
     """
     if not (items["gameApp"].ready and items["settingsApp"].ready):
         return None
-    reason: typing.Optional[str]
+    reason: str | None
     if options is None:
         editable, reason = False, NO_LAUNCHER
     else:
         editable = bool(options["editable"])
         reason = None if editable else options["reason"]
     if paths.app_name_problem is not None:
-        reason = "The recorded app name is not valid ({}). Reset it here.".format(
-            paths.app_name_problem
-        )
+        reason = f"The recorded app name is not valid ({paths.app_name_problem}). Reset it here."
     return {
         "name": paths.app_base,
         "default": paths.app_base_default,
@@ -254,21 +257,21 @@ def app_names(
     }
 
 
-def _link(title: registry.Title) -> typing.Optional[dict]:
+def _link(title: registry.Title) -> dict | None:
     """The title's related page, or None; the registry sets both fields or neither."""
     if not title.link_url or not title.link_label:
         return None
     return {"label": title.link_label, "url": title.link_url}
 
 
-def _track_pack(title: registry.Title) -> typing.Optional[dict]:
+def _track_pack(title: registry.Title) -> dict | None:
     """What the hub's import prompt shows about the title's track pack, or None."""
     if title.track_pack is None:
         return None
     return {"label": title.track_pack.label, "size": title.track_pack.size}
 
 
-def _includes(title: registry.Title) -> typing.List[str]:
+def _includes(title: registry.Title) -> list[str]:
     """Short names of what an install adds to the base game, shown as badges by the hub."""
     components = title.components
     includes = []
@@ -288,18 +291,9 @@ def _includes(title: registry.Title) -> typing.List[str]:
     return includes
 
 
-def title_payload(
-    title: registry.Title, paths: typing.Optional[hub_paths.TitlePaths] = None
-) -> dict:
-    resolved = paths if paths is not None else hub_paths.compute(title)
-    items = state.probe(title, resolved)
-    icon, icon_source = resolved.resolve_icon()
-    # Fails safe: any probe error reads as inactive, which hides Stop game.
-    active = state.session_active(resolved.prefix)
-    removal = uninstall.preview(title, resolved)
-    options = launch_options(resolved.launcher)
-    if options is not None:
-        options.update(display_presets(title, resolved))
+def _metadata(title: registry.Title) -> dict:
+    """The registry facts of a title entry; read from the title alone, so it
+    cannot fail. `includes` is not here: it reads the pins, which can."""
     return {
         "id": title.id,
         "name": title.name,
@@ -315,6 +309,39 @@ def title_payload(
         "requiresSerial": title.requires_serial,
         "sourceSize": title.download_size,
         "trackPack": _track_pack(title),
+    }
+
+
+def _empty_state(error: str) -> dict:
+    """The live fields of a title entry that could not be probed."""
+    return {
+        "includes": [],
+        "locations": {},
+        "sessionActive": False,
+        "error": error,
+        "icon": None,
+        "iconSource": None,
+        "state": {},
+        "apps": {"game": "", "settings": ""},
+        "removal": None,
+        "launchOptions": None,
+        "appNames": None,
+        "actions": [],
+    }
+
+
+def title_payload(title: registry.Title, paths: hub_paths.TitlePaths | None = None) -> dict:
+    resolved = paths if paths is not None else hub_paths.compute(title)
+    items = state.probe(title, resolved)
+    icon, icon_source = resolved.resolve_icon()
+    # Fails safe: any probe error reads as inactive, which hides Stop game.
+    active = state.session_active(resolved.prefix)
+    removal = uninstall.preview(title, resolved)
+    options = launch_options(resolved.launcher)
+    if options is not None:
+        options.update(display_presets(title, resolved))
+    return {
+        **_metadata(title),
         "includes": _includes(title),
         "locations": _locations(resolved),
         "sessionActive": active,
@@ -334,71 +361,32 @@ def contained_payload(title: registry.Title) -> dict:
     try:
         return title_payload(title)
     except (registry.RegistryError, OSError, project_version.VersionError) as error:
-        return {
-            "id": title.id,
-            "name": title.name,
-            "shortName": title.short_name,
-            "status": title.status if title.status in registry.STATUSES else "unsupported",
-            "releaseDate": title.release_date,
-            "engine": title.engine,
-            "kind": title.installer,
-            "notes": title.notes,
-            "link": _link(title),
-            "cdKeyHelp": title.cd_key_help_url,
-            "installerNote": title.installer_note or None,
-            "requiresSerial": title.requires_serial,
-            "sourceSize": title.download_size,
-            "locations": {},
-            "sessionActive": False,
-            "error": f"{error}",
-            "icon": None,
-            "iconSource": None,
-            "state": {},
-            "apps": {"game": "", "settings": ""},
-            "removal": None,
-            "launchOptions": None,
-            "appNames": None,
-            "actions": [],
-        }
+        payload = {**_metadata(title), **_empty_state(str(error))}
+        if title.status not in registry.STATUSES:
+            payload["status"] = "unsupported"
+        return payload
 
 
 def _error_placeholder(title_id: str, message: str) -> dict:
     # Swift decodes id, name, shortName, status and notes as non-optional
     # strings: a placeholder must never emit null for them.
-    payload: dict[str, object] = {
-        key: None
-        for key in (
-            "engine",
-            "kind",
-            "icon",
-            "iconSource",
-            "releaseDate",
-            "link",
-            "cdKeyHelp",
-            "installerNote",
-        )
+    metadata: dict[str, object] = {
+        "id": title_id,
+        "name": title_id,
+        "shortName": title_id,
+        "status": "unsupported",
+        "releaseDate": None,
+        "engine": None,
+        "kind": None,
+        "notes": "",
+        "link": None,
+        "cdKeyHelp": None,
+        "installerNote": None,
+        "requiresSerial": False,
+        "sourceSize": None,
+        "trackPack": None,
     }
-    payload.update(
-        {
-            "id": title_id,
-            "name": title_id,
-            "shortName": title_id,
-            "status": "unsupported",
-            "notes": "",
-            "requiresSerial": False,
-            "sourceSize": None,
-            "locations": {},
-            "sessionActive": False,
-            "error": message,
-            "state": {},
-            "apps": {"game": "", "settings": ""},
-            "removal": None,
-            "launchOptions": None,
-            "appNames": None,
-            "actions": [],
-        }
-    )
-    return payload
+    return {**metadata, **_empty_state(message)}
 
 
 def _hub_version() -> str:
@@ -418,6 +406,7 @@ def migration() -> dict:
             "reason": f"Cannot check for files of an earlier release: {error}",
             "from": [],
             "to": str(hub_paths.data_dir()),
+            "partial": False,
         }
 
 

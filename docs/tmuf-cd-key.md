@@ -1,9 +1,10 @@
 # Get your TrackMania United Forever CD key
 
-Some games need a CD key: TrackMania United Forever and TrackMania Sunrise
-eXtreme. The hub keeps **Play** turned off until the game has one. Nations
-Forever is free and needs no key. For Sunrise eXtreme, see
-[TrackMania Sunrise eXtreme](#trackmania-sunrise-extreme) below.
+Some games need a CD key: TrackMania United Forever, TrackMania Sunrise eXtreme
+and TrackMania Original. The hub keeps **Play** turned off until the game has
+one. Nations Forever is free and needs no key. For Sunrise eXtreme and
+TrackMania Original, see [TrackMania Sunrise eXtreme](#trackmania-sunrise-extreme)
+and [TrackMania Original](#trackmania-original) below.
 
 If you bought the game on Steam, the key belongs to your Steam account. Use one
 of the ways below to see it.
@@ -42,8 +43,8 @@ never runs the step that writes it.
 
 1. In the hub, select TrackMania United Forever.
 2. Click **Register Player Key** and enter the key in the game's launcher.
-3. Back in the hub, choose **View › Refresh** (⌘R). **Play** turns on once the
-   key is found.
+3. Back in the hub, **Play** turns on once the key is found (choose
+   **View › Refresh**, ⌘R, if it does not).
 
 If **Play** stays off, open the game folder (**⋯ › Show in Finder**), open
 `Nadeo.ini` in TextEdit, and set the line under `[TmForever]` to:
@@ -63,8 +64,22 @@ usually on the case or its manual.
 
 1. In the hub, select TrackMania Sunrise eXtreme.
 2. Click **Register Player Key** and enter the key in the game's launcher.
-3. Back in the hub, choose **View › Refresh** (⌘R). **Play** turns on once the
-   key is found.
+3. Back in the hub, **Play** turns on once the key is found (choose
+   **View › Refresh**, ⌘R, if it does not).
+
+The launcher saves the key in `Default.SystemConfig.Gbx` in the game folder.
+The hub only checks that a key is there. It never reads the key out, stores it
+or sends it anywhere.
+
+## TrackMania Original
+
+The key for TrackMania Original comes from your own copy of the game, usually on
+the case or its manual. The community repack the hub installs ships none.
+
+1. In the hub, select TrackMania Original.
+2. Click **Register Player Key** and enter the key in the game's launcher.
+3. Back in the hub, **Play** turns on once the key is found (choose
+   **View › Refresh**, ⌘R, if it does not).
 
 The launcher saves the key in `Default.SystemConfig.Gbx` in the game folder.
 The hub only checks that a key is there. It never reads the key out, stores it

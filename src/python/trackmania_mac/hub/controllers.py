@@ -41,22 +41,22 @@ REG_LIMIT = 64 * 1024 * 1024
 
 class Gamepad(typing.NamedTuple):
     name: str
-    vendor_id: typing.Optional[int]
-    product_id: typing.Optional[int]
-    transport: typing.Optional[str]
+    vendor_id: int | None
+    product_id: int | None
+    transport: str | None
 
 
-def _int(value: object) -> typing.Optional[int]:
+def _int(value: object) -> int | None:
     return value if type(value) is int else None
 
 
-def _primary_usage(device: dict) -> typing.Tuple[typing.Optional[int], typing.Optional[int]]:
+def _primary_usage(device: dict) -> tuple[int | None, int | None]:
     # winebus reads only the primary usage (kIOHIDPrimaryUsagePageKey and
     # kIOHIDPrimaryUsageKey), not every pair in DeviceUsagePairs.
     return _int(device.get("PrimaryUsagePage")), _int(device.get("PrimaryUsage"))
 
 
-def parse(data: bytes) -> typing.List[Gamepad]:
+def parse(data: bytes) -> list[Gamepad]:
     """The gamepads in `ioreg -a` output; ValueError when it is not such a list."""
     try:
         devices = plistlib.loads(data)
@@ -81,7 +81,7 @@ def parse(data: bytes) -> typing.List[Gamepad]:
     return found
 
 
-def list_gamepads(timeout: float = TIMEOUT) -> typing.List[Gamepad]:
+def list_gamepads(timeout: float = TIMEOUT) -> list[Gamepad]:
     """The connected gamepads winebus would open; OSError or ValueError on failure."""
     try:
         result = subprocess.run(
@@ -121,7 +121,7 @@ def payload(timeout: float = TIMEOUT) -> dict:
     }
 
 
-def _read_reg(path: pathlib.Path) -> typing.Optional[str]:
+def _read_reg(path: pathlib.Path) -> str | None:
     try:
         descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except OSError:
@@ -134,10 +134,10 @@ def _read_reg(path: pathlib.Path) -> typing.Optional[str]:
     return raw.decode("utf-8", "replace") if len(raw) <= REG_LIMIT else None
 
 
-def _section(text: str, key: str) -> typing.Dict[str, str]:
+def _section(text: str, key: str) -> dict[str, str]:
     """The values of KEY (as Wine writes it, backslashes doubled) by lower-case name."""
     header = "[" + key + "]"
-    values: typing.Dict[str, str] = {}
+    values: dict[str, str] = {}
     inside = False
     for line in text.split("\n"):
         if line.startswith("["):
@@ -149,7 +149,7 @@ def _section(text: str, key: str) -> typing.Dict[str, str]:
     return values
 
 
-def prefix_problems(prefix: pathlib.Path) -> typing.List[str]:
+def prefix_problems(prefix: pathlib.Path) -> list[str]:
     """Settings in the prefix's registry that keep controllers from the game."""
     problems = []
     system = _read_reg(prefix / "system.reg")
@@ -176,7 +176,7 @@ def prefix_problems(prefix: pathlib.Path) -> typing.List[str]:
     return problems
 
 
-def game_folder_problems(game_dir: pathlib.Path) -> typing.List[str]:
+def game_folder_problems(game_dir: pathlib.Path) -> list[str]:
     try:
         names = {name.lower(): name for name in os.listdir(game_dir)}
     except OSError:
@@ -192,7 +192,7 @@ def _describe(device: Gamepad) -> str:
     return f"{device.name} ({device.transport})" if device.transport else device.name
 
 
-def doctor(prefix: pathlib.Path, game_dir: pathlib.Path) -> typing.List[str]:
+def doctor(prefix: pathlib.Path, game_dir: pathlib.Path) -> list[str]:
     """Doctor's lines: plain ones, and warnings starting with `warning: `."""
     lines = []
     try:
@@ -207,7 +207,7 @@ def doctor(prefix: pathlib.Path, game_dir: pathlib.Path) -> typing.List[str]:
     return lines
 
 
-def main(argv: typing.Optional[typing.List[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
     command = commands.add_parser("doctor")

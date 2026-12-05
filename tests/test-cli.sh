@@ -25,6 +25,9 @@ FAKE_LOADER="${FAKE_PREFIX}/drive_c/Program Files/TMLoader"
 FAKE_D9VK="${FAKE_RUNTIME}/lib/d9vk/d3d9.dll"
 FAKE_HELPER="${FAKE_RUNTIME}/libexec/trackmania-mac-session.exe"
 
+# One interpreter lookup for the whole test (the same one the CLI uses).
+PYTHON="$(HOME="$FAKE_HOME" "${PROJECT_DIR}/src/shell/tools/find-python.sh")"
+
 mkdir -p "$FAKE_HOME" "$FAKE_GAME" "$FAKE_BIN" "${FAKE_LOADER}/database/TmForever/products/Competition Patch/2.0.1"
 mkdir -p "${FAKE_PREFIX}/drive_c/windows/syswow64" "$(dirname "$FAKE_D9VK")"
 printf 'fake d9vk' >"$FAKE_D9VK"
@@ -81,12 +84,13 @@ printf 'server=<%s> prefix=%s\n' "$1" "$WINEPREFIX" >>"$TRACKMANIA_MAC_TEST_LOG"
 exit 0
 EOF
 chmod +x "${FAKE_BIN}/wineserver"
-python3 - "$PROJECT_DIR" "$FAKE_RUNTIME" <<'PY'
+"$PYTHON" - "$PROJECT_DIR" "$FAKE_RUNTIME" <<'PY'
 from pathlib import Path
 import sys
 sys.path.insert(0, str(Path(sys.argv[1]) / 'src' / 'python'))
 from trackmania_mac.install import version as project_version
-from trackmania_mac.install.runtime_manifest import EXECUTABLES, REQUIRED_FILES, digest, verify_runtime
+from trackmania_mac.install.hashing import sha256_file as digest
+from trackmania_mac.install.runtime_manifest import EXECUTABLES, REQUIRED_FILES, verify_runtime
 
 project, runtime = map(Path, sys.argv[1:])
 for name in REQUIRED_FILES + EXECUTABLES + ('licenses/COPYING',):
@@ -142,7 +146,7 @@ OPERATION_LOCK="${FAKE_ROOT}/.prefix.trackmania-mac-operation.lock"
 # proof: the idle doctor above already left it behind.
 HOLDER_READY="${TEST_ROOT}/holder-ready"
 # shellcheck disable=SC2016  # $1 is expanded by the child shell, not here
-PYTHONPATH="${PROJECT_DIR}/src/python" /usr/bin/python3 -m trackmania_mac.guard.operation_guard \
+PYTHONPATH="${PROJECT_DIR}/src/python" "$PYTHON" -m trackmania_mac.guard.operation_guard \
   run "$FAKE_PREFIX" /bin/bash -c 'touch "$1" && exec /bin/sleep 60' _ "$HOLDER_READY" >/dev/null 2>&1 &
 holder=$!
 for _ in $(seq 1 300); do
@@ -503,7 +507,7 @@ grep -Fxq "$(config_setting TRACKMANIA_MAC_WINDOW_SIZE fullscreen)" "$LAUNCHER_C
 # A running game (a held prefix) blocks the change with the busy status.
 rm -f "$HOLDER_READY"
 # shellcheck disable=SC2016  # $1 is expanded by the child shell, not here
-PYTHONPATH="${PROJECT_DIR}/src/python" /usr/bin/python3 -m trackmania_mac.guard.operation_guard \
+PYTHONPATH="${PROJECT_DIR}/src/python" "$PYTHON" -m trackmania_mac.guard.operation_guard \
   run "$FAKE_PREFIX" /bin/bash -c 'touch "$1" && exec /bin/sleep 60' _ "$HOLDER_READY" >/dev/null 2>&1 &
 holder=$!
 for _ in $(seq 1 300); do
@@ -580,7 +584,7 @@ done
 test -f "${TRACKMANIA_MAC_CACHE}/game-state-0123.exe"
 test -f "${TRACKMANIA_MAC_CACHE}/notes.txt"
 test "$("${PROJECT_DIR}/src/shell/cli/trackmania-mac" clean downloads)" = 'Nothing to remove.'
-CURRENT_RUNTIME="${TRACKMANIA_MAC_SUPPORT}/runtime/$(PYTHONPATH="${PROJECT_DIR}/src/python" /usr/bin/python3 -c \
+CURRENT_RUNTIME="${TRACKMANIA_MAC_SUPPORT}/runtime/$(PYTHONPATH="${PROJECT_DIR}/src/python" "$PYTHON" -c \
   'import sys; from trackmania_mac.install import version; print(version.read(sys.argv[1]))' "$PROJECT_DIR")"
 mkdir -p "${TRACKMANIA_MAC_SUPPORT}/runtime/0.1.0" "${TRACKMANIA_MAC_SUPPORT}/runtime/0.2.0" "$CURRENT_RUNTIME"
 touch "${TRACKMANIA_MAC_SUPPORT}/runtime/0.1.0/.trackmania-mac-runtime" "${CURRENT_RUNTIME}/.trackmania-mac-runtime"
@@ -593,7 +597,7 @@ printf 'log' >"${FAKE_LOGS}/play.log"
 printf 'log' >"${FAKE_LOGS}/play.log.1"
 printf 'zip' >"${FAKE_LOGS}/diagnostics-tmnf-20260101-120000.zip"
 LOG_HELD="${TEST_ROOT}/log-held"
-PYTHONPATH="${PROJECT_DIR}/src/python" /usr/bin/python3 -c '
+PYTHONPATH="${PROJECT_DIR}/src/python" "$PYTHON" -c '
 import fcntl, os, sys, time
 fd = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT, 0o600)
 fcntl.flock(fd, fcntl.LOCK_EX)
@@ -617,5 +621,42 @@ done
 if "${PROJECT_DIR}/src/shell/cli/trackmania-mac" clean everything >/dev/null 2>&1; then
   echo 'clean accepted an unknown kind' >&2; exit 1
 fi
+
+# find-python.sh honours TRACKMANIA_MAC_PYTHON and otherwise needs Python 3.12 or newer.
+test "$(TRACKMANIA_MAC_PYTHON="$PYTHON" "${PROJECT_DIR}/src/shell/tools/find-python.sh")" = "$PYTHON"
+OLD_PYTHON_BIN="${TEST_ROOT}/old-python-bin"
+mkdir -p "$OLD_PYTHON_BIN"
+printf '#!/bin/sh\nexit 1\n' >"${OLD_PYTHON_BIN}/python3"
+chmod +x "${OLD_PYTHON_BIN}/python3"
+old_python_output="$(PATH="${OLD_PYTHON_BIN}:/usr/bin:/bin" "${PROJECT_DIR}/src/shell/tools/find-python.sh" 2>&1)" && {
+  echo 'find-python accepted a Python older than 3.12' >&2; exit 1
+}
+grep -Fq 'Python 3.12 or newer is required' <<<"$old_python_output"
+
+# make diag and make report follow the title: tmnf keeps play.log, other titles get <id>-play.log.
+DIAG_STUB="${TEST_ROOT}/diag-python"
+DIAG_CALLS="${TEST_ROOT}/diag-calls.log"
+cat >"$DIAG_STUB" <<EOF
+#!/bin/bash
+case "\$*" in
+  *trackmania_mac.app.launch*|*trackmania_mac.session.report*) printf '%s\n' "\$*" >>"$DIAG_CALLS" ;;
+  *) exec "$PYTHON" "\$@" ;;
+esac
+EOF
+chmod +x "$DIAG_STUB"
+for diag_title in tmnf tmu; do
+  : >"$DIAG_CALLS"
+  TRACKMANIA_MAC_TITLE="$diag_title" TRACKMANIA_MAC_PYTHON="$DIAG_STUB" "${PROJECT_DIR}/src/shell/tools/diag.sh" diag >/dev/null
+  TRACKMANIA_MAC_TITLE="$diag_title" TRACKMANIA_MAC_PYTHON="$DIAG_STUB" "${PROJECT_DIR}/src/shell/tools/diag.sh" report >/dev/null
+  if test "$diag_title" = tmnf; then diag_log=play.log; else diag_log="${diag_title}-play.log"; fi
+  test "$(grep -c -F -- "${FAKE_DATA}/logs/${diag_log}" "$DIAG_CALLS")" = 3
+done
+
+# install refuses a title that joins an existing copy before it touches anything.
+if install_output="$(TRACKMANIA_MAC_TITLE=tm-turbo "${PROJECT_DIR}/src/shell/cli/trackmania-mac" install 2>&1)"; then
+  echo 'install accepted a steam-copy title' >&2; exit 1
+fi
+grep -Fq 'joins an existing copy' <<<"$install_output"
+test ! -e "${FAKE_DATA}/games/tm-turbo"
 
 echo "CLI tests passed"

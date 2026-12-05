@@ -61,8 +61,8 @@ enum InstallerKind: TolerantStringEnum {
 }
 
 enum ActionKind: TolerantStringEnum {
-    case install, `import`, apps, verify, build, maintenance, destructive, unknown(String)
-    static let known: [ActionKind] = [.install, .import, .apps, .verify, .build, .maintenance, .destructive]
+    case install, `import`, apps, verify, maintenance, destructive, unknown(String)
+    static let known: [ActionKind] = [.install, .import, .apps, .verify, .maintenance, .destructive]
     init(unknown raw: String) { self = .unknown(raw) }
     var rawValue: String {
         switch self {
@@ -70,7 +70,6 @@ enum ActionKind: TolerantStringEnum {
         case .import: "import"
         case .apps: "apps"
         case .verify: "verify"
-        case .build: "build"
         case .maintenance: "maintenance"
         case .destructive: "destructive"
         case let .unknown(raw): raw
@@ -463,7 +462,7 @@ struct HubInstallationState: Decodable, Equatable {
     var game: HubProbe?
     var gameApp: HubProbe?
     var settingsApp: HubProbe?
-    /// Present only for titles that need a CD key in Nadeo.ini (United Forever).
+    /// Present only for titles whose registry entry has a cd_key_* field.
     var cdKey: HubProbe?
 
     static let empty = HubInstallationState()
@@ -502,21 +501,22 @@ enum RuntimeSource: String {
 
 extension HubTitle {
     /// Installing the runtime is slow either way, so the user picks download or build first.
+    /// The backend decides which actions ask (`runtimeChoice`).
     func needsRuntimeChoice(for action: HubAction) -> Bool {
-        (action.id == "install" || action.id == "install-platform") && state.runtime?.ready != true
+        action.runtimeChoice
     }
 
     var summary: [InstallationItem] {
         var items = [
-            item("Runtime", "shippingbox", state.runtime),
-            item("Wine prefix", "folder", state.prefix),
-            item("DirectX", "cube", state.directx),
-            item("Renderer", "display", state.renderer),
-            item("Game files", "gamecontroller", state.game),
-            item("Game app", "play.rectangle", state.gameApp),
-            item("Settings app", "gearshape", state.settingsApp)
+            item(String(localized: "Runtime"), "shippingbox", state.runtime),
+            item(String(localized: "Wine prefix"), "folder", state.prefix),
+            item(String(localized: "DirectX"), "cube", state.directx),
+            item(String(localized: "Renderer"), "display", state.renderer),
+            item(String(localized: "Game files"), "gamecontroller", state.game),
+            item(String(localized: "Game app"), "play.rectangle", state.gameApp),
+            item(String(localized: "Settings app"), "gearshape", state.settingsApp)
         ]
-        if let cdKey = state.cdKey { items.append(item("CD key", "key", cdKey)) }
+        if let cdKey = state.cdKey { items.append(item(String(localized: "CD key"), "key", cdKey)) }
         return items
     }
 
@@ -563,13 +563,13 @@ extension HubTitle {
     }
 
     var availability: String {
-        if error != nil { return "Needs attention" }
+        if error != nil { return String(localized: "Needs attention") }
         if state.gameApp?.ready == true, state.game?.ready == true {
-            return needsCDKey ? String(localized: "CD key required") : "Ready to play"
+            return needsCDKey ? String(localized: "CD key required") : String(localized: "Ready to play")
         }
-        if state.game?.ready == true { return "Game files installed" }
-        if state.prefix?.ready == true { return "Platform ready" }
-        return "Not installed"
+        if state.game?.ready == true { return String(localized: "Game files installed") }
+        if state.prefix?.ready == true { return String(localized: "Platform ready") }
+        return String(localized: "Not installed")
     }
 }
 
@@ -596,15 +596,18 @@ struct HubAction: Decodable, Equatable, Identifiable {
     let label: String
     let primary: Bool
     let kind: ActionKind
+    /// The hub asks where the runtime comes from before running it (`--runtime`).
+    let runtimeChoice: Bool
 
-    init(id: String, label: String, primary: Bool = false, kind: ActionKind) {
+    init(id: String, label: String, primary: Bool = false, kind: ActionKind, runtimeChoice: Bool = false) {
         self.id = id
         self.label = label
         self.primary = primary
         self.kind = kind
+        self.runtimeChoice = runtimeChoice
     }
 
-    private enum CodingKeys: String, CodingKey { case id, label, primary, kind }
+    private enum CodingKeys: String, CodingKey { case id, label, primary, kind, runtimeChoice }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -612,6 +615,7 @@ struct HubAction: Decodable, Equatable, Identifiable {
         label = (try? c.decodeIfPresent(String.self, forKey: .label)) ?? id
         primary = (try? c.decodeIfPresent(Bool.self, forKey: .primary)) ?? false
         kind = (try? c.decodeIfPresent(ActionKind.self, forKey: .kind)) ?? .unknown("")
+        runtimeChoice = (try? c.decodeIfPresent(Bool.self, forKey: .runtimeChoice)) ?? false
     }
 }
 
@@ -649,7 +653,7 @@ extension HubTitle {
     var registerKeyTarget: String? { showsRegisterKey ? apps.settings : nil }
 
     /// True when the backend reports a CD key probe that is not ready. Titles without the
-    /// probe (every title but United Forever) are never gated.
+    /// probe are never gated.
     var needsCDKey: Bool { state.cdKey.map { !$0.ready } ?? false }
 
     /// Play is shown but disabled until the CD key is present.
@@ -668,7 +672,7 @@ extension HubTitle {
         for action in actions {
             if case let .action(primary)? = primaryControl, primary.id == action.id { continue }
             switch action.kind {
-            case .install, .import, .apps, .build, .unknown: groups.setup.append(action)
+            case .install, .import, .apps, .unknown: groups.setup.append(action)
             case .verify, .maintenance: groups.maintenance.append(action)
             case .destructive: groups.destructive.append(action)
             }

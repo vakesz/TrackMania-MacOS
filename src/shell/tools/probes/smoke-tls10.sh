@@ -8,7 +8,7 @@ PROJECT_DIR="$(CDPATH='' cd -- "${SCRIPT_DIR}/../../../.." && pwd)"
 # shellcheck source=src/shell/lib/common.sh
 . "${PROJECT_DIR}/src/shell/lib/common.sh"
 
-have python3 || die "Missing python3. Install Python 3.9 or newer to run smoke probes."
+check_python
 have i686-w64-mingw32-gcc || die "Missing i686-w64-mingw32-gcc. Install mingw-w64 to build smoke probes."
 test -f "${TRACKMANIA_MAC_PREFIX}/system.reg" || die "Wine prefix is missing. Run make install first."
 wine_bin="$(wine_binary)" || die "Wine is not installed."

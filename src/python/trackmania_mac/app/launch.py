@@ -7,7 +7,7 @@ not their bytes: inherited FDs let active or surviving writers exceed 2 MiB.
 
 import argparse
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import fcntl
 import os
 from pathlib import Path
@@ -94,7 +94,7 @@ def run(launcher, action, log_path):
             # The blank separator separates entries in an appended log; a
             # fresh log (or a rotated one) starts directly with its header.
             def record(message):
-                stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                stamp = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
                 output.write(
                     (("\n" if output.tell() else "") + stamp + " " + message + "\n").encode("ascii")
                 )

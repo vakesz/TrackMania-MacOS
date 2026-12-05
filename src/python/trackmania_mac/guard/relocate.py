@@ -3,8 +3,8 @@
 Earlier releases kept each title's prefix and saves in
 ~/Games/<legacy_prefix_subdir> (from the title registry), the runtime,
 launchers and icons in ~/Library/Application Support/TMNF, downloads in
-~/Library/Caches/TMNF and logs in ~/Library/Logs/TMNF. This module is the only
-place that knows those folders; everything now lives in ~/Library/TrackManiaMacOS
+~/Library/Caches/TMNF and logs in ~/Library/Logs/TMNF; trackmania_mac.legacy
+names those folders. Everything now lives in ~/Library/TrackManiaMacOS
 (trackmania_mac.hub.paths).
 
 Rules that keep saves safe:
@@ -45,13 +45,7 @@ from . import uninstall
 
 JOURNAL = ".migration.json"
 JOURNAL_VERSION = 1
-LEGACY_SUPPORT = ("Library", "Application Support", "TMNF")
-LEGACY_CACHE = ("Library", "Caches", "TMNF")
-LEGACY_LOGS = ("Library", "Logs", "TMNF")
-LEGACY_GAMES = "Games"
-# What earlier releases kept in the support folder (launcher: the shared
-# launcher of the first releases, which install_app later removes).
-SUPPORT_CHILDREN = ("runtime", "launchers", "icons", "launcher")
+SUPPORT_CHILDREN = ("runtime", "launchers", "icons")
 # Files we may delete from an emptied old folder: Finder's metadata and our lock.
 DISPOSABLE = (
     ".DS_Store",
@@ -65,7 +59,7 @@ BUSY = "A game or another TrackMania task is running. Quit it, then try again."
 
 KINDS = ("prefix", "saves", "leftover", "support", "cache", "logs")
 
-Identity = typing.Tuple[int, int]
+Identity = tuple[int, int]
 
 
 class Blocked(ValueError):
@@ -81,8 +75,8 @@ class Move(typing.NamedTuple):
     source: Path  # resolved: the folder renamed
     target: Path
     nominal: Path  # the default spelling earlier releases recorded
-    title: typing.Optional[str] = None
-    identity: typing.Optional[Identity] = None
+    title: str | None = None
+    identity: Identity | None = None
 
     def record(self) -> dict:
         return {
@@ -97,14 +91,14 @@ class Move(typing.NamedTuple):
 
 class Plan(typing.NamedTuple):
     data: Path
-    moves: typing.List[Move]
-    kept: typing.List[str]
-    blocked: typing.List[str]
-    prefixes: typing.List[Path]  # existing old prefixes: locked, never active
-    roots: typing.List[typing.Tuple[str, Path, Path]]  # (title id, nominal, resolved) old roots
-    support: typing.Optional[typing.Tuple[Path, Path]]
-    cache: typing.Optional[typing.Tuple[Path, Path]]
-    logs: typing.Optional[typing.Tuple[Path, Path]]
+    moves: list[Move]
+    kept: list[str]
+    blocked: list[str]
+    prefixes: list[Path]  # existing old prefixes: locked, never active
+    roots: list[tuple[str, Path, Path]]  # (title id, nominal, resolved) old roots
+    support: tuple[Path, Path] | None
+    cache: tuple[Path, Path] | None
+    logs: tuple[Path, Path] | None
 
 
 def _identity(path: Path) -> Identity:
@@ -119,15 +113,15 @@ def _device(path: Path) -> int:
             return os.stat(candidate).st_dev
         except FileNotFoundError:
             continue
-    raise Blocked("Cannot find a folder for {}".format(path))
+    raise Blocked(f"Cannot find a folder for {path}")
 
 
 def _check_text(path: Path) -> None:
     if not uninstall._printable(str(path)):
-        raise Blocked("A folder name contains control characters: {!r}".format(str(path)))
+        raise Blocked(f"A folder name contains control characters: {str(path)!r}")
 
 
-def _old_folder(nominal: Path) -> typing.Optional[Path]:
+def _old_folder(nominal: Path) -> Path | None:
     """The resolved old folder NOMINAL names, or None when there is none.
 
     A symlinked old folder is followed, but it must lead to a real folder
@@ -140,14 +134,14 @@ def _old_folder(nominal: Path) -> typing.Optional[Path]:
         resolved = nominal.resolve(strict=True)
     except (OSError, RuntimeError) as error:
         raise Blocked(
-            "{} is a link to a folder that no longer exists ({}). Reconnect the disk or "
-            "folder it points to, then try again.".format(nominal, error)
+            f"{nominal} is a link to a folder that no longer exists ({error}). Reconnect the disk or "
+            "folder it points to, then try again."
         ) from error
     _check_text(resolved)
     if not resolved.is_dir():
         raise Blocked(
-            "{} is not a folder. Move it out of the way, for example to your Desktop, then "
-            "try again.".format(nominal)
+            f"{nominal} is not a folder. Move it out of the way, for example to your Desktop, then "
+            "try again."
         )
     try:
         managed_paths.safe_path(str(resolved))
@@ -174,8 +168,8 @@ def _describe(path: Path) -> str:
     for _root, _directories, files in os.walk(path):
         count += sum(1 for name in files if name != ".DS_Store")
         if count >= COUNT_LIMIT:
-            return "more than {} files".format(COUNT_LIMIT)
-    return "no files" if count == 0 else "1 file" if count == 1 else "{} files".format(count)
+            return f"more than {COUNT_LIMIT} files"
+    return "no files" if count == 0 else "1 file" if count == 1 else f"{count} files"
 
 
 class _Planner:
@@ -184,14 +178,14 @@ class _Planner:
         self.environ = environ
         self.deep = deep
         self.data = hub_paths.data_dir(home)
-        self.moves: typing.List[Move] = []
-        self.kept: typing.List[str] = []
-        self.blocked: typing.List[str] = []
-        self.prefixes: typing.List[Path] = []
-        self.roots: typing.List[typing.Tuple[str, Path, Path]] = []
-        self.support: typing.Optional[typing.Tuple[Path, Path]] = None
-        self.cache: typing.Optional[typing.Tuple[Path, Path]] = None
-        self.logs: typing.Optional[typing.Tuple[Path, Path]] = None
+        self.moves: list[Move] = []
+        self.kept: list[str] = []
+        self.blocked: list[str] = []
+        self.prefixes: list[Path] = []
+        self.roots: list[tuple[str, Path, Path]] = []
+        self.support: tuple[Path, Path] | None = None
+        self.cache: tuple[Path, Path] | None = None
+        self.logs: tuple[Path, Path] | None = None
 
     def add(self, kind: str, source: Path, target: Path, nominal: Path, title=None) -> None:
         """One whole-folder rename; the target must be free (or an empty folder)."""
@@ -199,41 +193,30 @@ class _Planner:
         _check_text(target)
         info = os.lstat(source)
         if stat.S_ISLNK(info.st_mode):
-            raise Blocked("{} is a link; move the folder it points to yourself".format(source))
+            raise Blocked(f"{source} is a link; move the folder it points to yourself")
         if info.st_uid != os.getuid():
-            raise Blocked("{} belongs to another user".format(source))
+            raise Blocked(f"{source} belongs to another user")
         if info.st_dev != os.lstat(source.parent).st_dev:
-            raise Blocked("{} {}".format(source, uninstall.MOUNTED))
+            raise Blocked(f"{source} {uninstall.MOUNTED}")
         if info.st_dev != _device(target.parent):
             raise Blocked(
-                "{} is on a different disk than {}. TrackMania Mac moves folders but never "
-                "copies them: move {} to {} yourself in Finder, then try again.".format(
-                    source, self.data, source, target
-                )
+                f"{source} is on a different disk than {self.data}. TrackMania Mac moves folders but never "
+                f"copies them: move {source} to {target} yourself in Finder, then try again."
             )
         if os.path.lexists(target) and not _empty_dir(target):
             raise Blocked(
-                "Both {} ({}) and {} ({}) exist, so nothing was moved and nothing was "
-                "removed. TrackMania Mac uses {} from now on: move anything you want to keep "
+                f"Both {source} ({_describe(source)}) and {target} ({_describe(target)}) exist, so nothing was moved and nothing was "
+                f"removed. TrackMania Mac uses {target} from now on: move anything you want to keep "
                 "from the first folder into it, then move the first folder somewhere outside "
-                "{}, for example to your Desktop, and try again.".format(
-                    source,
-                    _describe(source),
-                    target,
-                    _describe(target),
-                    target,
-                    source.parent,
-                )
+                f"{source.parent}, for example to your Desktop, and try again."
             )
         # The target must not lie inside what moves (a link loop through HOME).
         if (info.st_dev, info.st_ino) in uninstall._chain(target.parent):
-            raise Blocked("{} lies inside {}".format(target, source))
+            raise Blocked(f"{target} lies inside {source}")
         if self.deep and kind in ("prefix", "saves", "leftover"):
             inside = uninstall.mounted_inside(source)
             if inside is not None:
-                raise Blocked(
-                    "{} contains a mounted volume at {}; unmount it first".format(source, inside)
-                )
+                raise Blocked(f"{source} contains a mounted volume at {inside}; unmount it first")
         self.moves.append(Move(kind, source, target, nominal, title, (info.st_dev, info.st_ino)))
 
     def merge(self, kind: str, source: Path, target: Path, nominal: Path) -> None:
@@ -246,21 +229,19 @@ class _Planner:
             self.add(kind, source, target, nominal)
             return
         if target.is_symlink() or not target.is_dir():
-            raise Blocked("{} exists and is not a folder".format(target))
+            raise Blocked(f"{target} exists and is not a folder")
         for name in sorted(os.listdir(source)):
             if name == ".DS_Store" or (kind == "cache" and name == LEGACY_APP_LOCK):
                 continue
             if os.path.lexists(target / name):
-                self.kept.append(
-                    "{} (kept: {} already exists)".format(source / name, target / name)
-                )
+                self.kept.append(f"{source / name} (kept: {target / name} already exists)")
                 continue
             self.add(kind, source / name, target / name, nominal / name)
 
     def title(self, title: registry.Title) -> None:
         if not title.legacy_prefix_subdir:
             return
-        nominal = self.home / LEGACY_GAMES / title.legacy_prefix_subdir
+        nominal = self.home / legacy.GAMES_DIR / title.legacy_prefix_subdir
         root = _old_folder(nominal)
         if root is None:
             return
@@ -272,9 +253,7 @@ class _Planner:
             try:
                 managed_paths.check_prefix(str(prefix), title=title.id)
             except (OSError, ValueError, RuntimeError) as error:
-                self.kept.append(
-                    "{} (kept: not a prefix this hub manages: {})".format(prefix, error)
-                )
+                self.kept.append(f"{prefix} (kept: not a prefix this hub manages: {error})")
             else:
                 self.prefixes.append(prefix)
                 self.add("prefix", prefix, new_root / "prefix", nominal / "prefix", title.id)
@@ -282,12 +261,12 @@ class _Planner:
         if os.path.lexists(userdata):
             if userdata.is_symlink() or not userdata.is_dir():
                 raise Blocked(
-                    "{} is a link or not a folder, and TrackMania Mac never moves saves "
-                    "through a link. Move the folder holding your saves to {} yourself in "
-                    "Finder, then try again.".format(userdata, new_saves)
+                    f"{userdata} is a link or not a folder, and TrackMania Mac never moves saves "
+                    f"through a link. Move the folder holding your saves to {new_saves} yourself in "
+                    "Finder, then try again."
                 )
             if _holds_nothing(userdata):
-                self.kept.append("{} (kept: it holds no saves)".format(userdata))
+                self.kept.append(f"{userdata} (kept: it holds no saves)")
             else:
                 self.add("saves", userdata, new_saves, nominal / "UserData", title.id)
         # An unfinished uninstall's tombstones go where the new uninstall looks.
@@ -300,17 +279,17 @@ class _Planner:
             if folded == "prefix":
                 target = new_root / name
             elif folded == "userdata":
-                target = new_saves.parent / ".{}{}".format(title.id, suffix)
+                target = new_saves.parent / f".{title.id}{suffix}"
             else:
                 continue
             if (root / name).is_symlink() or not (root / name).is_dir():
-                self.kept.append("{} (kept: not a folder this hub left behind)".format(root / name))
+                self.kept.append(f"{root / name} (kept: not a folder this hub left behind)")
                 continue
             self.add("leftover", root / name, target, nominal / name, title.id)
 
     def shared(self) -> None:
         if not self.environ.get("TRACKMANIA_MAC_SUPPORT"):
-            nominal = self.home.joinpath(*LEGACY_SUPPORT)
+            nominal = self.home.joinpath(*legacy.SUPPORT_DIR)
             folder = _old_folder(nominal)
             if folder is not None:
                 self.support = (nominal, folder)
@@ -319,12 +298,12 @@ class _Planner:
                     if os.path.lexists(folder / name):
                         self.merge("support", folder / name, support / name, nominal / name)
         if not self.environ.get("TRACKMANIA_MAC_CACHE"):
-            nominal = self.home.joinpath(*LEGACY_CACHE)
+            nominal = self.home.joinpath(*legacy.CACHE_DIR)
             folder = _old_folder(nominal)
             if folder is not None:
                 self.cache = (nominal, folder)
                 self.merge("cache", folder, hub_paths.default_cache(self.home), nominal)
-        nominal = self.home.joinpath(*LEGACY_LOGS)
+        nominal = self.home.joinpath(*legacy.LOGS_DIR)
         folder = _old_folder(nominal)
         if folder is not None:
             self.logs = (nominal, folder)
@@ -332,8 +311,8 @@ class _Planner:
 
 
 def plan(
-    home: typing.Optional[Path] = None,
-    environ: typing.Optional[typing.Mapping[str, str]] = None,
+    home: Path | None = None,
+    environ: typing.Mapping[str, str] | None = None,
     deep: bool = False,
 ) -> Plan:
     """What would move, read-only. Every problem is collected in `blocked`."""
@@ -356,12 +335,12 @@ def plan(
             planner.shared()
         except Blocked as error:
             planner.blocked.append(str(error))
-        targets: typing.Dict[str, Move] = {}
+        targets: dict[str, Move] = {}
         for move in planner.moves:
             other = targets.setdefault(str(move.target).casefold(), move)
             if other is not move:
                 planner.blocked.append(
-                    "{} and {} would both move to {}".format(other.source, move.source, move.target)
+                    f"{other.source} and {move.source} would both move to {move.target}"
                 )
     except (Blocked, OSError, registry.RegistryError) as error:
         planner.blocked.append(str(error))
@@ -385,14 +364,14 @@ def _journal_path(home: Path) -> Path:
 def _journal_text(value: object, what: str) -> Path:
     """One absolute, printable path from the journal, checked as a managed path."""
     if not isinstance(value, str) or not value.startswith("/"):
-        raise ValueError("bad {}".format(what))
+        raise ValueError(f"bad {what}")
     path = Path(value)
     _check_text(path)
     managed_paths.safe_path(value)
     return path
 
 
-def _expected_target(home: Path, kind: str, title: typing.Optional[str], target: Path) -> bool:
+def _expected_target(home: Path, kind: str, title: str | None, target: Path) -> bool:
     """Whether TARGET is a place this module itself would move a KIND folder to."""
     titles = {item.id for item in registry.load_all() if item.legacy_prefix_subdir}
     if kind in ("prefix", "saves", "leftover"):
@@ -418,7 +397,7 @@ def _expected_target(home: Path, kind: str, title: typing.Optional[str], target:
     return target == base or target.parent == base
 
 
-def _read_journal(path: Path, home: typing.Optional[Path] = None) -> dict:
+def _read_journal(path: Path, home: Path | None = None) -> dict:
     """The journal, refused unless every entry is one this module would have written.
 
     Each move's target is derived again from its kind and title; every path is a
@@ -452,31 +431,31 @@ def _read_journal(path: Path, home: typing.Optional[Path] = None) -> dict:
             ):
                 raise ValueError("bad identity")
         roots = data.get("roots", [])
-        legacy = {
-            str(home / LEGACY_GAMES / title.legacy_prefix_subdir): title.id
+        old_roots = {
+            str(home / legacy.GAMES_DIR / title.legacy_prefix_subdir): title.id
             for title in registry.load_all()
             if title.legacy_prefix_subdir
         }
         if not isinstance(roots, list):
             raise ValueError("bad roots")
         for pair in roots:
-            if not (isinstance(pair, list) and len(pair) == 2) or pair[0] not in legacy:
+            if not (isinstance(pair, list) and len(pair) == 2) or pair[0] not in old_roots:
                 raise ValueError("bad roots")
             _journal_text(pair[1], "roots")
         for key in ("support", "cache", "logs"):
             if key in data and data[key] is not None:
                 if not (isinstance(data[key], list) and len(data[key]) == 2):
-                    raise ValueError("bad {}".format(key))
+                    raise ValueError(f"bad {key}")
                 _journal_text(data[key][1], key)
         return data
     except (OSError, ValueError, KeyError, TypeError, registry.RegistryError) as error:
         raise Blocked(
-            "The record of an unfinished move ({}) cannot be used: {}. Nothing was changed; "
-            "check the folders it names before moving it out of the way.".format(path, error)
+            f"The record of an unfinished move ({path}) cannot be used: {error}. Nothing was changed; "
+            "check the folders it names before moving it out of the way."
         ) from error
 
 
-def _journal_moves(data: dict) -> typing.List[Move]:
+def _journal_moves(data: dict) -> list[Move]:
     return [
         Move(
             item["kind"],
@@ -501,24 +480,24 @@ def _state(move: Move) -> str:
     return "lost"
 
 
-def legacy_paths(home: Path, result: Plan) -> typing.List[str]:
+def legacy_paths(home: Path, result: Plan) -> list[str]:
     """The old folders that still hold something to move, for the hub."""
-    found: typing.List[str] = []
+    found: list[str] = []
     for move in result.moves:
         if move.kind in ("prefix", "saves", "leftover"):
             entry = str(move.nominal.parent)
         elif move.kind == "support":
-            entry = str(home.joinpath(*LEGACY_SUPPORT))
+            entry = str(home.joinpath(*legacy.SUPPORT_DIR))
         else:
-            entry = str(home.joinpath(*(LEGACY_CACHE if move.kind == "cache" else LEGACY_LOGS)))
+            entry = str(
+                home.joinpath(*(legacy.CACHE_DIR if move.kind == "cache" else legacy.LOGS_DIR))
+            )
         if entry not in found:
             found.append(entry)
     return found
 
 
-def status(
-    home: typing.Optional[Path] = None, environ: typing.Optional[typing.Mapping[str, str]] = None
-) -> dict:
+def status(home: Path | None = None, environ: typing.Mapping[str, str] | None = None) -> dict:
     """The hub's view: read-only, never creates or changes anything.
 
     state is "none" (nothing to move), "pending" (the hub moves it now) or
@@ -586,34 +565,34 @@ def advice(moving: dict) -> str:
 
 def _lost_message(lost: typing.Sequence[Move]) -> str:
     return (
-        "{} is no longer at {} or {}. Nothing else was changed; put it back in one of "
-        "those places, then try again.".format(lost[0].kind, lost[0].source, lost[0].target)
+        f"{lost[0].kind} is no longer at {lost[0].source} or {lost[0].target}. Nothing else was changed; put it back in one of "
+        "those places, then try again."
     )
 
 
 def _derived(
     home: Path, moves: typing.Sequence[Move], journal: dict
-) -> typing.Tuple[typing.List[typing.Tuple[str, str]], typing.List[typing.Tuple[str, str]]]:
+) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
     """(exact, set) for the relink, derived from checked moves and roots, never read back.
 
     `exact`: an old title root or shared folder maps only as a whole (an old
     root also held other titles' roots). `set`: settings a launcher must gain.
     """
-    exact: typing.List[typing.Tuple[str, str]] = []
-    legacy = {
-        str(home / LEGACY_GAMES / title.legacy_prefix_subdir): title.id
+    exact: list[tuple[str, str]] = []
+    old_roots = {
+        str(home / legacy.GAMES_DIR / title.legacy_prefix_subdir): title.id
         for title in registry.load_all()
         if title.legacy_prefix_subdir
     }
     for nominal, resolved in journal.get("roots", ()):
-        new = str(hub_paths.title_root(legacy[nominal], home))
+        new = str(hub_paths.title_root(old_roots[nominal], home))
         for old in {nominal, resolved}:
             exact.append((old, new))
     kinds = {move.kind for move in moves}
     for key, parts, default in (
-        ("support", LEGACY_SUPPORT, hub_paths.default_support(home)),
-        ("cache", LEGACY_CACHE, hub_paths.default_cache(home)),
-        ("logs", LEGACY_LOGS, hub_paths.log_dir(home)),
+        ("support", legacy.SUPPORT_DIR, hub_paths.default_support(home)),
+        ("cache", legacy.CACHE_DIR, hub_paths.default_cache(home)),
+        ("logs", legacy.LOGS_DIR, hub_paths.log_dir(home)),
     ):
         if key in kinds:
             nominal_path = home.joinpath(*parts)
@@ -623,7 +602,7 @@ def _derived(
     return exact, settings
 
 
-def _relocation_map(home: Path, moves: typing.Sequence[Move], journal: dict) -> typing.List[str]:
+def _relocation_map(home: Path, moves: typing.Sequence[Move], journal: dict) -> list[str]:
     """Lines for the shell's relink: `prefix OLD NEW`, `exact OLD NEW`, `set NAME VALUE`.
 
     Paths with control characters never get here, so tab and newline separate.
@@ -632,16 +611,16 @@ def _relocation_map(home: Path, moves: typing.Sequence[Move], journal: dict) -> 
     lines = []
     for move in moves:
         for old in {str(move.nominal), str(move.source)}:
-            lines.append("prefix\t{}\t{}".format(old, move.target))
+            lines.append(f"prefix\t{old}\t{move.target}")
     exact, settings = _derived(home, moves, journal)
     for old, new in exact:
-        lines.append("exact\t{}\t{}".format(old, new))
+        lines.append(f"exact\t{old}\t{new}")
     for name, value in settings:
-        lines.append("set\t{}\t{}".format(name, value))
+        lines.append(f"set\t{name}\t{value}")
     return lines
 
 
-def _link_mapping(moves: typing.Sequence[Move]) -> typing.List[typing.Tuple[str, str]]:
+def _link_mapping(moves: typing.Sequence[Move]) -> list[tuple[str, str]]:
     pairs = []
     for move in moves:
         for old in {str(move.nominal), str(move.source)}:
@@ -649,18 +628,18 @@ def _link_mapping(moves: typing.Sequence[Move]) -> typing.List[typing.Tuple[str,
     return pairs
 
 
-def _move(move: Move, created: typing.List[Path]) -> None:
+def _move(move: Move, created: list[Path]) -> None:
     """Rename one recorded folder; refuses anything that is not the folder recorded.
 
     Folders this creates for the target are added to CREATED, outermost first.
     """
     if _identity(move.source) != move.identity:
-        raise Blocked("{} changed after it was checked".format(move.source))
+        raise Blocked(f"{move.source} changed after it was checked")
     if os.path.lexists(move.target):
         # An empty folder in the way is removed, never renamed over; rmdir
         # itself refuses a folder that gained files since.
         if not _empty_dir(move.target):
-            raise Blocked("{} appeared while moving".format(move.target))
+            raise Blocked(f"{move.target} appeared while moving")
         os.rmdir(move.target)
     for parent in reversed(move.target.parents):
         if not os.path.lexists(parent):
@@ -669,23 +648,23 @@ def _move(move: Move, created: typing.List[Path]) -> None:
     managed_paths.rename_exclusive(move.source, move.target)
 
 
-def _rollback(done: typing.Sequence[Move]) -> typing.List[str]:
+def _rollback(done: typing.Sequence[Move]) -> list[str]:
     """Rename moved folders back, newest first; returns what could not go back."""
     failures = []
     for move in reversed(done):
         try:
             if _identity(move.target) != move.identity:
-                failures.append("{} is no longer the folder moved there".format(move.target))
+                failures.append(f"{move.target} is no longer the folder moved there")
                 continue
             managed_paths.rename_exclusive(move.target, move.source)
         except OSError as error:
-            failures.append("{}: {}".format(move.target, error))
+            failures.append(f"{move.target}: {error}")
     return failures
 
 
 def _write_journal(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(".{}.{}".format(path.name, os.urandom(4).hex()))
+    temporary = path.with_name(f".{path.name}.{os.urandom(4).hex()}")
     with open(temporary, "x", encoding="utf-8") as stream:
         json.dump(data, stream, indent=1)
         stream.flush()
@@ -693,33 +672,33 @@ def _write_journal(path: Path, data: dict) -> None:
     managed_paths.rename_exclusive(temporary, path)
 
 
-def _remove_if_empty(folder: Path, kept: typing.List[str]) -> None:
+def _remove_if_empty(folder: Path, kept: list[str]) -> None:
     """Delete FOLDER when nothing but Finder metadata or our lock file is left in it."""
     if folder.is_symlink() or not folder.is_dir():
         return
     names = os.listdir(folder)
     if any(name not in DISPOSABLE for name in names):
-        kept.append("{} (kept: it still holds other files)".format(folder))
+        kept.append(f"{folder} (kept: it still holds other files)")
         return
     for name in names:
         path = folder / name
         if path.is_symlink() or not path.is_file():
-            kept.append("{} (kept: it still holds other files)".format(folder))
+            kept.append(f"{folder} (kept: it still holds other files)")
             return
     for name in names:
         (folder / name).unlink()
     folder.rmdir()
 
 
-def _cleanup(home: Path, journal: dict, kept: typing.List[str]) -> None:
+def _cleanup(home: Path, journal: dict, kept: list[str]) -> None:
     """Remove the emptied old folders, deepest first, then ~/Games itself. Best effort.
 
     Only folders this module derives itself: each title's old root (from the
     registry) and the old support, cache and logs folders, followed through a
     link only to the folder the link names now. A failure is reported, never fatal.
     """
-    games = home / LEGACY_GAMES
-    folders: typing.Set[Path] = set()
+    games = home / legacy.GAMES_DIR
+    folders: set[Path] = set()
     recorded = {pair[0] for pair in journal.get("roots", ())}
     for title in registry.load_all():
         if not title.legacy_prefix_subdir:
@@ -728,7 +707,7 @@ def _cleanup(home: Path, journal: dict, kept: typing.List[str]) -> None:
         if str(nominal) not in recorded:
             continue
         if nominal.is_symlink():
-            kept.append("{} (kept: a link you made)".format(nominal))
+            kept.append(f"{nominal} (kept: a link you made)")
         try:
             folders.add(nominal.resolve(strict=True))
         except (OSError, RuntimeError):
@@ -738,11 +717,15 @@ def _cleanup(home: Path, journal: dict, kept: typing.List[str]) -> None:
                 break
             folders.add(parent)
     shared = []
-    for key, parts in (("support", LEGACY_SUPPORT), ("cache", LEGACY_CACHE), ("logs", LEGACY_LOGS)):
+    for key, parts in (
+        ("support", legacy.SUPPORT_DIR),
+        ("cache", legacy.CACHE_DIR),
+        ("logs", legacy.LOGS_DIR),
+    ):
         if journal.get(key):
             nominal = home.joinpath(*parts)
             if nominal.is_symlink():
-                kept.append("{} (kept: a link you made)".format(nominal))
+                kept.append(f"{nominal} (kept: a link you made)")
             shared.append(nominal)
     ordered = sorted(folders, key=lambda path: len(path.parts), reverse=True)
     if journal.get("roots"):
@@ -754,7 +737,7 @@ def _cleanup(home: Path, journal: dict, kept: typing.List[str]) -> None:
             else:
                 _remove_if_empty(folder.resolve() if folder in shared else folder, kept)
         except OSError as error:
-            kept.append("{} (kept: {})".format(folder, error.strerror or error))
+            kept.append(f"{folder} (kept: {error.strerror or error})")
 
 
 def _remove_build_workspace(
@@ -775,23 +758,23 @@ def _remove_build_workspace(
         return
     try:
         shutil.rmtree(build)
-        report("Removed the unfinished runtime build in {}".format(build))
+        report(f"Removed the unfinished runtime build in {build}")
     except OSError as error:
-        report("Could not remove {}: {}".format(build, error))
+        report(f"Could not remove {build}: {error}")
 
 
-def _locks(prefixes: typing.Sequence[Path], home: Path) -> typing.List[int]:
+def _locks(prefixes: typing.Sequence[Path], home: Path) -> list[int]:
     """Every old prefix's lock with Wine inactive, then the app locks (old and new).
 
     Wine is probed first, which changes nothing; the data folder only comes
     into being with the app lock, once every prefix is known to be free.
     """
-    fds: typing.List[int] = []
+    fds: list[int] = []
     try:
         fds = operation_guard.acquire_prefixes(prefixes)
-        legacy = home.joinpath(*LEGACY_CACHE) / LEGACY_APP_LOCK
-        if legacy.is_file() and not legacy.is_symlink():
-            fds.append(operation_guard._acquire(legacy, BUSY))
+        old_lock = home.joinpath(*legacy.CACHE_DIR) / LEGACY_APP_LOCK
+        if old_lock.is_file() and not old_lock.is_symlink():
+            fds.append(operation_guard._acquire(old_lock, BUSY))
         fds.insert(0, operation_guard._acquire(operation_guard.app_lock_path(create=True), BUSY))
     except operation_guard.Busy as error:
         for fd in fds:
@@ -806,7 +789,7 @@ def _locks(prefixes: typing.Sequence[Path], home: Path) -> typing.List[int]:
 
 def _relink(
     home: Path,
-    command: typing.Optional[typing.Sequence[str]],
+    command: typing.Sequence[str] | None,
     moves: typing.Sequence[Move],
     journal: dict,
     app_fd: int,
@@ -819,7 +802,7 @@ def _relink(
     try:
         titles = registry.load_all()
     except registry.RegistryError as error:
-        report("warning: could not update the apps ({}); reinstall them from the hub".format(error))
+        report(f"warning: could not update the apps ({error}); reinstall them from the hub")
         return
     for title in titles:
         env = dict(os.environ)
@@ -833,16 +816,16 @@ def _relink(
         result = subprocess.run(list(command), env=env, pass_fds=(app_fd,), check=False)
         if result.returncode != 0:
             report(
-                "warning: the {} apps still point at the old folders; reinstall them from "
-                "the hub".format(title.name)
+                f"warning: the {title.name} apps still point at the old folders; reinstall them from "
+                "the hub"
             )
 
 
 def migrate(
-    home: typing.Optional[Path] = None,
-    environ: typing.Optional[typing.Mapping[str, str]] = None,
-    relink: typing.Optional[typing.Sequence[str]] = None,
-    report: typing.Optional[typing.Callable[[str], None]] = None,
+    home: Path | None = None,
+    environ: typing.Mapping[str, str] | None = None,
+    relink: typing.Sequence[str] | None = None,
+    report: typing.Callable[[str], None] | None = None,
 ) -> int:
     """Move everything (or resume an interrupted move). Returns how many folders moved.
 
@@ -858,17 +841,17 @@ def migrate(
         journal = _read_journal(journal_path, home)
         moves = _journal_moves(journal)
         states = [_state(move) for move in moves]
-        lost = [move for move, state in zip(moves, states) if state == "lost"]
+        lost = [move for move, state in zip(moves, states, strict=False) if state == "lost"]
         if lost:
             raise Blocked(_lost_message(lost))
         prefixes = [
             move.source if state == "todo" else move.target
-            for move, state in zip(moves, states)
+            for move, state in zip(moves, states, strict=False)
             if move.kind == "prefix"
         ]
-        todo = [move for move, state in zip(moves, states) if state == "todo"]
-        report("Finishing an unfinished move into {}".format(hub_paths.data_dir(home)))
-        kept: typing.List[str] = []
+        todo = [move for move, state in zip(moves, states, strict=False) if state == "todo"]
+        report(f"Finishing an unfinished move into {hub_paths.data_dir(home)}")
+        kept: list[str] = []
     else:
         result = plan(home, environ, deep=True)
         if result.blocked:
@@ -894,19 +877,19 @@ def migrate(
     try:
         if not resuming:
             _write_journal(journal_path, journal)
-        done: typing.List[Move] = []
-        created: typing.List[Path] = []
+        done: list[Move] = []
+        created: list[Path] = []
         try:
             for move in todo:
                 _move(move, created)
                 done.append(move)
-                report("Moved {} to {}".format(move.source, move.target))
+                report(f"Moved {move.source} to {move.target}")
         except BaseException as error:
             if resuming:
                 # Earlier runs moved the rest: going forward is the only way back
                 # to one complete layout, so the record stays for the next run.
                 raise OSError(
-                    "The move stopped again ({}). Open the hub again to finish it.".format(error)
+                    f"The move stopped again ({error}). Open the hub again to finish it."
                 ) from error
             failures = _rollback(done)
             if failures:
@@ -923,7 +906,7 @@ def migrate(
             if not isinstance(error, Exception):
                 raise
             raise OSError(
-                "The move stopped and everything was put back where it was: {}".format(error)
+                f"The move stopped and everything was put back where it was: {error}"
             ) from error
         # Every folder has moved: from here on nothing may leave the move pending.
         # A failure is reported and the record removed, so the hub never loops.
@@ -931,15 +914,15 @@ def migrate(
             if move.kind == "prefix":
                 try:
                     for link in managed_paths.remap_links(move.target, _link_mapping(moves)):
-                        report("Updated {}".format(link))
+                        report(f"Updated {link}")
                     # This release's marker names beside the earlier ones, which stay
                     # for the launcher of that release until the next Update.
                     managed_paths.adopt_prefix_markers(move.target, title=move.title)
                 except (OSError, ValueError, RuntimeError) as error:
                     report(
-                        "warning: could not update the links in {} ({}). The game may not find "
+                        f"warning: could not update the links in {move.target} ({error}). The game may not find "
                         "its saves until they point at the new saves folder; write a diagnostics "
-                        "report from the hub and report it.".format(move.target, error)
+                        "report from the hub and report it."
                     )
         _relink(home, relink, moves, journal, fds[0], report)
         _remove_build_workspace(home, journal, report)
@@ -949,12 +932,12 @@ def migrate(
         for fd in fds:
             os.close(fd)
     for line in kept:
-        report("Kept {}".format(line))
-    report("Your TrackMania files are now in {}".format(hub_paths.data_dir(home)))
+        report(f"Kept {line}")
+    report(f"Your TrackMania files are now in {hub_paths.data_dir(home)}")
     return len(todo)
 
 
-def main(argv: typing.Optional[typing.List[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("pending", help="exit 0 when files of an earlier release are left, 3 if not")
@@ -975,12 +958,12 @@ def main(argv: typing.Optional[typing.List[str]] = None) -> int:
         migrate(relink=args.relink or None)
         return 0
     except Busy as error:
-        print("error: {}".format(error), file=sys.stderr)
+        print(f"error: {error}", file=sys.stderr)
         return operation_guard.EXIT_BUSY
     except (Blocked, OSError, ValueError, RuntimeError, registry.RegistryError) as error:
         message = str(error)
         print(
-            "error: {}".format(message if uninstall._printable(message) else repr(message)),
+            f"error: {message if uninstall._printable(message) else repr(message)}",
             file=sys.stderr,
         )
         return 1

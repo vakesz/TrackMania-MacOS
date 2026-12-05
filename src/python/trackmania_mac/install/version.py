@@ -1,15 +1,14 @@
 """Read the release version: [project] version in pyproject.toml.
 
 uv.lock mirrors it. src/shell/lib/version.sh reads it the same way, and
-tests/test_project.py checks that both readers agree. Runs on Python 3.9,
-which has no tomllib, so this reads only the one key it needs.
+tests/test_project.py checks that both readers agree, so this reads only the
+one key it needs, as the shell does.
 """
 
 from __future__ import annotations
 
 import pathlib
 import re
-import typing
 
 # The value ends up in runtime paths and release URLs.
 _FORMAT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*")
@@ -22,7 +21,7 @@ class VersionError(ValueError):
     """pyproject.toml has no usable [project] version."""
 
 
-def parse(text: str) -> typing.Optional[str]:
+def parse(text: str) -> str | None:
     """The first version value in the [project] table, if it is a quoted string."""
     in_project = False
     for line in text.splitlines():
@@ -35,7 +34,7 @@ def parse(text: str) -> typing.Optional[str]:
     return None
 
 
-def read(root: typing.Union[str, pathlib.Path]) -> str:
+def read(root: str | pathlib.Path) -> str:
     """The [project] version from ROOT/pyproject.toml.
 
     Raises OSError when the file cannot be read and VersionError when the

@@ -153,8 +153,10 @@ writing. They wait until no game or install is running.
 
 **How do I play in a window or without sound?** In the hub's Settings, open
 **Games**, choose the game, then its display mode (full screen or a
-window size), sound and x87 acceleration. Quit the game first; the change
-applies the next time it starts and stays when you update the apps.
+window size), resolution (full screen only), frame rate preset (D9VK renderer
+only), sound and x87 acceleration. The resolution and frame rate presets need
+the game's apps updated first. Quit the game first; the change applies the next
+time it starts and stays when you update the apps.
 
 **The game stopped starting after I updated the hub.** Apps installed by an
 earlier release keep using that release's runtime. Open the hub, select the
@@ -178,6 +180,11 @@ Everything below is optional. The hub app above is all you need to play.
 
 You'll need the Xcode command-line tools for `make`. Close any running
 TrackMania session before you install or update.
+
+A source checkout needs Python 3.12 or newer; the released app bundles its own.
+The checkout looks for `python3.12`, `python3.13` or `python3.14` on `PATH`,
+then a uv-managed 3.12 (`uv python find 3.12`), then `python3`, and stops with
+"install Python 3.12 or newer" if none is recent enough.
 
 ### Install from a source checkout
 
@@ -221,7 +228,8 @@ step is only for a browser download.
 
 The installed apps go in `/Applications` when it is writable, otherwise in
 `~/Applications`. They use their installed support files, not the hub bundle or
-a source checkout.
+a source checkout. If the hub installed a launcher earlier, `make install` keeps
+that launcher's bundled Python.
 
 ### Build the runtime yourself
 
@@ -238,22 +246,9 @@ make install
 Use a checkout path without spaces for source builds, as required by Wine's
 makefiles. Installed games and runtime folders support spaces.
 
-`make build` downloads pinned sources, verifies archive hashes and Git revisions,
-applies the repository patches, then compiles Wine, D9VK, x87sidecar and the
-session helper. It writes the complete runtime to `.build/release/runtime`.
-Afterwards `make install` detects and installs that local runtime instead of
-downloading one. `make install RUNTIME=build` does both steps, and in a hub
-install it clones the commit that hub was built from (git comes with Xcode) into
-the `build` folder of the download cache, builds there and deletes that folder after a
-successful install. You need Apple Silicon, Rosetta 2, full Xcode and Homebrew
-(missing formulae are installed with `brew install`). Allow several gigabytes
-of disk space and a substantial first build. Builds use every CPU core by
-default; use `TRACKMANIA_MAC_JOBS=4 make build` to leave some free.
-
-The deployment target is macOS 14. x87sidecar also depends on the installed
-Rosetta version: it supports Rosetta from macOS 15.4 on, and on anything older
-the game runs without it. See
-[building and releasing](docs/building.md).
+Prerequisites: Apple Silicon, full Xcode, Homebrew and Rosetta 2 (from macOS 15.4
+for x87sidecar). What the build does, the cache clone for hub installs and the
+deployment target are in [building and releasing](docs/building.md).
 
 ### Everyday commands
 
@@ -263,8 +258,8 @@ example, `TRACKMANIA_MAC_TITLE=tmu make doctor` checks United Forever.
 | Command | Action |
 | --- | --- |
 | `make play` | Start the same game as the app |
-| `make diag` | Play with session diagnostics, then report frame rate by game state |
-| `make report` | Show the report of the last diagnostic session again |
+| `make diag` | Play with session diagnostics, then report frame rate by game state (follows `TRACKMANIA_MAC_TITLE`) |
+| `make report` | Show the report of the last diagnostic session again (follows `TRACKMANIA_MAC_TITLE`) |
 | `make configure` | Open the original settings launcher |
 | `make doctor` | Check runtime, game, renderer, audio and mod installation |
 | `make stop` | Stop Wine processes in this game's prefix |
@@ -283,13 +278,10 @@ installed apps, use `trackmania-mac defaults --window-size 1280x720` or the
 hub's Settings. `make install` keeps the defaults the apps record unless you
 set one of these variables for it.
 
-The session supervisor tracks both settings and game executables, so a launcher
-exit alone does not authorize cleanup. For Nations and United Forever, a game
-the settings launcher starts for play is stopped at once and started again as
-`play` does, with Competition Patch and CoreMod; its benchmark runs as it is. Normal quits are quiet; failed or
-uncertain sessions show an alert with the log location. Uncertainty does not
-authorize killing a game that may still be running. Use `make stop` when you
-explicitly want to stop the selected prefix.
+Normal quits are quiet; a failed or uncertain session shows an alert with the log
+location, and a game that may still be running is never killed automatically. Use
+`make stop` to stop the selected prefix. See
+[runtime fixes and troubleshooting](docs/runtime.md) for how sessions are supervised.
 
 ### Where files go
 
@@ -348,10 +340,6 @@ notification permission for the hub again, Launchpad may briefly show two
 TrackMania Mac entries, and a converted Game or Settings app may ask for privacy
 permissions again. The hub's own settings carry over. From a checkout,
 `./src/shell/cli/trackmania-mac migrate` does the same move.
-
-App logs rotate before launch when they reach 2 MiB, retaining three numbered
-backups. A currently running verbose session can exceed that size because game
-output goes directly to a file, not a pipe that could interrupt a surviving game.
 
 ### Diagnostic overrides
 

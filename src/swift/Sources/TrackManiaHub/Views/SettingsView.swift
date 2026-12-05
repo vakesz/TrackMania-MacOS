@@ -11,20 +11,20 @@ struct SettingsView: View {
 
     var body: some View {
         TabView(selection: $tab) {
-            pane {
+            pane(.general) {
                 Section("Updates") {
                     Toggle("Check for updates automatically", isOn: $checkForUpdates)
                 }
             }
             .tabItem { Label("General", systemImage: "gearshape") }
             .tag(SettingsTab.general)
-            pane {
+            pane(.storage) {
                 storageSection
                 logsSection
             }
             .tabItem { Label("Storage", systemImage: "internaldrive") }
             .tag(SettingsTab.storage)
-            pane { GameDefaultsSection(model: model) }
+            pane(.games) { GameDefaultsSection(model: model) }
                 .tabItem { Label("Games", systemImage: "gamecontroller") }
                 .tag(SettingsTab.games)
         }
@@ -40,12 +40,12 @@ struct SettingsView: View {
     }
 
     /// One tab: a grouped form sized to its rows, then the result of the last change.
-    private func pane<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+    private func pane<Content: View>(_ tab: SettingsTab, @ViewBuilder _ content: () -> Content) -> some View {
         Form {
             content()
-            if let status = model.settingsStatus {
+            if let status = model.settingsStatus, status.pane == tab {
                 Section {
-                    switch status {
+                    switch status.outcome {
                     case let .done(text): Label(text, systemImage: "checkmark.circle").foregroundStyle(.secondary)
                     case let .failed(text): Label(text, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                     }
@@ -101,7 +101,8 @@ struct SettingsView: View {
             LabeledContent("Logs folder") {
                 HStack {
                     Text(HubStorage.sizeText(storage?.logs?.bytes)).foregroundStyle(.secondary)
-                    Button("Open Logs Folder") { model.openLogsFolder() }
+                    Button("Open Logs Folder") { model.openLogsFolder(reportingIn: .storage) }
+                        .disabled(!model.canOpenLogs)
                 }
             }
             diagnosticsRow

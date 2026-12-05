@@ -26,6 +26,17 @@ fi
 # computes the same defaults for the hub.
 readonly TRACKMANIA_MAC_DATA_DIR="${HOME}/Library/TrackManiaMacOS"
 readonly TRACKMANIA_MAC_LOG_DIR="${TRACKMANIA_MAC_DATA_DIR}/logs"
+# title_log_name TITLE ACTION — the session log's file name: tmnf keeps
+# play.log and configure.log, other titles get their own so a second title's
+# app neither waits on the first's log lock nor mixes output with it.
+# src/python/trackmania_mac/hub/paths.py computes the same names.
+title_log_name() {
+  if test "$1" = tmnf; then
+    printf '%s.log\n' "$2"
+  else
+    printf '%s-%s.log\n' "$1" "$2"
+  fi
+}
 # Marker files in a Wine prefix (src/python/trackmania_mac/markers.py names them
 # all; an earlier release's names, in legacy.sh, are read as well).
 readonly PREFIX_MARKER_NAME=.trackmania-mac-prefix
@@ -107,18 +118,83 @@ have() {
 # (checkout or installed launcher), so one helper serves every caller.
 # Exec sites inline PYTHONPATH directly to preserve process replacement.
 readonly TRACKMANIA_MAC_PYTHONPATH="${TRACKMANIA_MAC_PROJECT_DIR}/src/python${PYTHONPATH:+:$PYTHONPATH}"
-if test -z "${TRACKMANIA_MAC_PYTHON:-}" && test -x "${TRACKMANIA_MAC_PROJECT_DIR}/python/bin/python3"; then
-  TRACKMANIA_MAC_PYTHON="${TRACKMANIA_MAC_PROJECT_DIR}/python/bin/python3"
+readonly TRACKMANIA_MAC_PYTHON_MINIMUM="3.12"
+
+# python_meets_minimum PYTHON — PYTHON is an interpreter of 3.12 or newer.
+python_meets_minimum() {
+  "$1" -c 'import sys; sys.exit(sys.version_info < (3, 12))' >/dev/null 2>&1
+}
+
+# search_python — print the first interpreter of 3.12 or newer, looking in this
+# order: python3.12, 3.13 and 3.14 on PATH (the name vouches for the version),
+# a uv-managed 3.12, then python3 (which is run to check its version).
+search_python() {
+  local name candidate
+  for name in python3.12 python3.13 python3.14; do
+    if candidate="$(command -v "$name" 2>/dev/null)" && test -n "$candidate"; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  if have uv && candidate="$(uv python find --no-project --managed-python 3.12 2>/dev/null)" \
+    && test -x "$candidate" && python_meets_minimum "$candidate"; then
+    printf '%s\n' "$candidate"
+    return 0
+  fi
+  if candidate="$(command -v python3 2>/dev/null)" && test -n "$candidate" && python_meets_minimum "$candidate"; then
+    printf '%s\n' "$candidate"
+    return 0
+  fi
+  return 1
+}
+
+# The interpreter, by priority: TRACKMANIA_MAC_PYTHON, an installed launcher's
+# bundled Python, then search_python. When nothing qualifies the value stays
+# empty and the first use dies with the install advice; sourcing this file
+# (help, titles) never fails over a missing or old Python.
+if test -z "${TRACKMANIA_MAC_PYTHON:-}"; then
+  if test -x "${TRACKMANIA_MAC_PROJECT_DIR}/python/bin/python3"; then
+    TRACKMANIA_MAC_PYTHON="${TRACKMANIA_MAC_PROJECT_DIR}/python/bin/python3"
+  else
+    TRACKMANIA_MAC_PYTHON="$(search_python || true)"
+  fi
 fi
-: "${TRACKMANIA_MAC_PYTHON:=python3}"
 readonly TRACKMANIA_MAC_PYTHON
 
-trackmania_mac_python() {
-  if [[ "$TRACKMANIA_MAC_PYTHON" = */* ]]; then
-    test -x "$TRACKMANIA_MAC_PYTHON" || die "Bundled Python is missing or not executable: $TRACKMANIA_MAC_PYTHON"
-  else
-    have "$TRACKMANIA_MAC_PYTHON" || die "Python 3 is required (missing command: $TRACKMANIA_MAC_PYTHON)"
+# python_is_usable — an interpreter was found (an explicit one is only checked
+# for existing; trackmania_mac_python also checks its version).
+python_is_usable() {
+  test -n "$TRACKMANIA_MAC_PYTHON" || return 1
+  { [[ "$TRACKMANIA_MAC_PYTHON" = */* ]] && test -x "$TRACKMANIA_MAC_PYTHON"; } \
+    || { [[ "$TRACKMANIA_MAC_PYTHON" != */* ]] && have "$TRACKMANIA_MAC_PYTHON"; }
+}
+
+python_required_message() {
+  printf 'Python %s or newer is required. Install it (for example brew install python@3.12 or uv python install 3.12) or set TRACKMANIA_MAC_PYTHON.' \
+    "$TRACKMANIA_MAC_PYTHON_MINIMUM"
+}
+
+# check_python — die unless the interpreter exists and is 3.12 or newer. The
+# bundled Python of a launcher is built to the minimum and not run to check.
+_TRACKMANIA_MAC_PYTHON_CHECKED=0
+check_python() {
+  test "$_TRACKMANIA_MAC_PYTHON_CHECKED" = 1 && return 0
+  if test -z "$TRACKMANIA_MAC_PYTHON"; then
+    die "$(python_required_message)"
   fi
+  if [[ "$TRACKMANIA_MAC_PYTHON" = */* ]]; then
+    test -x "$TRACKMANIA_MAC_PYTHON" || die "Python is missing or not executable: $TRACKMANIA_MAC_PYTHON"
+  else
+    have "$TRACKMANIA_MAC_PYTHON" || die "Python is required (missing command: $TRACKMANIA_MAC_PYTHON). $(python_required_message)"
+  fi
+  if test "$TRACKMANIA_MAC_PYTHON" != "${TRACKMANIA_MAC_PROJECT_DIR}/python/bin/python3"; then
+    python_meets_minimum "$TRACKMANIA_MAC_PYTHON" || die "$TRACKMANIA_MAC_PYTHON is older than Python $TRACKMANIA_MAC_PYTHON_MINIMUM. $(python_required_message)"
+  fi
+  _TRACKMANIA_MAC_PYTHON_CHECKED=1
+}
+
+trackmania_mac_python() {
+  check_python
   PYTHONPATH="$TRACKMANIA_MAC_PYTHONPATH" "$TRACKMANIA_MAC_PYTHON" "$@"
 }
 
@@ -277,11 +353,6 @@ readonly OPENAL_SOFT_ARCHIVE="${TRACKMANIA_MAC_CACHE}/openal-soft-${OPENAL_SOFT_
 readonly GAME_OPENAL="${GAME_DIR}/OpenAL32.dll"
 readonly GAME_OPENAL_CREATIVE="${GAME_DIR}/OpenAL32.creative.dll"
 readonly GAME_OPENAL_COPYING="${GAME_DIR}/OpenAL32.COPYING.txt"
-
-python_is_usable() {
-  { [[ "$TRACKMANIA_MAC_PYTHON" = */* ]] && test -x "$TRACKMANIA_MAC_PYTHON"; } \
-    || { [[ "$TRACKMANIA_MAC_PYTHON" != */* ]] && have "$TRACKMANIA_MAC_PYTHON"; }
-}
 
 # Lowercase hex digest only. hashlib streams several times faster than shasum
 # on large archives; shasum remains the fallback when no Python is usable here.
@@ -709,6 +780,7 @@ guard_prefix_operation() {
 hold_prefix_operation() {
   if test "${TRACKMANIA_MAC_OPERATION_FD+x}" != x; then
     mkdir -p "$(dirname "$TRACKMANIA_MAC_PREFIX")"
+    check_python
     # Process replacement (not a helper call) preserves lock FD inheritance.
     exec /usr/bin/env PYTHONPATH="$TRACKMANIA_MAC_PYTHONPATH" "$TRACKMANIA_MAC_PYTHON" -m trackmania_mac.guard.operation_guard run "$TRACKMANIA_MAC_PREFIX" /bin/bash "$@"
   fi

@@ -49,6 +49,36 @@ def sunrise_system_config(key):
     return system_config.TEXT_2006_HEADER + "\r\n".join(tokens).encode("ascii")
 
 
+FIXTURE = ROOT / "tests/fixtures/hub/snapshot.json"
+FIXTURE_HOME = "/Users/me"
+
+
+def normalised(value, home):
+    """VALUE with the scratch HOME and the checkout replaced by fixed paths."""
+    if isinstance(value, dict):
+        return {key: normalised(item, home) for key, item in value.items()}
+    if isinstance(value, list):
+        return [normalised(item, home) for item in value]
+    if isinstance(value, str):
+        return value.replace(home, FIXTURE_HOME).replace(str(ROOT), "/repo")
+    return value
+
+
+def shape(value):
+    """What the fixture test compares: key sets, list lengths and JSON types,
+    with titles matched by id; values are ignored."""
+    if isinstance(value, dict):
+        return {key: shape(item) for key, item in value.items()}
+    if isinstance(value, list):
+        if value and all(isinstance(item, dict) and "id" in item for item in value):
+            return {
+                "[ids]": [item["id"] for item in value],
+                **{item["id"]: shape(item) for item in value},
+            }
+        return [shape(item) for item in value]
+    return "null" if value is None else type(value).__name__
+
+
 class HubBackendTests(unittest.TestCase):
     def setUp(self):
         # An empty HOME unless a test sets its own: the real one may hold
@@ -218,7 +248,7 @@ class HubBackendTests(unittest.TestCase):
 
     def test_updates_done_log_name_matches_the_shell(self):
         game_sh = (ROOT / "src/shell/lib/install/game.sh").read_text()
-        self.assertIn('/drive_c/{}"'.format(state.UPDATES_DONE), game_sh)
+        self.assertIn(f'/drive_c/{state.UPDATES_DONE}"', game_sh)
         title = registry.get("tm-sunrise-extreme")
         with tempfile.TemporaryDirectory() as directory:
             prefix = Path(directory)
@@ -502,6 +532,135 @@ class HubBackendTests(unittest.TestCase):
                 hub_run.run("tmnf", action, "/tmp" if action == "import" else None, runtime)
             execve.assert_not_called()
 
+    def fixture_snapshot(self):
+        """The snapshot tests/fixtures/hub/snapshot.json records: the real registry
+        plus one invalid entry, an installed tmnf launcher and apps, and one
+        controller, in a scratch HOME with paths and versions normalised."""
+        home = Path(os.environ["HOME"]).resolve()
+        titles = home / "titles"
+        shutil.copytree(ROOT / "config/titles", titles)
+        env = {key: value for key, value in os.environ.items() if key.startswith("TRACKMANIA_MAC_")}
+        pads = [snapshot.controllers.Gamepad("Pad", 1, 2, "USB")]
+        with mock.patch.dict(os.environ, HOME=str(home)):
+            for key in env:
+                del os.environ[key]
+            os.environ["TRACKMANIA_MAC_APPS_DIR"] = str(home / "Applications")
+            os.environ["TRACKMANIA_MAC_TITLES_DIR"] = str(titles)
+            self.write_apps("tmnf")
+            self.write_launcher("tmnf", {})
+            # Taken before the invalid entry exists, which would block the move
+            # and so empty every title's actions.
+            moving = snapshot.relocate.status()
+            (titles / "broken.json").write_text('{"id": "broken"}')
+            with (
+                mock.patch.object(snapshot.relocate, "status", return_value=moving),
+                mock.patch.object(snapshot.controllers, "list_gamepads", return_value=pads),
+                # A checkout with a local runtime build would otherwise mark it ready.
+                mock.patch("trackmania_mac.hub.paths.local_runtime_fallback", return_value=None),
+            ):
+                document = normalised(snapshot.snapshot(), str(home))
+        runtimes = document["storage"]["runtimes"]
+        document["hubVersion"] = runtimes["current"] = "0.0.0"
+        runtimes["inUse"] = ["0.0.0" for _ in runtimes["inUse"]]
+        return document
+
+    def test_snapshot_fixture_matches_the_backend(self):
+        """Swift decodes the committed fixture (HubSnapshotFixtureTests); its shape
+        must stay what the backend emits. UPDATE_HUB_FIXTURE=1 rewrites it."""
+        document = self.fixture_snapshot()
+        if os.environ.get("UPDATE_HUB_FIXTURE") == "1":
+            FIXTURE.parent.mkdir(parents=True, exist_ok=True)
+            FIXTURE.write_text(json.dumps(document, indent=2, sort_keys=True) + "\n")
+        recorded = json.loads(FIXTURE.read_text())
+        self.assertEqual(
+            shape(recorded),
+            shape(document),
+            "The hub snapshot changed shape: regenerate tests/fixtures/hub/snapshot.json "
+            "with UPDATE_HUB_FIXTURE=1 (docs/hub-app.md).",
+        )
+        titles = {title["id"]: title for title in document["titles"]}
+        self.assertIsNotNone(titles["tmnf"]["launchOptions"])
+        self.assertIsNotNone(titles["tmnf"]["appNames"])
+        self.assertTrue(titles["broken"]["error"])
+        self.assertNotIn("/private/", json.dumps(recorded))
+
+    def test_usage_errors_exit_1_with_one_error_line(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for arguments in (
+                ("run", "tmnf", "install", "--bogus"),
+                ("run", "tmnf", "install", "--app", "foo"),
+                ("run", "tmnf"),
+                ("frob",),
+                ("clean",),
+            ):
+                with self.subTest(arguments=arguments):
+                    result = self.run_hub(*arguments, home=directory)
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertTrue(result.stderr.startswith("error: "), result.stderr)
+            result = self.run_hub("--help", home=directory)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_every_title_entry_has_the_same_keys(self):
+        tmnf = registry.get("tmnf")
+        live = snapshot.title_payload(tmnf)
+        with mock.patch.object(snapshot.state, "probe", side_effect=OSError("boom")):
+            failed = snapshot.contained_payload(tmnf)
+        placeholder = snapshot._error_placeholder("broken", "bad")
+        self.assertEqual(failed["error"], "boom")
+        self.assertEqual(set(failed), set(live))
+        self.assertEqual(set(placeholder), set(live))
+        for entry in (failed, placeholder):
+            self.assertEqual(entry["includes"], [])
+            self.assertEqual(entry["actions"], [])
+        self.assertIsNone(placeholder["trackPack"])
+        sunrise = registry.get("tm-sunrise-extreme")
+        with mock.patch.object(snapshot.state, "probe", side_effect=OSError("boom")):
+            self.assertIsNotNone(snapshot.contained_payload(sunrise)["trackPack"])
+
+    def test_migration_fallback_has_the_keys_of_the_status(self):
+        expected = set(snapshot.relocate.status())
+        with mock.patch.object(snapshot.relocate, "status", side_effect=OSError("denied")):
+            fallback = snapshot.migration()
+        self.assertEqual(set(fallback), expected)
+        self.assertEqual(fallback["state"], "blocked")
+        self.assertIs(fallback["partial"], False)
+
+    def test_runtime_choice_marks_install_actions_while_the_runtime_is_missing(self):
+        self.assertIs(hub_run.hub_snapshot.RUNTIME_ACTIONS, snapshot.RUNTIME_ACTIONS)
+
+        def choices(title_id, **ready):
+            items = {
+                name: state.Probe(ready.get(name, False), "")
+                for name in (
+                    "runtime",
+                    "prefix",
+                    "directx",
+                    "renderer",
+                    "game",
+                    "gameApp",
+                    "settingsApp",
+                )
+            }
+            actions = snapshot._actions(registry.get(title_id), items, removable=True)
+            return {action["id"]: action["runtimeChoice"] for action in actions}
+
+        self.assertEqual(choices("tmnf"), {"install": True, "uninstall": False})
+        self.assertEqual(choices("tmnf", runtime=True), {"install": False, "uninstall": False})
+        self.assertEqual(
+            choices("tmnf", prefix=True),
+            {
+                "install": True,
+                "update": False,
+                "doctor": False,
+                "diagnostics": False,
+                "uninstall": False,
+            },
+        )
+        self.assertEqual(choices("tm-turbo"), {"install-platform": True, "uninstall": False})
+        self.assertEqual(
+            choices("tm-turbo", runtime=True), {"install-platform": False, "uninstall": False}
+        )
+
     def test_error_placeholders_report_no_icon_source(self):
         placeholder = snapshot._error_placeholder("broken", "bad")
         self.assertIsNone(placeholder["icon"])
@@ -615,7 +774,9 @@ class HubBackendTests(unittest.TestCase):
             )
             for title in titles.values():
                 for action in title["actions"]:
-                    self.assertEqual(action.keys(), {"id", "label", "primary", "kind"})
+                    self.assertEqual(
+                        action.keys(), {"id", "label", "primary", "kind", "runtimeChoice"}
+                    )
 
     def test_game_ready_offers_apps_for_import_kinds(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -657,7 +818,7 @@ class HubBackendTests(unittest.TestCase):
             ]
             items = modloader.pinned_files(pins)
             self.assertEqual([item.sha256 for item in items], [pins[key] for key in keys])
-            for key, item in zip(keys, items):
+            for key, item in zip(keys, items, strict=False):
                 path = loader / item.relpath
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(key.encode())
@@ -704,6 +865,7 @@ class HubBackendTests(unittest.TestCase):
                 "label": "Install from a Zip Archive",
                 "primary": True,
                 "kind": "import",
+                "runtimeChoice": False,
             },
         )
 
@@ -1446,7 +1608,9 @@ class HubBackendTests(unittest.TestCase):
             names = (title.app_name, title.settings_app_name)
         else:
             names = (f"{base}.app", f"{base} Settings.app")
-        for name, identifier in zip(names, (title.bundle_id_game, title.bundle_id_settings)):
+        for name, identifier in zip(
+            names, (title.bundle_id_game, title.bundle_id_settings), strict=False
+        ):
             contents = apps / name / "Contents"
             (contents / "MacOS").mkdir(parents=True)
             (contents / ".trackmania-mac-app").touch()
@@ -1774,16 +1938,13 @@ class HubBackendTests(unittest.TestCase):
             home = Path(directory).resolve() / "alice"
             logs = home / "Library/TrackManiaMacOS/logs"
             logs.mkdir(parents=True)
-            for index in range(7):
-                log = logs / f"tmu-run{index}.log"
-                log.write_text(f"line from {home} by alice\n")
-                os.utime(log, (1000 + index, 1000 + index))
-            (logs / "play.log").write_text("not this title")
-            os.utime(logs / "play.log", (9500, 9500))
-            (logs / "tmu-big.log").write_text(
+            (logs / "tmu-configure.log").write_text(f"line from {home} by alice\n")
+            # Only the logs the title's apps write count, not their backups or other files.
+            for name in ("tmu-play.log.1", "tmu-other.log", "play.log"):
+                (logs / name).write_text("not this title's log")
+            (logs / "tmu-play.log").write_text(
                 "x" * (diagnostics.LOG_TAIL_BYTES + 100) + f"END {home}"
             )
-            os.utime(logs / "tmu-big.log", (9000, 9000))
             with (
                 mock.patch.dict(os.environ, {"HOME": str(home), "TRACKMANIA_MAC_TITLE": "tmu"}),
                 mock.patch.object(diagnostics.getpass, "getuser", return_value="alice"),
@@ -1796,18 +1957,17 @@ class HubBackendTests(unittest.TestCase):
                 names = set(archive.namelist())
                 self.assertTrue({"summary.txt", "doctor.txt", "snapshot.json"} <= names)
                 self.assertEqual(
-                    len([n for n in names if n.startswith("logs/")]), diagnostics.LOG_COUNT
+                    {n for n in names if n.startswith("logs/")},
+                    {"logs/tmu-play.log", "logs/tmu-configure.log"},
                 )
-                self.assertIn("logs/tmu-big.log", names)
-                self.assertNotIn("logs/play.log", names)
                 for name in names:
                     body = archive.read(name).decode()
                     self.assertNotIn(str(home), body, name)
                     self.assertNotIn("alice", body, name)
                 self.assertLessEqual(
-                    len(archive.read("logs/tmu-big.log")), diagnostics.LOG_TAIL_BYTES + 100
+                    len(archive.read("logs/tmu-play.log")), diagnostics.LOG_TAIL_BYTES + 100
                 )
-                self.assertTrue(archive.read("logs/tmu-big.log").decode().endswith("END ~"))
+                self.assertTrue(archive.read("logs/tmu-play.log").decode().endswith("END ~"))
                 self.assertEqual(json.loads(archive.read("snapshot.json"))["id"], "tmu")
 
     SERIAL = "C02ZZ1234ABC"

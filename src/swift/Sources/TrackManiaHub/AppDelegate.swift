@@ -8,14 +8,41 @@ final class HubAppDelegate: NSObject, NSApplicationDelegate {
     weak var model: HubViewModel?
     private var terminationPending = false
 
+    /// The question asked before quitting while the hub is busy; nil when quitting is safe.
+    struct QuitPrompt: Equatable {
+        var title: String
+        var message: String
+        var confirm: String
+        var cancel: String
+        /// True when quitting stops the running action; false when the work carries on after quit.
+        var cancelsWork: Bool
+    }
+
+    static func quitPrompt(migrating: Bool, runningLabel: String?) -> QuitPrompt? {
+        if migrating {
+            return QuitPrompt(
+                title: String(localized: "Files are still being moved"),
+                message: String(localized: "The move continues in the background after you quit. The hub shows the result the next time it opens."),
+                confirm: String(localized: "Quit"), cancel: String(localized: "Keep Running"), cancelsWork: false)
+        }
+        guard let runningLabel else { return nil }
+        return QuitPrompt(
+            title: String(localized: "Cancel “\(runningLabel)”?"),
+            message: String(localized: "Quitting stops it now. You can run it again later."),
+            confirm: String(localized: "Quit & Cancel"), cancel: String(localized: "Keep Running"), cancelsWork: true)
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let model, let label = model.runningActionLabel else { return .terminateNow }
+        guard let model, let prompt = Self.quitPrompt(migrating: model.migrating, runningLabel: model.runningActionLabel)
+        else { return .terminateNow }
         let alert = NSAlert()
-        alert.messageText = String(localized: "Cancel “\(label)”?")
-        alert.informativeText = String(localized: "Quitting stops it now. You can run it again later.")
-        alert.addButton(withTitle: String(localized: "Quit & Cancel"))
-        alert.addButton(withTitle: String(localized: "Keep Running"))
-        guard alert.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
+        alert.messageText = prompt.title
+        alert.informativeText = prompt.message
+        // The safe choice is the default button, so Return keeps the work going.
+        alert.addButton(withTitle: prompt.cancel)
+        alert.addButton(withTitle: prompt.confirm)
+        guard alert.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
+        guard prompt.cancelsWork else { return .terminateNow }
         model.cancelRunning()
         guard model.runningAction != nil else { return .terminateNow }
         terminationPending = true
@@ -42,7 +69,8 @@ final class HubAppDelegate: NSObject, NSApplicationDelegate {
 
     /// Installed titles that are ready, to play straight from the Dock.
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
-        guard let model, let titles = model.snapshot?.titles.sidebarSections.installed
+        guard let model, !model.migrating, model.snapshot?.migration?.waiting != true,
+              let titles = model.snapshot?.titles.sidebarSections.installed
             .filter({ $0.primaryControl == .play }), !titles.isEmpty else { return nil }
         let menu = NSMenu()
         menu.autoenablesItems = false

@@ -352,8 +352,8 @@ class LayeredInstall(unittest.TestCase):
                 "{} --last TmNationsESWC.exe --remove tmn.exe --remove tmn.dll --remove tmn.dat".format(
                     cache / "Win10Patch.tar.gz", game_dir
                 ),
-                "overlay nx-compat {} TmNationsESWC.exe binkw32.dll unicows.dll".format(game_dir),
-                "overlay apply {}".format(game_dir),
+                f"overlay nx-compat {game_dir} TmNationsESWC.exe binkw32.dll unicows.dll",
+                f"overlay apply {game_dir}",
                 "overlay seed {} {}".format(game_dir, ROOT / "config/game-settings.json"),
                 "verify " + FINAL_SHA,
             ],

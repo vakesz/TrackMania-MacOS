@@ -530,7 +530,7 @@ class TitleRegistryTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(
                 result.stdout.splitlines(),
-                ["run {}/{}/copy.exe".format(home, staging), "stopped", "TmNationsESWC_Setup.exe"],
+                [f"run {home}/{staging}/copy.exe", "stopped", "TmNationsESWC_Setup.exe"],
             )
             self.assertFalse((Path(home) / staging).exists())
             self.assertEqual(
@@ -643,7 +643,7 @@ class TitleRegistryTests(unittest.TestCase):
                 script = (
                     ". src/shell/lib/common.sh; "
                     + 'printf "%s\\0" '
-                    + " ".join('"${}"'.format(name) for name in names)
+                    + " ".join(f'"${name}"' for name in names)
                 )
                 script += "; i=1; while test $i -le $TRACKMANIA_MAC_TITLE_UPDATE_COUNT; do "
                 script += (
@@ -692,8 +692,7 @@ class TitleRegistryTests(unittest.TestCase):
         for title in registry.load_all(TITLES):
             with self.subTest(title=title.id):
                 checks = "; ".join(
-                    "if title_has {0}; then echo {0}; fi".format(name)
-                    for name in registry.COMPONENTS
+                    f"if title_has {name}; then echo {name}; fi" for name in registry.COMPONENTS
                 )
                 result = subprocess.run(
                     ["/bin/bash", "-euc", ". src/shell/lib/common.sh; " + checks],
@@ -799,18 +798,12 @@ TITLE_CONDITIONAL_ALLOWLIST = (
     ),
     ("src/python/trackmania_mac/hub/state.py", 'if not identity and title.id == "tmnf":'),
     # The single-title installer cache location existing downloads still use;
-    # uninstall mirrors it and TMNF's unprefixed log names.
+    # uninstall mirrors it.
     ("src/shell/lib/titles.sh", 'if test "$title" = tmnf; then'),
     ("src/python/trackmania_mac/guard/uninstall.py", 'if title.id == "tmnf":'),
-    ("src/python/trackmania_mac/guard/uninstall.py", 'if title_id != "tmnf":'),
-    # The shared pre-multi-title launcher only TMNF ever installed.
-    ("src/shell/lib/apps/wrappers.sh", 'test "$TRACKMANIA_MAC_TITLE" = tmnf || return 0'),
     # TMNF's app logs kept their pre-multi-title names (play.log, configure.log).
-    (
-        "src/shell/lib/apps/wrappers.sh",
-        'test "$TRACKMANIA_MAC_TITLE" = tmnf || log_name="${TRACKMANIA_MAC_TITLE}-${action}.log"',
-    ),
-    ("src/python/trackmania_mac/hub/diagnostics.py", 'if title_id == "tmnf":'),
+    ("src/shell/lib/common.sh", 'if test "$1" = tmnf; then'),
+    ("src/python/trackmania_mac/hub/paths.py", 'if title_id == "tmnf":'),
 )
 
 

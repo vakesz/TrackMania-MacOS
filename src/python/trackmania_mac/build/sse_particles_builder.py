@@ -31,7 +31,6 @@ import struct
 import subprocess
 import sys
 import tempfile
-import typing
 
 from trackmania_mac.install import exe_patch
 
@@ -79,7 +78,7 @@ GAME_TARGETS = frozenset({0x811B0F, 0x81068D, 0x810D1E})
 _X87 = re.compile(r"^\s*(f[a-z0-9]+|wait)\b", re.IGNORECASE)
 
 
-def tool_version(tool: str) -> typing.Optional[str]:
+def tool_version(tool: str) -> str | None:
     """The last word of TOOL's first --version line, or None when it does not run."""
     try:
         first = subprocess.run(
@@ -90,11 +89,11 @@ def tool_version(tool: str) -> typing.Optional[str]:
     return first.split()[-1]
 
 
-def compiler_version() -> typing.Optional[str]:
+def compiler_version() -> str | None:
     return tool_version(COMPILER)
 
 
-def assembler_version() -> typing.Optional[str]:
+def assembler_version() -> str | None:
     """binutils major.minor, such as 2.47 for 2.47.20260726."""
     version = tool_version(ASSEMBLER)
     match = re.match(r"\d+\.\d+", version or "")
@@ -234,7 +233,7 @@ def patch_document(code: bytes) -> str:
     return json.dumps(document, indent=2) + "\n"
 
 
-def main(argv: typing.Optional[typing.List[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="check only; change nothing")
     args = parser.parse_args(argv)

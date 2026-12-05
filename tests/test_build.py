@@ -83,7 +83,7 @@ class BuildTests(unittest.TestCase):
         patcher = mock.patch.object(
             build,
             "LOADED_PYTHON_INPUTS",
-            {name: build.digest(self.root / name) for name in build.LOADED_PYTHON_INPUTS},
+            {name: build.sha256_file(self.root / name) for name in build.LOADED_PYTHON_INPUTS},
         )
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -200,7 +200,7 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(
             identity["patches"],
             [
-                [f"patches/wine/{name}", build.digest(patches / name)]
+                [f"patches/wine/{name}", build.sha256_file(patches / name)]
                 for name in ("0001.patch", "0002.patch")
             ],
         )
@@ -507,7 +507,7 @@ class BuildTests(unittest.TestCase):
                     self.assertEqual(stamp.read_bytes(), checkpoint[0])
                     complete = build.verify_completed()
                     self.assertEqual(
-                        complete["sources"]["project"][relative][2], build.digest(path)
+                        complete["sources"]["project"][relative][2], build.sha256_file(path)
                     )
                     build.package()
                     with tarfile.open(build.DIST / "trackmania-mac-test-source.tar.xz") as archive:
@@ -752,7 +752,7 @@ class BuildTests(unittest.TestCase):
                     self.assertNotEqual(identity, original_identity)
                     self.assertEqual(
                         identity["inputs"]["src/c/session.c"],
-                        build.digest(self.root / "src/c/session.c"),
+                        build.sha256_file(self.root / "src/c/session.c"),
                     )
                     self.assertEqual(identity["toolchain"], build.toolchain_identity.return_value)
                     self.assertFalse(cached.exists())
@@ -901,7 +901,7 @@ class BuildTests(unittest.TestCase):
             complete = build.verify_completed()
             self.assertEqual(
                 complete["sources"]["upstream"]["moltenvk"]["External/dependency/header.h"][2],
-                build.digest(header),
+                build.sha256_file(header),
             )
             actions["sidecar"].side_effect = lambda: header.write_text("edited after Wine compiled")
             with self.assertRaisesRegex(RuntimeError, "Sources changed during compilation"):
@@ -1248,7 +1248,7 @@ class BuildTests(unittest.TestCase):
             archive = build.DIST / f"trackmania-mac-test-{kind}.tar.xz"
             self.assertEqual(
                 archive.with_name(archive.name + ".sha256").read_text(),
-                f"{build.digest(archive)}  {archive.name}\n",
+                f"{build.sha256_file(archive)}  {archive.name}\n",
             )
             with tarfile.open(archive) as tar:
                 self.assertTrue(tar.getmembers())
@@ -1414,7 +1414,7 @@ class BuildTests(unittest.TestCase):
         for archive in build.DIST.glob("*.tar.xz"):
             self.assertEqual(
                 archive.with_name(archive.name + ".sha256").read_text(),
-                f"{build.digest(archive)}  {archive.name}\n",
+                f"{build.sha256_file(archive)}  {archive.name}\n",
             )
 
     def test_failed_archive_keeps_previous_release_and_cleans_staging(self):
@@ -1514,6 +1514,10 @@ class BuildShellTests(unittest.TestCase):
         )
         self.bin = self.root / "bin"
         self.bin.mkdir()
+        # The interpreter lookup is src/shell/lib/common.sh's; here the finder answers with the stub.
+        finder = self.root / "src/shell/tools/find-python.sh"
+        finder.write_text(f'#!/bin/bash\necho "{self.bin}/python3.14"\n')
+        finder.chmod(0o755)
         for name in ("brew", "xcodebuild", "uname"):
             path = self.bin / name
             path.write_text('#!/bin/bash\necho "forbidden bootstrap: $0" >&2\nexit 90\n')

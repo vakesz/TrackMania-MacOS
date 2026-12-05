@@ -35,9 +35,7 @@ class CurlIgnoresUserConfig(unittest.TestCase):
                     invocations += len(re.findall(r"(?<![\w./-])curl\s+-", line))
                     bad = SHELL_CURL.search(line)
                 if bad:
-                    offenders.append(
-                        "{}:{}: {}".format(path.relative_to(ROOT), number, line.strip())
-                    )
+                    offenders.append(f"{path.relative_to(ROOT)}:{number}: {line.strip()}")
         self.assertGreaterEqual(invocations, 3)
         self.assertEqual(offenders, [])
 

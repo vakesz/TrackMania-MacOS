@@ -212,7 +212,7 @@ class GameSavesTests(unittest.TestCase):
         link = self.game / "GameData/Profiles"
         link.symlink_to(elsewhere)
         (warning,) = self.link(self.title._replace(game_save_dirs=("GameData/Profiles",)))
-        self.assertIn("links to {}".format(elsewhere), warning)
+        self.assertIn(f"links to {elsewhere}", warning)
         self.assertEqual(os.readlink(link), str(elsewhere))
         self.assertEqual(len(self.check()), 2)
         # Dangling, and the saves folder is missing too: kept, with a warning.

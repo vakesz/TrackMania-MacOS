@@ -84,7 +84,7 @@ class Target(typing.NamedTuple):
     format: str
 
 
-def target(title: registry.Title, game_dir: str, userdata: str) -> typing.Optional[Target]:
+def target(title: registry.Title, game_dir: str, userdata: str) -> Target | None:
     """The title's settings file and its format, or None when it has none we know."""
     if title.game_system_config is not None:
         if title.game_system_config.format != TEXT_2006:
@@ -119,8 +119,8 @@ def _size(width: int, height: int) -> None:
 
 
 def _text_chunks(
-    tokens: typing.List[bytes], index: int, end: int
-) -> typing.Iterator[typing.Tuple[int, int, int]]:
+    tokens: list[bytes], index: int, end: int
+) -> typing.Iterator[tuple[int, int, int]]:
     """(id index, first token index, end index) of each chunk until a facade01 at END.
 
     Stops after yielding the last chunk; the facade01 must be the token at END.
@@ -148,7 +148,7 @@ def _text_chunks(
         index = cursor
 
 
-def _token_length(tokens: typing.List[bytes]) -> bytes:
+def _token_length(tokens: list[bytes]) -> bytes:
     return str(sum(len(token) + 2 for token in tokens)).encode()
 
 
@@ -198,9 +198,7 @@ def _set_text(data: bytes, width: int, height: int) -> bytes:
 # --- forever ---------------------------------------------------------------------
 
 
-def _binary_chunks(
-    data: bytes, offset: int, end: int
-) -> typing.Iterator[typing.Tuple[int, int, int]]:
+def _binary_chunks(data: bytes, offset: int, end: int) -> typing.Iterator[tuple[int, int, int]]:
     """(chunk id, data offset, data end) of each chunk until a facade01 ending at END."""
     while True:
         if offset + 4 > end:
@@ -260,7 +258,7 @@ def _set_forever(data: bytes, width: int, height: int) -> bytes:
     return bytes(out)
 
 
-SETTERS: typing.Dict[str, typing.Callable[[bytes, int, int], bytes]] = {
+SETTERS: dict[str, typing.Callable[[bytes, int, int], bytes]] = {
     TEXT_2006: _set_text,
     FOREVER: _set_forever,
 }
@@ -277,7 +275,7 @@ def set_display(data: bytes, format_name: str, width: int, height: int) -> bytes
 # --- the display -----------------------------------------------------------------
 
 
-def main_display_size(retina: bool) -> typing.Tuple[int, int]:
+def main_display_size(retina: bool) -> tuple[int, int]:
     """The main display's current mode: in pixels for RETINA, else in points.
 
     The main display is the one with the menu bar, the one Wine's Mac driver
@@ -323,7 +321,7 @@ def _folder(path: pathlib.Path) -> pathlib.Path:
     return folder
 
 
-def _read(path: pathlib.Path, missing_ok: bool = False) -> typing.Optional[bytes]:
+def _read(path: pathlib.Path, missing_ok: bool = False) -> bytes | None:
     """The bytes of the regular file at PATH, never through a symlink; None when missing."""
     try:
         descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -382,7 +380,7 @@ def apply(found: Target, width: int, height: int) -> str:
     return "written"
 
 
-def main(argv: typing.Optional[typing.List[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
     command = commands.add_parser("apply")

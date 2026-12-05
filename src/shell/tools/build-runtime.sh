@@ -14,8 +14,8 @@ if { test "$#" = 1 && test "$1" = --only=package; } ||
   readonly_action=1
 fi
 if test "$readonly_action" = 1; then
-  python="$(command -v python3.14 || command -v python3 || true)"
-  test -n "$python" || { echo 'Python 3.9 or newer is required for help and packaging.' >&2; exit 1; }
+  python="$("${project}/src/shell/tools/find-python.sh")" \
+    || { echo 'Python 3.12 or newer is required for help and packaging.' >&2; exit 1; }
   PYTHONPATH="${project}/src/python${PYTHONPATH:+:${PYTHONPATH}}" \
     exec "$python" -m trackmania_mac.build.runtime_builder "$@"
 fi

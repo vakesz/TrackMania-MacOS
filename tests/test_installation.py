@@ -21,12 +21,8 @@ from trackmania_mac.guard.managed_paths import (
 )
 from trackmania_mac.install import modloader
 from trackmania_mac.install import version as project_version
-from trackmania_mac.install.runtime_manifest import (
-    EXECUTABLES,
-    REQUIRED_FILES,
-    digest,
-    verify_runtime,
-)
+from trackmania_mac.install.hashing import sha256_file
+from trackmania_mac.install.runtime_manifest import EXECUTABLES, REQUIRED_FILES, verify_runtime
 from hang_guard import SUBPROCESS_TIMEOUT
 
 
@@ -36,7 +32,7 @@ RUNTIME_D3DX9 = ("d3dx9_30", "d3dx9_31", "d3dx9_43")
 
 def set_title_pins(project, title_id, **pins):
     """Point a copied project's registry entry at fixture payloads."""
-    path = Path(project) / "config/titles" / "{}.json".format(title_id)
+    path = Path(project) / "config/titles" / f"{title_id}.json"
     data = json.loads(path.read_text())
     data.update(pins)
     path.write_text(json.dumps(data))
@@ -100,7 +96,7 @@ elif args and Path(args[0]).name == 'trackmania-mac-session.exe':
         (self.runtime / ".trackmania-mac-runtime").write_text(version + "\n")
         (self.runtime / "SHA256SUMS").write_text(
             "".join(
-                "{}  {}\n".format(digest(path), path.relative_to(self.runtime))
+                f"{sha256_file(path)}  {path.relative_to(self.runtime)}\n"
                 for path in sorted(self.runtime.rglob("*"))
                 if path.is_file()
             )
@@ -154,8 +150,8 @@ elif args and Path(args[0]).name == 'trackmania-mac-session.exe':
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("fake pinned " + constant)
             if constant in pins_key_by_constant:
-                pins[pins_key_by_constant[constant]] = digest(path)
-        set_title_pins(project, "tmnf", game_exe_sha256=digest(game))
+                pins[pins_key_by_constant[constant]] = sha256_file(path)
+        set_title_pins(project, "tmnf", game_exe_sha256=sha256_file(game))
         pins_file.write_text(json.dumps(pins))
         (game.parent / "TmForeverLauncher.exe").touch()
         (self.prefix / ".trackmania-mac-prefix").write_text("tmnf:1\n")
@@ -180,9 +176,7 @@ elif args and Path(args[0]).name == 'trackmania-mac-session.exe':
 
     def guard(self, command, paths, **overrides):
         return self.shell(
-            ". ./src/shell/lib/common.sh; PYTHONPATH=src/python python3 -m trackmania_mac.guard.managed_paths {} {}".format(
-                command, paths
-            ),
+            f". ./src/shell/lib/common.sh; PYTHONPATH=src/python python3 -m trackmania_mac.guard.managed_paths {command} {paths}",
             **overrides,
         )
 
@@ -252,23 +246,23 @@ elif args and Path(args[0]).name == 'trackmania-mac-session.exe':
         shim = self.home / "pyshim"
         starts = self.home / "starts.log"
         shim.write_text(
-            '#!/bin/bash\nprintf "%s\\n" "$*" >>{}\nexec {} "$@"\n'.format(starts, sys.executable)
+            f'#!/bin/bash\nprintf "%s\\n" "$*" >>{starts}\nexec {sys.executable} "$@"\n'
         )
         shim.chmod(0o755)
         result = self.shell(
             "./src/shell/cli/trackmania-mac play", cwd=project, TRACKMANIA_MAC_PYTHON=str(shim)
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        modules = [line.split()[1] for line in starts.read_text().splitlines()]
+        # The interpreter's own version check (-c) is not a module start.
+        lines = [line for line in starts.read_text().splitlines() if line.startswith("-m ")]
+        modules = [line.split()[1] for line in lines]
         # The entry point and the process it re-enters under the lock each check
         # the prefix and layout once; the four pinned files share one hashing start.
         self.assertEqual(
             modules.count("trackmania_mac.guard.managed_paths"), 3
         )  # 2 prefix-layout + play_target's prefix
         self.assertEqual(modules.count("trackmania_mac.install.hashing"), 1)
-        commands = [
-            line.split()[2] for line in starts.read_text().splitlines() if "managed_paths" in line
-        ]
+        commands = [line.split()[2] for line in lines if "managed_paths" in line]
         self.assertEqual(sorted(commands), ["prefix", "prefix-layout", "prefix-layout"])
         self.assertLessEqual(len(modules), 9)
 
@@ -493,9 +487,11 @@ elif args and Path(args[0]).name == 'trackmania-mac-session.exe':
         dll.write_bytes(b"fake OpenAL Soft library")
         pins_file = project / "config/pins.json"
         pins = json.loads(pins_file.read_text())
-        pins.update(openal_soft_sha256=digest(archive), openal_soft_dll_sha256=digest(dll))
+        pins.update(
+            openal_soft_sha256=sha256_file(archive), openal_soft_dll_sha256=sha256_file(dll)
+        )
         pins_file.write_text(json.dumps(pins))
-        set_title_pins(project, "tmnf", creative_openal_sha256=digest(game_openal))
+        set_title_pins(project, "tmnf", creative_openal_sha256=sha256_file(game_openal))
         return project, game_openal
 
     def test_openal_soft_replaces_and_restores_creative(self):
@@ -575,7 +571,7 @@ elif args and Path(args[0]).name == 'trackmania-mac-session.exe':
         """Runtime Wine-owned d3dx9 DLLs, plus the native copies DXSETUP leaves in the prefix."""
         self.prefix.mkdir(parents=True)
         for arch, directory in (("i386", "syswow64"), ("x86_64", "system32")):
-            source = self.runtime / ("lib/wine/{}-windows".format(arch))
+            source = self.runtime / (f"lib/wine/{arch}-windows")
             source.mkdir(parents=True, exist_ok=True)
             dest = self.prefix / "drive_c/windows" / directory
             dest.mkdir(parents=True)
@@ -649,7 +645,7 @@ elif args and Path(args[0]).name == 'trackmania-mac-session.exe':
             with zipfile.ZipFile(path, "w") as zf:
                 for name, data in entries:
                     zf.writestr(name, data)
-            return digest(path)
+            return sha256_file(path)
 
         # The bundle carries its own, older mod database; none of it may be installed.
         stale = "database/TmForever/products/"
@@ -709,8 +705,7 @@ elif args and Path(args[0]).name == 'trackmania-mac-session.exe':
                 str(path.relative_to(products)) for path in products.glob("*/*") if path.is_dir()
             ),
             sorted(
-                "{}/{}".format(product.id, modloader.version(product, pins))
-                for product in modloader.PRODUCTS
+                f"{product.id}/{modloader.version(product, pins)}" for product in modloader.PRODUCTS
             ),
         )
         for relpath, text in modloader.description_files(pins):
@@ -747,9 +742,7 @@ elif args and Path(args[0]).name == 'trackmania-mac-session.exe':
                     TRACKMANIA_MAC_TITLE=title,
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(
-                    result.stdout, 'install: "C:/Program Files (x86)/{}"\n'.format(directory)
-                )
+                self.assertEqual(result.stdout, f'install: "C:/Program Files (x86)/{directory}"\n')
                 self.assertNotIn(
                     "TmNationsForever" if title == "tmu" else "TmUnited", result.stdout
                 )
@@ -1123,7 +1116,7 @@ install_directx_runtime"""
             if value is None:
                 continue
             lines += [
-                "[{}] 1700000000".format(section),
+                f"[{section}] 1700000000",
                 "#time=1dc00000deadbeef",
                 '"Desktop"=' + self.reg_string("C:\\users\\player\\Desktop"),
                 '"Personal"=' + value,
@@ -1216,9 +1209,7 @@ install_directx_runtime"""
         saves.mkdir()
         (saves / "replay").write_text("keep")
         text = "C:\\\\Sp\\xe4\\xe9"  # as Wine writes it: \\ for a backslash, \xe4 for a-umlaut
-        hexed = ",".join(
-            "{:02x}".format(byte) for byte in "C:\\Sp\u00e4\u00e9\0".encode("utf-16-le")
-        )
+        hexed = ",".join(f"{byte:02x}" for byte in "C:\\Sp\u00e4\u00e9\0".encode("utf-16-le"))
         for value in (
             '"' + text + '"',
             'str(2):"' + text + '"',
@@ -1385,9 +1376,9 @@ raise SystemExit(int(os.environ.get('BOOT_EXIT', '0')))
         replay.write_text("my race")
         interrupted = command.replace(
             "; initialize_prefix",
-            '; python3() { for arg in "$@"; do'
+            '; trackmania_mac_python() { for arg in "$@"; do'
             ' if test "$arg" = setup-documents; then return 1; fi; done;'
-            'command python3 "$@"; }; initialize_prefix',
+            'PYTHONPATH="$TRACKMANIA_MAC_PYTHONPATH" "$TRACKMANIA_MAC_PYTHON" "$@"; }; initialize_prefix',
         )
         result = self.shell(interrupted, TRACKMANIA_MAC_USERDATA=str(userdata))
         self.assertNotEqual(result.returncode, 0)

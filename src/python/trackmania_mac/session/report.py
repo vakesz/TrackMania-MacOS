@@ -5,12 +5,15 @@ Reads the play log: the session header and trackmania_mac.session.monitor lines,
 helper's lines (src/c/game-state.c, state and map name) and Wine's +fps lines, which
 share one clock. Phases come only from the game's own state; time without a known
 state is reported as "unknown". Frame rates count only time when the game had focus.
+The log is the play log of TRACKMANIA_MAC_TITLE (tmnf when unset) unless --log names one.
 
   make report                                          # the latest session
   PYTHONPATH=src/python python3 -m trackmania_mac.session.report --list   # every session in the log and its backups
+  PYTHONPATH=src/python python3 -m trackmania_mac.session.report --log PATH   # another log
 """
 
 import argparse
+import os
 from pathlib import Path
 import re
 import shlex
@@ -19,14 +22,13 @@ import statistics
 from trackmania_mac import legacy, markers
 from trackmania_mac.hub import paths as hub_paths
 
-LOG = hub_paths.log_dir() / "play.log"
 RECORD = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) (start action=\w+|exit status=\d+)$")
 FPS = re.compile(r"^(\d+\.\d+):[0-9a-f]+:trace:fps:\S+ \S+ @ approx ([\d.]+)fps")
 
 
 def _prefix(new: str, old: str) -> str:
     """Either spelling of a session line prefix: earlier sessions stay readable."""
-    return "(?:{}|{})".format(re.escape(new), re.escape(old))
+    return f"(?:{re.escape(new)}|{re.escape(old)})"
 
 
 STATE = re.compile(r"^" + _prefix(markers.LOG_STATE, legacy.LOG_STATE) + r" (\d+\.\d+) (\S+)")
@@ -121,7 +123,7 @@ class Session:
         changes = [(t, state_name(v)) for t, v in self.states if v != "exited"]
         bounds = [(begin, "unknown")] + [(t, name) for t, name in changes if t >= begin]
         result = []
-        for (start, name), following in zip(bounds, bounds[1:] + [(end, None)]):
+        for (start, name), following in zip(bounds, bounds[1:] + [(end, None)], strict=False):
             if following[0] > start:
                 result.append((start, following[0], name))
         merged: list = []
@@ -247,17 +249,26 @@ def sessions(paths):
     return found
 
 
+def default_log():
+    """The play log of TRACKMANIA_MAC_TITLE, tmnf when unset (as in the shell)."""
+    title_id = os.environ.get("TRACKMANIA_MAC_TITLE") or "tmnf"
+    return hub_paths.log_dir() / hub_paths.log_name(title_id, "play")
+
+
 def main():
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("log", nargs="?", type=Path, default=LOG)
+    parser.add_argument(
+        "--log", type=Path, metavar="PATH", help="the log to read (default: the title's play log)"
+    )
     parser.add_argument("--list", action="store_true", help="one line per session, oldest first")
     args = parser.parse_args()
-    paths = [Path(f"{args.log}.{i}") for i in (3, 2, 1)] + [args.log] if args.list else [args.log]
+    log = args.log if args.log is not None else default_log()
+    paths = [Path(f"{log}.{i}") for i in (3, 2, 1)] + [log] if args.list else [log]
     found = sessions(paths)
     if not found:
-        raise SystemExit(f"No diagnostic session in {args.log}. Run make diag first.")
+        raise SystemExit(f"No diagnostic session in {log}. Run make diag first.")
     if not args.list:
         report(found[-1])
         return

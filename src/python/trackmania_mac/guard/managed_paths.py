@@ -36,7 +36,7 @@ def safe_path(value):
         or any(ord(char) < 32 for char in value)
         or path.is_symlink()
     ):
-        raise ValueError("Unsafe managed path: {!r}".format(value))
+        raise ValueError(f"Unsafe managed path: {value!r}")
     resolved = path.resolve()
     home = Path.home().resolve()
     roots = (home, Path("/private/tmp"), Path("/tmp").resolve())
@@ -45,9 +45,7 @@ def safe_path(value):
         or resolved in home.parents
         or not any(root in resolved.parents for root in roots)
     ):
-        raise ValueError(
-            "Managed path must be below home or the temporary directory: {}".format(value)
-        )
+        raise ValueError(f"Managed path must be below home or the temporary directory: {value}")
     return resolved
 
 
@@ -64,8 +62,8 @@ def title_markers():
             # Never an empty-set fallback that would accept everything; the
             # operator learns why instead of a mystery "Unrecognized prefix".
             raise RuntimeError(
-                "The title registry is missing at {}. The installed launcher "
-                "payload or checkout is incomplete.".format(titles)
+                f"The title registry is missing at {titles}. The installed launcher "
+                "payload or checkout is incomplete."
             )
         # Each readable entry's marker is derived from its id (the file stem),
         # exactly as the registry's Title.prefix_marker does.
@@ -74,7 +72,7 @@ def title_markers():
                 json.loads(path.read_text())
             except (OSError, ValueError):
                 continue
-            markers.add("{}:1".format(path.stem))
+            markers.add(f"{path.stem}:1")
         _TITLE_MARKERS = markers
     return _TITLE_MARKERS
 
@@ -83,7 +81,7 @@ def _current_title(explicit=None):
     """The title whose prefix is checked; configuration travels with the entry."""
     title = explicit if explicit is not None else os.environ.get("TRACKMANIA_MAC_TITLE") or "tmnf"
     if not re.fullmatch(r"[A-Za-z0-9_-]+", title or ""):
-        raise ValueError("Unsafe title identifier: {!r}".format(title))
+        raise ValueError(f"Unsafe title identifier: {title!r}")
     return title
 
 
@@ -92,9 +90,7 @@ def _check_owned_directory(path):
     stat = path.stat()
     if stat.st_uid != os.getuid():
         raise ValueError(
-            "Prefix {} is owned by uid {}; refusing to treat it as managed".format(
-                path, stat.st_uid
-            )
+            f"Prefix {path} is owned by uid {stat.st_uid}; refusing to treat it as managed"
         )
 
 
@@ -107,7 +103,7 @@ def check_layout(values, apps=False):
     for index, left in enumerate(paths):
         for right in paths[index + 1 :]:
             if left == right or left in right.parents or right in left.parents:
-                raise ValueError("Managed paths overlap: {} and {}".format(left, right))
+                raise ValueError(f"Managed paths overlap: {left} and {right}")
 
 
 def _marker_names(key):
@@ -126,11 +122,11 @@ def read_marker(folder, key):
     for name in _marker_names(key):
         path = Path(folder) / name
         if path.is_symlink():
-            raise ValueError("Marker {} must not be a symlink".format(path))
+            raise ValueError(f"Marker {path} must not be a symlink")
         if path.is_file():
             texts.append(path.read_text())
         elif os.path.lexists(path):
-            raise ValueError("Marker {} is not a file".format(path))
+            raise ValueError(f"Marker {path} is not a file")
     if len(texts) == 2 and texts[0].strip() != texts[1].strip():
         raise ValueError(
             "The markers {} and {} in {} disagree; whose folder it is is uncertain".format(
@@ -187,10 +183,10 @@ def check_prefix(value, creating=False, title=None):
     if not path.exists():
         if creating:
             return
-        raise ValueError("Wine prefix is missing: {}".format(path))
+        raise ValueError(f"Wine prefix is missing: {path}")
 
     if not path.is_dir():
-        raise ValueError("Wine prefix is not a directory: {}".format(path))
+        raise ValueError(f"Wine prefix is not a directory: {path}")
     _check_owned_directory(path)
     title = _current_title(title)
     for name in _marker_names("INITIALIZING"):
@@ -203,13 +199,13 @@ def check_prefix(value, creating=False, title=None):
     text = read_marker(path, "PREFIX")
     if text is not None:
         identity = text.strip()
-        expected = "{}:1".format(title)
+        expected = f"{title}:1"
         if identity == expected:
             return
         if identity in title_markers():
             raise ValueError(
-                "Prefix {} belongs to another TrackMania title ({}, not {}); "
-                "each title keeps its own prefix".format(path, identity, expected)
+                f"Prefix {path} belongs to another TrackMania title ({identity}, not {expected}); "
+                "each title keeps its own prefix"
             )
         # Shipped TMNF installations used an empty marker. Require Wine layout
         # or the interrupted-initialization marker before accepting it, and only
@@ -217,9 +213,7 @@ def check_prefix(value, creating=False, title=None):
         if not identity:
             if title != "tmnf":
                 raise ValueError(
-                    "Prefix {} has no ownership marker; title {} requires {}".format(
-                        path, title, expected
-                    )
+                    f"Prefix {path} has no ownership marker; title {title} requires {expected}"
                 )
             if any(
                 (path / name).is_file() and not (path / name).is_symlink()
@@ -227,13 +221,13 @@ def check_prefix(value, creating=False, title=None):
             ):
                 return
             raise ValueError(
-                "Prefix {} carries a legacy empty marker and no Wine layout; "
-                "choose a fresh TRACKMANIA_MAC_PREFIX".format(path)
+                f"Prefix {path} carries a legacy empty marker and no Wine layout; "
+                "choose a fresh TRACKMANIA_MAC_PREFIX"
             )
-        raise ValueError("Unrecognized prefix ownership: {}".format(path))
+        raise ValueError(f"Unrecognized prefix ownership: {path}")
     if creating and not any(path.iterdir()):
         return
-    raise ValueError("Refusing a nonempty unmanaged prefix: {}".format(path))
+    raise ValueError(f"Refusing a nonempty unmanaged prefix: {path}")
 
 
 def existing_directory(path):
@@ -242,12 +236,12 @@ def existing_directory(path):
         for parent in path.parents:
             if os.path.lexists(parent):
                 if not parent.resolve(strict=True).is_dir():
-                    raise ValueError("Expected a directory: {}".format(parent))
+                    raise ValueError(f"Expected a directory: {parent}")
                 break
         return False
     resolved = path.resolve(strict=True)
     if not resolved.is_dir():
-        raise ValueError("Expected a directory: {}".format(path))
+        raise ValueError(f"Expected a directory: {path}")
     return True
 
 
@@ -321,8 +315,8 @@ _USERPROFILE = "%USERPROFILE%"
 
 def _unreadable_registry(registry, detail):
     return ValueError(
-        "Cannot verify the Documents location in {} ({}); back up your saves manually "
-        "before removing the prefix yourself".format(registry, detail)
+        f"Cannot verify the Documents location in {registry} ({detail}); back up your saves manually "
+        "before removing the prefix yourself"
     )
 
 
@@ -438,7 +432,7 @@ def _personal_values(registry):
                 if name.casefold() == "personal":
                     values.append(_parse_reg_value(line[end + 1 :].strip()))
         except ValueError as error:
-            raise _unreadable_registry(registry, "line {}: {}".format(number, error)) from error
+            raise _unreadable_registry(registry, f"line {number}: {error}") from error
     return values
 
 
@@ -449,13 +443,13 @@ def _profile_windows_paths(prefix):
         if existing_directory(folder):
             for profile in sorted(folder.iterdir()):
                 if existing_directory(profile):
-                    yield "C:\\{}\\{}".format(root, profile.name)
+                    yield f"C:\\{root}\\{profile.name}"
 
 
 def _windows_location(prefix, value):
     """Map a Windows path to its location in the prefix, or None if it does not exist."""
     if not value or not re.match(r"[A-Za-z]:[\\/]", value):
-        raise ValueError("unsupported path {!r}".format(value))
+        raise ValueError(f"unsupported path {value!r}")
     parts = [part for part in re.split(r"[\\/]+", value[3:]) if part not in ("", ".")]
     for part in parts:
         if (
@@ -464,7 +458,7 @@ def _windows_location(prefix, value):
             or part.endswith((" ", "."))
             or any(ord(char) < 32 for char in part)
         ):
-            raise ValueError("unsupported path {!r}".format(value))
+            raise ValueError(f"unsupported path {value!r}")
     letter = value[0].lower()
     if letter == "c":
         current = prefix / "drive_c"
@@ -486,7 +480,7 @@ def _windows_location(prefix, value):
             if not names:
                 return None
             if len(names) > 1:
-                raise ValueError("ambiguous path {!r}".format(value))
+                raise ValueError(f"ambiguous path {value!r}")
             candidate = current / names[0]
         current = candidate
     return current
@@ -509,7 +503,7 @@ def redirected_documents(prefix):
                     value[: len(_USERPROFILE)].upper() != _USERPROFILE
                     or "%" in value[len(_USERPROFILE) :]
                 ):
-                    raise ValueError("unsupported variable in {!r}".format(value))
+                    raise ValueError(f"unsupported variable in {value!r}")
                 candidates = [
                     profile + value[len(_USERPROFILE) :]
                     for profile in _profile_windows_paths(prefix)
@@ -557,22 +551,22 @@ def check_prefix_saves(prefix):
         state["entries"] += 1
         if state["entries"] > max_entries:
             raise RuntimeError(
-                "The save tree is too large to verify safely (>{}) before removal; "
-                "back up user files manually and remove the prefix yourself".format(max_entries)
+                f"The save tree is too large to verify safely (>{max_entries}) before removal; "
+                "back up user files manually and remove the prefix yourself"
             )
         if depth > max_depth:
             raise RuntimeError(
-                "The save tree nests deeper than {} levels; back up user files "
-                "manually before removal".format(max_depth)
+                f"The save tree nests deeper than {max_depth} levels; back up user files "
+                "manually before removal"
             )
         resolved = path.resolve(strict=True)
         if resolved in ancestors:
-            raise ValueError("Cyclic save location: {!r}".format(str(path)))
+            raise ValueError(f"Cyclic save location: {str(path)!r}")
         if resolved.is_dir():
             for child in path.iterdir():
                 inspect(child, ancestors + (resolved,), depth + 1)
         elif prefix in resolved.parents:
-            raise ValueError("Back up user files before uninstalling: {!r}".format(str(path)))
+            raise ValueError(f"Back up user files before uninstalling: {str(path)!r}")
 
     names = save_dir_names()
     checked = set()
@@ -690,9 +684,7 @@ def setup_documents(prefix, userdata):
             continue
         if path.is_symlink() or prefix not in resolved.parents or any(path.iterdir()):
             raise ValueError(
-                "Existing Documents arrangement preserved: {}. Back up user files and explicitly link Documents to {} before retrying".format(
-                    path, userdata
-                )
+                f"Existing Documents arrangement preserved: {path}. Back up user files and explicitly link Documents to {userdata} before retrying"
             )
         replacements.append(path)
     userdata.mkdir(parents=True, exist_ok=True)
@@ -762,9 +754,7 @@ RENAME_SWAP = 0x2
 RENAME_EXCL = 0x4
 # A link being swapped by remap_links; a leftover is removed on the next run.
 RELINK_TEMP = re.compile(
-    r"\.(?P<name>.+)(?:{}|{})\.[0-9a-f]{{8}}".format(
-        re.escape(markers.RELINK_INFIX), re.escape(legacy.RELINK_INFIX)
-    )
+    rf"\.(?P<name>.+)(?:{re.escape(markers.RELINK_INFIX)}|{re.escape(legacy.RELINK_INFIX)})\.[0-9a-f]{{8}}"
 )
 
 
@@ -861,9 +851,7 @@ def remap_links(prefix, mapping):
         target = _moved(os.readlink(path), mapping)
         if target is None:
             continue
-        temporary = path.with_name(
-            ".{}{}.{}".format(path.name, markers.RELINK_INFIX, os.urandom(4).hex())
-        )
+        temporary = path.with_name(f".{path.name}{markers.RELINK_INFIX}.{os.urandom(4).hex()}")
         os.symlink(target, temporary)
         try:
             swap(temporary, path)
@@ -903,7 +891,7 @@ def main():
     try:
         if args.command in ("uninstall", "setup-documents", "documents-linked"):
             if len(args.paths) != 2:
-                raise ValueError("{} requires PREFIX USERDATA".format(args.command))
+                raise ValueError(f"{args.command} requires PREFIX USERDATA")
             if args.command == "uninstall":
                 resolved_prefix = check_uninstall(*args.paths)
                 # The one path the caller may remove: resolved once, already verified.
@@ -928,7 +916,7 @@ def main():
             try:
                 check_layout(args.paths)
             except (OSError, ValueError, RuntimeError) as error:
-                print("error: {}".format(error), file=sys.stderr)
+                print(f"error: {error}", file=sys.stderr)
                 return LAYOUT_FAILED
         elif args.command in ("layout", "app-layout"):
             check_layout(args.paths, apps=args.command == "app-layout")
@@ -939,7 +927,7 @@ def main():
             for path in args.paths:
                 check_prefix(path, creating=args.command == "new-prefix")
     except (OSError, ValueError, RuntimeError) as error:
-        print("error: {}".format(error), file=sys.stderr)
+        print(f"error: {error}", file=sys.stderr)
         return 1
     return 0
 

@@ -83,11 +83,11 @@ class _Blocked(Exception):
 
 def _pack(title: registry.Title) -> registry.TrackPack:
     if title.track_pack is None:
-        raise ValueError("{} has no track pack".format(title.name))
+        raise ValueError(f"{title.name} has no track pack")
     return title.track_pack
 
 
-def _saves_folder(userdata: str, title: registry.Title) -> typing.Optional[Path]:
+def _saves_folder(userdata: str, title: registry.Title) -> Path | None:
     """The pack's folder in the saves folder, checked as real folders; None when missing."""
     saves = Path(userdata)
     if not saves.is_absolute():
@@ -110,11 +110,11 @@ def _marker_holds(folder: Path, expected: str) -> bool:
         return False
     except OSError as error:
         if error.errno == errno.ELOOP:
-            raise ValueError("Not a plain file: {}".format(marker)) from None
+            raise ValueError(f"Not a plain file: {marker}") from None
         raise
     try:
         if not stat.S_ISREG(os.fstat(descriptor).st_mode):
-            raise ValueError("Not a plain file: {}".format(marker))
+            raise ValueError(f"Not a plain file: {marker}")
         data = os.read(descriptor, MARKER_MAX + 1)
     finally:
         os.close(descriptor)
@@ -135,35 +135,33 @@ def _destination(game_dir: str, userdata: str, title: registry.Title) -> Path:
         layout = game_saves._layout(game_dir, userdata, title)
         folder = game_saves.Folder(layout, pack.into, create=False)
         if game_saves._state(folder) != "link":
-            raise ValueError(
-                "{} in the game folder is not linked to the saves folder".format(pack.into)
-            )
+            raise ValueError(f"{pack.into} in the game folder is not linked to the saves folder")
         target = folder.target_folder(create=False)
     except game_saves.Skipped as reason:
         raise ValueError(str(reason)) from None
     if target is None:
-        raise ValueError("The saves folder for {} is missing".format(pack.into))
+        raise ValueError(f"The saves folder for {pack.into} is missing")
     return target
 
 
 def _selected(
     entries: typing.Iterable[archives.Entry], pack: registry.TrackPack, archive_size: int
-) -> typing.Tuple[typing.List[typing.Tuple[str, archives.Entry]], int]:
+) -> tuple[list[tuple[str, archives.Entry]], int]:
     """The (path relative to root, entry) pairs to unpack, and the count skipped."""
     prefix = pack.root + "/"
     suffix = pack.suffix.casefold()
-    chosen: typing.List[typing.Tuple[str, archives.Entry]] = []
-    seen: typing.Set[str] = set()
+    chosen: list[tuple[str, archives.Entry]] = []
+    seen: set[str] = set()
     skipped = 0
     unpacked = 0
     for count, entry in enumerate(entries, start=1):
         if count > MAX_ENTRIES:
-            raise ValueError("The track pack has more than {} entries".format(MAX_ENTRIES))
+            raise ValueError(f"The track pack has more than {MAX_ENTRIES} entries")
         name = archives.member_name(entry.name, "track pack")
         unpacked += 0 if entry.is_dir else entry.size
         if unpacked > MAX_UNPACK_RATIO * archive_size:
             raise ValueError(
-                "The track pack unpacks to more than {} times its own size".format(MAX_UNPACK_RATIO)
+                f"The track pack unpacks to more than {MAX_UNPACK_RATIO} times its own size"
             )
         if entry.is_dir:
             continue
@@ -187,9 +185,9 @@ class _Writer:
 
     def __init__(self, dest: Path):
         self.dest = dest
-        self.names: typing.Dict[Path, typing.Set[str]] = {}
+        self.names: dict[Path, set[str]] = {}
 
-    def _listed(self, folder: Path) -> typing.Set[str]:
+    def _listed(self, folder: Path) -> set[str]:
         """The folded names in FOLDER; stale temporary files are removed first."""
         if folder not in self.names:
             names = set()
@@ -222,10 +220,10 @@ class _Writer:
                     info = os.lstat(path)
             except OSError as error:
                 if error.errno in _NAME_ERRORS:
-                    raise _Blocked("{}: {}".format(path, error.strerror)) from None
+                    raise _Blocked(f"{path}: {error.strerror}") from None
                 raise
             if not stat.S_ISDIR(info.st_mode):
-                raise _Blocked("not a plain folder: {}".format(path))
+                raise _Blocked(f"not a plain folder: {path}")
         return path
 
     def write(self, relative: str, entry: archives.Entry) -> bool:
@@ -243,14 +241,14 @@ class _Writer:
             except game_saves.Skipped as reason:
                 raise _Blocked(str(reason)) from None
             if not stat.S_ISREG(os.lstat(existing).st_mode):
-                raise _Blocked("not a plain file: {}".format(existing))
+                raise _Blocked(f"not a plain file: {existing}")
             return False
         target = folder / parts[-1]
         temporary = folder / (TEMP_PREFIX + secrets.token_hex(4))
         try:
             source = entry.open()
             if source is None:
-                raise ValueError("Cannot read track pack entry: {}".format(relative))
+                raise ValueError(f"Cannot read track pack entry: {relative}")
             with source, temporary.open("xb") as output:
                 while True:
                     chunk = source.read(CHUNK)
@@ -260,7 +258,7 @@ class _Writer:
                     if output.tell() > entry.size:
                         break
                 if output.tell() != entry.size:
-                    raise ValueError("Track pack entry has the wrong size: {}".format(relative))
+                    raise ValueError(f"Track pack entry has the wrong size: {relative}")
             temporary.chmod(archives.FILE_MODE)
             try:
                 game_saves._rename_new(temporary, target)
@@ -269,7 +267,7 @@ class _Writer:
                 return False
             except OSError as error:
                 if error.errno in _NAME_ERRORS:
-                    raise _Blocked("{}: {}".format(target, error.strerror)) from None
+                    raise _Blocked(f"{target}: {error.strerror}") from None
                 raise
         finally:
             if os.path.lexists(temporary):
@@ -285,7 +283,7 @@ def _write_marker(dest: Path, sha256: str) -> None:
     except FileNotFoundError:
         info = None
     if info is not None and not stat.S_ISREG(info.st_mode):
-        raise ValueError("Not a plain file: {}".format(marker))
+        raise ValueError(f"Not a plain file: {marker}")
     temporary = dest / (TEMP_PREFIX + secrets.token_hex(4))
     try:
         with temporary.open("x", encoding="ascii") as output:
@@ -303,7 +301,7 @@ def apply(
     userdata: str,
     title: registry.Title,
     report: typing.Callable[[str], None] = lambda line: None,
-) -> typing.Optional[Result]:
+) -> Result | None:
     """Unpack the title's track pack from ARCHIVE; None when it was already added.
 
     A track whose own path cannot be written is reported and counted as blocked;
@@ -334,7 +332,7 @@ def apply(
                     written = writer.write(relative, entry)
                 except _Blocked as reason:
                     blocked += 1
-                    report("{}: {}".format(relative, reason))
+                    report(f"{relative}: {reason}")
                     continue
                 if written:
                     added += 1
@@ -348,7 +346,7 @@ def _current_title() -> registry.Title:
     return registry.get(managed_paths._current_title())
 
 
-def main(argv: typing.Optional[typing.List[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
     command = commands.add_parser("apply")
@@ -367,19 +365,17 @@ def main(argv: typing.Optional[typing.List[str]] = None) -> int:
             args.game_dir,
             args.userdata,
             title,
-            lambda line: print("warning: skipped {}".format(line), file=sys.stderr),
+            lambda line: print(f"warning: skipped {line}", file=sys.stderr),
         )
     except (ValueError, OSError, UnicodeError, zipfile.BadZipFile, registry.RegistryError) as error:
-        print("error: {}".format(error), file=sys.stderr)
+        print(f"error: {error}", file=sys.stderr)
         return 1
     if result is None:
         print("The track pack is already added.")
     else:
         print(
-            "Added {} tracks ({} already there, {} that could not be written, "
-            "{} other files skipped).".format(
-                result.added, result.present, result.blocked, result.skipped
-            )
+            f"Added {result.added} tracks ({result.present} already there, {result.blocked} that could not be written, "
+            f"{result.skipped} other files skipped)."
         )
     return 0
 

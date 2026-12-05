@@ -131,7 +131,7 @@ extension HubViewModel {
 
     /// Whether a command can run now. Every surface uses this, so they agree.
     static func isEnabled(_ command: TitleCommand, for title: HubTitle, busy: Bool,
-                          pendingOpens: Set<String>) -> Bool {
+                          pendingOpens: Set<String>, logsAvailable: Bool = true) -> Bool {
         switch command {
         case .play:
             return !busy && title.playEnabled && !pendingOpens.contains(title.apps.game)
@@ -139,8 +139,10 @@ extension HubViewModel {
             return !busy && !pendingOpens.contains(title.apps.settings)
         case .renameApps:
             return !busy && title.appNames != nil && title.renameAppsLock == nil
-        case .showInFinder, .openLogsFolder:
+        case .showInFinder:
             return true
+        case .openLogsFolder:
+            return logsAvailable
         case let .action(action):
             if busy { return false }
             if case let .action(primary)? = title.primaryControl, primary.id == action.id, title.error != nil {
@@ -152,7 +154,8 @@ extension HubViewModel {
     }
 
     func isEnabled(_ command: TitleCommand, for title: HubTitle) -> Bool {
-        Self.isEnabled(command, for: title, busy: runningAction != nil, pendingOpens: pendingOpens)
+        Self.isEnabled(command, for: title, busy: runningAction != nil || migrating || snapshot?.migration?.waiting == true,
+                       pendingOpens: pendingOpens, logsAvailable: canOpenLogs)
     }
 
     /// Why a command is off, for a tooltip; nil when there is nothing to say.

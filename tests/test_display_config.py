@@ -89,7 +89,7 @@ class TextTests(unittest.TestCase):
         after = display_config.set_display(before, "text-2006", 3024, 1964)
         old, new = tokens_of(before), tokens_of(after)
         self.assertEqual(len(old), len(new))
-        changed = [index for index, (a, b) in enumerate(zip(old, new)) if a != b]
+        changed = [index for index, (a, b) in enumerate(zip(old, new, strict=False)) if a != b]
         display = old.index(b"b013001")
         node = old.index(b"b005020")
         self.assertEqual(changed, [node + 2, display + 2, display + 3, display + 4, display + 10])

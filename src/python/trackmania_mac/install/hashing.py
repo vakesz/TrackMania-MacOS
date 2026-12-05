@@ -31,7 +31,7 @@ def main(argv):
     try:
         digests = [sha256_file(path) for path in argv[2:]]
     except OSError as error:
-        print("hashing: {}".format(error), file=sys.stderr)
+        print(f"hashing: {error}", file=sys.stderr)
         return 1
     print("\n".join(digests))
     return 0

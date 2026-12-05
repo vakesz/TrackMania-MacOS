@@ -27,7 +27,6 @@ struct TrackManiaHubApp: App {
             SidebarCommands()
             HubCommands(model: model) {
                 showWelcome = true
-                appDelegate.showMainWindow()
             }
         }
         Settings {
@@ -74,10 +73,14 @@ struct HubCommands: Commands {
                 Divider()
                 Button("Open Logs Folder") { model.openLogsFolder() }
                     .keyboardShortcut("l", modifiers: [.option, .command])
+                    .disabled(!model.canOpenLogs)
             }
         }
         CommandGroup(replacing: .help) {
-            Button("Welcome Guide", action: showWelcome)
+            Button("Welcome Guide") {
+                openWindow(id: "hub")
+                showWelcome()
+            }
             Link("TrackMania Mac on GitHub", destination: HubLinks.repository)
             Button("Report a Problem…") { model.reportProblem() }
                 .disabled(model.runningAction != nil)

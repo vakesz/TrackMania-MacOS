@@ -32,7 +32,6 @@ import json
 import pathlib
 import struct
 import sys
-import typing
 
 from trackmania_mac.install import exe_patch
 
@@ -99,7 +98,7 @@ def check(path: pathlib.Path = PATCH) -> None:
         raise SystemExit(f"{path.name} does not hook only {HOOK_VA:#x}")
 
 
-def main(argv: typing.Optional[typing.List[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="check only; change nothing")
     args = parser.parse_args(argv)

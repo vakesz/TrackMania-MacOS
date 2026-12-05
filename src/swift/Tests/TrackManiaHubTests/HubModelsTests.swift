@@ -94,24 +94,21 @@ final class HubModelsTests: XCTestCase {
         XCTAssertNil(titles["c"]?.removal)
     }
 
-    func testRuntimeChoiceIsNeededOnlyForInstallActionsWithoutRuntime() {
-        let install = HubAction(id: "install", label: "Install", kind: .install)
-        let platform = HubAction(id: "install-platform", label: "Install", kind: .install)
-        let update = HubAction(id: "update", label: "Update", kind: .verify)
-        var missingState = HubInstallationState.empty
-        missingState.runtime = HubProbe(ready: false)
+    func testRuntimeChoiceFollowsTheBackendFlag() throws {
+        let json = """
+        [{"id":"install","label":"Install","kind":"install","runtimeChoice":true},
+         {"id":"update","label":"Update","kind":"verify","runtimeChoice":true},
+         {"id":"install-platform","label":"Install","kind":"install","runtimeChoice":false},
+         {"id":"install","label":"Install","kind":"install"}]
+        """
+        let actions = try JSONDecoder().decode([HubAction].self, from: Data(json.utf8))
         var readyState = HubInstallationState.empty
         readyState.runtime = HubProbe(ready: true)
-        let missing = HubTitle(id: "tmnf", name: "N", state: missingState)
-        let unknown = HubTitle(id: "tmnf", name: "N")
-        let ready = HubTitle(id: "tmnf", name: "N", state: readyState)
-        for title in [missing, unknown] {
-            XCTAssertTrue(title.needsRuntimeChoice(for: install))
-            XCTAssertTrue(title.needsRuntimeChoice(for: platform))
-            XCTAssertFalse(title.needsRuntimeChoice(for: update))
+        // The flag alone decides, whatever the action id or the runtime probe says.
+        for title in [HubTitle(id: "tmnf", name: "N"), HubTitle(id: "tmnf", name: "N", state: readyState)] {
+            XCTAssertEqual(actions.map { title.needsRuntimeChoice(for: $0) }, [true, true, false, false])
         }
-        XCTAssertFalse(ready.needsRuntimeChoice(for: install))
-        XCTAssertFalse(ready.needsRuntimeChoice(for: platform))
+        XCTAssertFalse(HubAction(id: "install", label: "Install", kind: .install).runtimeChoice)
     }
 
     func testBackendDrainsLargeCommandOutputBeforeWaiting() throws {
@@ -210,7 +207,7 @@ final class HubTolerantDecodingTests: XCTestCase {
         XCTAssertEqual(InstallerKind.parse("archive"), .archive)
         XCTAssertEqual(InstallerKind.archive.rawValue, "archive")
         XCTAssertEqual(InstallerKind.parse("online-retail"), .onlineRetail)
-        XCTAssertEqual(ActionKind.parse("build"), .build)
+        XCTAssertEqual(ActionKind.parse("build"), .unknown("build"))
         XCTAssertEqual(TitleStatus.parse("provisional"), .provisional)
         XCTAssertEqual(TitleStatus.parse("unsupported"), .unsupported)
         XCTAssertEqual(TitleStatus.unsupported.rawValue, "unsupported")

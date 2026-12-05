@@ -30,7 +30,6 @@ import stat
 import struct
 import sys
 import tempfile
-import typing
 
 NX_COMPAT = 0x0100
 MACHINE_I386 = 0x014C
@@ -53,11 +52,11 @@ def plain_name(name: str) -> str:
         or "\\" in name
         or any(ord(char) < 32 or ord(char) == 127 for char in name)
     ):
-        raise ValueError("Unsafe file name: {!r}".format(name))
+        raise ValueError(f"Unsafe file name: {name!r}")
     return name
 
 
-def read_file(path: pathlib.Path) -> typing.Tuple[bytes, int]:
+def read_file(path: pathlib.Path) -> tuple[bytes, int]:
     """The file's bytes and mode, from one descriptor on a regular, non-symlink file."""
     try:
         # O_NONBLOCK: opening a FIFO must not wait for a writer; it fails the
@@ -67,13 +66,13 @@ def read_file(path: pathlib.Path) -> typing.Tuple[bytes, int]:
             os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0),
         )
     except OSError as error:
-        raise ValueError("Cannot open {} (not a regular file?): {}".format(path, error)) from error
+        raise ValueError(f"Cannot open {path} (not a regular file?): {error}") from error
     try:
         info = os.fstat(descriptor)
         if not stat.S_ISREG(info.st_mode):
-            raise ValueError("Not a regular file: {}".format(path))
+            raise ValueError(f"Not a regular file: {path}")
         if info.st_size > MAX_SIZE:
-            raise ValueError("Refusing a file over {} MiB: {}".format(MAX_SIZE >> 20, path))
+            raise ValueError(f"Refusing a file over {MAX_SIZE >> 20} MiB: {path}")
     except BaseException:
         os.close(descriptor)
         raise
@@ -84,19 +83,19 @@ def read_file(path: pathlib.Path) -> typing.Tuple[bytes, int]:
 def _flags_offset(data: bytes, path: pathlib.Path) -> int:
     """Offset of DllCharacteristics in a PE32 x86 image, or ValueError."""
     if data[:2] != b"MZ" or len(data) < 0x40:
-        raise ValueError("Not a PE file: {}".format(path))
+        raise ValueError(f"Not a PE file: {path}")
     (lfanew,) = struct.unpack_from("<I", data, 0x3C)
     if lfanew > len(data) - (_DLL_CHARACTERISTICS + 2) or data[lfanew : lfanew + 4] != b"PE\0\0":
-        raise ValueError("Not a PE file: {}".format(path))
+        raise ValueError(f"Not a PE file: {path}")
     (optional_size,) = struct.unpack_from("<H", data, lfanew + _OPTIONAL_SIZE)
     if optional_size < _DLL_CHARACTERISTICS - _OPTIONAL + 2:
-        raise ValueError("PE optional header is too small: {}".format(path))
+        raise ValueError(f"PE optional header is too small: {path}")
     (machine,) = struct.unpack_from("<H", data, lfanew + _MACHINE)
     if machine != MACHINE_I386:
-        raise ValueError("Not a 32-bit x86 PE file: {}".format(path))
+        raise ValueError(f"Not a 32-bit x86 PE file: {path}")
     (magic,) = struct.unpack_from("<H", data, lfanew + _OPTIONAL)
     if magic != PE32_MAGIC:
-        raise ValueError("Not a PE32 image: {}".format(path))
+        raise ValueError(f"Not a PE32 image: {path}")
     return lfanew + _DLL_CHARACTERISTICS
 
 
@@ -115,7 +114,7 @@ def set_nx_compat(game_dir: str, name: str) -> bool:
     """Set the flag on GAME_DIR/NAME; True when the file was changed."""
     folder = pathlib.Path(game_dir)
     if folder.is_symlink() or not folder.is_dir():
-        raise ValueError("Not a game folder: {}".format(folder))
+        raise ValueError(f"Not a game folder: {folder}")
     path = folder / plain_name(name)
     data, mode = read_file(path)
     offset = _flags_offset(data, path)
@@ -157,7 +156,7 @@ def pending_nx(sha256: str, file: str) -> bool:
     return hashlib.sha256(patched).hexdigest() == sha256.lower()
 
 
-def main(argv: typing.Optional[typing.List[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Set PE flags on installed game files.")
     commands = parser.add_subparsers(dest="command", required=True)
     command = commands.add_parser("nx-compat")
@@ -167,12 +166,12 @@ def main(argv: typing.Optional[typing.List[str]] = None) -> int:
     try:
         folder = pathlib.Path(args.game_dir)
         if folder.is_symlink() or not folder.is_dir():
-            raise ValueError("Not a game folder: {}".format(folder))
+            raise ValueError(f"Not a game folder: {folder}")
         sweep_temporaries(args.game_dir)
         for name in args.names:
             set_nx_compat(args.game_dir, name)
     except (ValueError, OSError) as error:
-        print("error: {}".format(error), file=sys.stderr)
+        print(f"error: {error}", file=sys.stderr)
         return 1
     return 0
 

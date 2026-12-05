@@ -112,7 +112,8 @@ open. `userdata` is the title's saves folder:
 }
 ```
 
-The hub's **Show in Finder** item opens the game folder (`gameDir`, else
+The hub's **Show in Finder** item (in the **⋯** menu, the **Game** menu and a
+sidebar row's context menu) opens the game folder (`gameDir`, else
 `prefix`, else `root`) and **Open Logs Folder** opens `logs`. Nothing in the hub
 opens the saves folder.
 
@@ -389,8 +390,8 @@ next primary action.
 
 ## Diagnostics
 
-The action **Create Diagnostics Report** (`diagnostics`, in the **⋯** menu) is
-offered once a title's prefix exists. It writes one zip,
+The action **Create Diagnostics Report** (`diagnostics`, in the **⋯** menu or
+the **Game** menu) is offered once a title's prefix exists. It writes one zip,
 `diagnostics-<id>-<stamp>.zip`, to the logs folder, and the report is meant to
 be attached to a bug report. It holds:
 

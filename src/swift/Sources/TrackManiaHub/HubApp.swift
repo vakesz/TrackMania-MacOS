@@ -52,14 +52,29 @@ private struct QuietWindowTitle: ViewModifier {
 struct HubCommands: Commands {
     @ObservedObject var model: HubViewModel
     let showWelcome: () -> Void
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
         CommandGroup(after: .toolbar) {
             Button("Refresh") { model.reload() }
                 .keyboardShortcut("r")
                 .disabled(model.runningAction != nil)
-            Button("Open Logs Folder") { model.openLogsFolder() }
-                .keyboardShortcut("l", modifiers: [.option, .command])
+        }
+        CommandMenu("Game") {
+            if let title = model.selectedTitle {
+                TitleCommandItems(title: title, groups: model.menu(for: title).menuGroups, model: model,
+                                  showsShortcuts: true) {
+                    // A dialog needs the window; the menu works with it closed.
+                    if model.pendingRequest != nil { openWindow(id: "hub") }
+                }
+            } else {
+                Button("Play") {}
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .disabled(true)
+                Divider()
+                Button("Open Logs Folder") { model.openLogsFolder() }
+                    .keyboardShortcut("l", modifiers: [.option, .command])
+            }
         }
         CommandGroup(replacing: .help) {
             Button("Welcome Guide", action: showWelcome)

@@ -137,10 +137,10 @@ the first time it sees a track, and later visits are smoother. See
 **Go > Go to Folder** in Finder and paste the path. See
 [where files go](#where-files-go) for the layout and everything else.
 
-**How do I uninstall?** In the hub, select the game, click the **⋯** button and
-choose **Uninstall…**. The dialog lists what it removes for that game: its Wine
-prefix, its Game and Settings apps, its launcher files, its downloaded
-installer and its logs. Choose **Remove game, keep saves** to keep your saves,
+**How do I uninstall?** In the hub, select the game, click the **⋯** button
+(or open the **Game** menu) and choose **Uninstall…**. The dialog lists what
+it removes for that game: its Wine prefix, its Game and Settings apps, its
+launcher files, its downloaded installer and its logs. Choose **Remove game, keep saves** to keep your saves,
 or **Remove everything including saves** to also delete the game's saves
 folder. The runtime and the downloads other games share are always kept.
 
@@ -157,8 +157,9 @@ window size), sound and x87 acceleration. Quit the game first; the change
 applies the next time it starts and stays when you update the apps.
 
 **Something went wrong.** In the hub, select the game, click **⋯ > Create
-diagnostics report** and attach the zip, which is written to the logs folder
-(**⋯ > Open Logs Folder**), when you
+diagnostics report** (also in the **Game** menu) and attach the zip, which is
+written to the logs folder (**⋯ > Open Logs Folder**, or **Game > Open Logs
+Folder**), when you
 [open an issue](https://github.com/vakesz/TrackMania-MacOS/issues). It holds
 the checks, your setup state and recent logs for that game, with your home
 folder and user name removed. The report is offered once the game's prefix

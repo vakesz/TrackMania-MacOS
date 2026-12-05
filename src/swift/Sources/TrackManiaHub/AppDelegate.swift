@@ -40,6 +40,30 @@ final class HubAppDelegate: NSObject, NSApplicationDelegate {
         return !showMainWindow()
     }
 
+    /// Installed titles that are ready, to play straight from the Dock.
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        guard let model, let titles = model.snapshot?.titles.sidebarSections.installed
+            .filter({ $0.primaryControl == .play }), !titles.isEmpty else { return nil }
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        menu.addItem(.sectionHeader(title: String(localized: "Play")))
+        for title in titles {
+            let item = NSMenuItem(title: title.name, action: #selector(playFromDock(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = title.id
+            item.isEnabled = model.isEnabled(.play, for: title)
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    /// Looks the title up again: the snapshot may have changed since the menu was built.
+    @objc private func playFromDock(_ item: NSMenuItem) {
+        guard let model, let id = item.representedObject as? String,
+              let title = model.snapshot?.titles.first(where: { $0.id == id }) else { return }
+        model.perform(.play, for: title)
+    }
+
     /// Brings the hub window forward. Returns false when no window exists to show.
     @discardableResult
     func showMainWindow() -> Bool {

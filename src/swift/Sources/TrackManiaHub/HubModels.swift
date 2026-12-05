@@ -184,10 +184,13 @@ struct HubSnapshot: Decodable, Equatable {
     let skippedTitles: [String]
     /// Disk use of downloads, runtimes and logs; absent from older backends.
     let storage: HubStorage?
+    /// The connected controllers Wine can pass to the games; absent from older backends.
+    let controllers: HubControllers?
 
     init(schema: Int, titles: [HubTitle], error: String?, hubVersion: String? = nil, skippedTitles: [String] = [],
-         migration: HubMigration? = nil, storage: HubStorage? = nil) {
+         migration: HubMigration? = nil, storage: HubStorage? = nil, controllers: HubControllers? = nil) {
         self.storage = storage
+        self.controllers = controllers
         self.migration = migration
         self.hubVersion = hubVersion
         self.schema = schema
@@ -196,7 +199,9 @@ struct HubSnapshot: Decodable, Equatable {
         self.skippedTitles = skippedTitles
     }
 
-    private enum CodingKeys: String, CodingKey { case schema, titles, error, hubVersion, migration, storage }
+    private enum CodingKeys: String, CodingKey {
+        case schema, titles, error, hubVersion, migration, storage, controllers
+    }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -205,11 +210,51 @@ struct HubSnapshot: Decodable, Equatable {
         hubVersion = try? container.decodeIfPresent(String.self, forKey: .hubVersion)
         migration = (try? container.decodeIfPresent(HubMigration.self, forKey: .migration)) ?? nil
         storage = (try? container.decodeIfPresent(HubStorage.self, forKey: .storage)) ?? nil
+        controllers = (try? container.decodeIfPresent(HubControllers.self, forKey: .controllers)) ?? nil
         let entries = (try? container.decodeIfPresent([Lossy<HubTitle>].self, forKey: .titles)) ?? nil
         titles = (entries ?? []).compactMap(\.value)
         skippedTitles = (entries ?? []).enumerated().compactMap { index, entry in
             entry.error.map { "entry \(index): \($0)" }
         }
+    }
+}
+
+/// The connected controllers Wine's HID driver opens, as the backend lists them (`ioreg`, no Wine).
+/// `error` says why the list could not be made; then `devices` is empty.
+struct HubControllers: Decodable, Equatable {
+    let devices: [HubController]
+    let error: String?
+
+    init(devices: [HubController], error: String? = nil) {
+        self.devices = devices
+        self.error = error
+    }
+
+    private enum CodingKeys: String, CodingKey { case devices, error }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let entries = (try? c.decodeIfPresent([Lossy<HubController>].self, forKey: .devices)) ?? nil
+        devices = (entries ?? []).compactMap(\.value)
+        error = (try? c.decodeIfPresent(String.self, forKey: .error)) ?? nil
+    }
+}
+
+struct HubController: Decodable, Equatable {
+    let name: String
+    let transport: String?
+
+    init(name: String, transport: String? = nil) {
+        self.name = name
+        self.transport = transport
+    }
+
+    private enum CodingKeys: String, CodingKey { case name, transport }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decode(String.self, forKey: .name)
+        transport = (try? c.decodeIfPresent(String.self, forKey: .transport)) ?? nil
     }
 }
 

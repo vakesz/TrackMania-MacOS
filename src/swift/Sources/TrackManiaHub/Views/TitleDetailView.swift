@@ -23,7 +23,7 @@ struct TitleDetailView: View {
                 if title.showsNotesFirst { about }
                 SetupChecklistCard(title: title, isInstalling: model.isRunning(title)).id(title.id)
                 if let options = title.launchOptions {
-                    GameSettingsCard(options: options)
+                    GameSettingsCard(options: options, gameControllers: model.snapshot?.controllers)
                 }
                 DetailsCard(title: title, model: model)
                 if !title.showsNotesFirst { about }

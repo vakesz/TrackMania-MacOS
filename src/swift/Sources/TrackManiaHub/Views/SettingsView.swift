@@ -169,7 +169,8 @@ struct SettingsView: View {
     }
 }
 
-/// Window size, sound and x87 acceleration of an installed title. Nothing is sent until Apply.
+/// Display mode, resolution, frame rate, sound and x87 acceleration of an installed title.
+/// Nothing is sent until Apply.
 struct GameDefaultsSection: View {
     @ObservedObject var model: HubViewModel
     @State private var selectedID: String?
@@ -197,7 +198,7 @@ struct GameDefaultsSection: View {
         }
     }
 
-    /// Display, then audio and performance; later display presets join the Display section.
+    /// Display (mode, resolution, frame rate), then audio and performance.
     @ViewBuilder
     private func content(title: HubTitle, options: HubLaunchOptions) -> some View {
         let lock = SettingsGate.gameDefaultsLock(options, sessionActive: title.sessionActive)
@@ -211,7 +212,7 @@ struct GameDefaultsSection: View {
             Text(lock ?? String(localized: "Changes apply the next time the game starts."))
                 .font(.callout).foregroundStyle(.secondary)
         }
-        displaySection(current, locked: locked)
+        displaySection(current, options: options, locked: locked)
         audioSection(current, options: options, locked: locked)
         Section {
             HStack {
@@ -226,8 +227,12 @@ struct GameDefaultsSection: View {
         }
     }
 
-    private func displaySection(_ current: Binding<GameDefaultsDraft>, locked: Bool) -> some View {
-        Section("Display") {
+    private func displaySection(_ current: Binding<GameDefaultsDraft>, options: HubLaunchOptions,
+                                locked: Bool) -> some View {
+        let presetsLock = SettingsGate.presetsLock(options)
+        let frameRateLock = SettingsGate.frameRateLock(options)
+        let showsResolution = current.wrappedValue.fullscreen && options.resolutionSupported
+        return Section {
             Picker("Mode", selection: current.fullscreen) {
                 Text("Full screen").tag(true)
                 Text("Window").tag(false)
@@ -247,9 +252,35 @@ struct GameDefaultsSection: View {
                         .font(.callout).foregroundStyle(.orange)
                 }
             }
+            if showsResolution {
+                Picker("Resolution", selection: current.resolution) {
+                    Text("Game's setting").tag("game")
+                    Text("This display").tag("native")
+                    Text("This display (Retina)").tag("retina")
+                }
+                .disabled(presetsLock != nil)
+            }
+            Picker("Frame rate", selection: current.frameRate) {
+                Text("Game's setting").tag("game")
+                Text("Match display").tag("display")
+                Text("60 fps").tag("60")
+                Text("Unlimited").tag("unlimited")
+            }
+            .disabled(frameRateLock != nil)
+        } header: {
+            Text("Display")
+        } footer: {
+            if let note = frameRateLock ?? (showsResolution ? Self.resolutionNote : nil) {
+                Text(note).font(.callout).foregroundStyle(.secondary)
+            }
         }
         .disabled(locked)
     }
+
+    static let resolutionNote = String(localized: """
+        This display sets the game's full-screen resolution to this Mac's main display each time \
+        the game starts. Retina is sharper and slower.
+        """)
 
     private func audioSection(_ current: Binding<GameDefaultsDraft>, options: HubLaunchOptions,
                               locked: Bool) -> some View {
@@ -270,7 +301,8 @@ struct GameDefaultsSection: View {
     private func apply(title: HubTitle, options: HubLaunchOptions, draft: GameDefaultsDraft) {
         let changes = draft.changes(from: options)
         guard !changes.isEmpty else { return }
-        model.setDefaults(title: title.id, windowSize: changes.windowSize, audio: changes.audio, x87: changes.x87)
+        model.setDefaults(title: title.id, windowSize: changes.windowSize, audio: changes.audio, x87: changes.x87,
+                          resolution: changes.resolution, frameRate: changes.frameRate)
     }
 }
 

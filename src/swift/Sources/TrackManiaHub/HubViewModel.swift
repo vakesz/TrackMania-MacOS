@@ -519,12 +519,14 @@ extension HubViewModel {
     }
 
     /// Sends only the changed defaults through `hub run TITLE set-defaults`.
-    func setDefaults(title: String, windowSize: String? = nil, audio: Bool? = nil, x87: Bool? = nil) {
-        guard windowSize != nil || audio != nil || x87 != nil else { return }
+    func setDefaults(title: String, windowSize: String? = nil, audio: Bool? = nil, x87: Bool? = nil,
+                     resolution: String? = nil, frameRate: String? = nil) {
+        guard windowSize != nil || audio != nil || x87 != nil || resolution != nil || frameRate != nil else { return }
         let label = String(localized: "Apply Game Defaults")
         performSettingsOperation(label: label, done: String(localized: "Game defaults saved.")) { backend, handle in
             try await backend.run(titleID: title, actionID: "set-defaults", windowSize: windowSize,
-                                  audio: audio, x87: x87, handle: handle)
+                                  audio: audio, x87: x87, resolution: resolution, frameRate: frameRate,
+                                  handle: handle)
         }
     }
 

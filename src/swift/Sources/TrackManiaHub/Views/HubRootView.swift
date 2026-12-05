@@ -26,7 +26,7 @@ struct HubRootView: View {
                     NavigationSplitView {
                         HubSidebar(model: model, updates: updates, titles: snapshot.titles)
                     } detail: {
-                        if let title = selectedTitle(in: snapshot) {
+                        if let title = model.selectedTitle {
                             TitleDetailView(title: title, model: model)
                         } else {
                             ContentUnavailableView("Choose a title", systemImage: "gamecontroller")
@@ -57,9 +57,6 @@ struct HubRootView: View {
         })
     }
 
-    private func selectedTitle(in snapshot: HubSnapshot) -> HubTitle? {
-        snapshot.titles.first(where: { $0.id == model.selectedTitleID }) ?? snapshot.titles.defaultSelection
-    }
 }
 
 struct HubSidebar: View {

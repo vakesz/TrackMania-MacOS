@@ -118,11 +118,11 @@ extension HubTitle {
 // MARK: Dispatch
 
 extension HubViewModel {
-    /// What menus act on: the selected title, or nil before a snapshot and while the move of an
-    /// earlier release's files is on screen.
+    /// The title the detail page shows and the menus act on: the selected one, else the default
+    /// selection; nil before a snapshot and while the move of an earlier release's files is on screen.
     var selectedTitle: HubTitle? {
         guard let snapshot, !migrating, snapshot.migration?.waiting != true else { return nil }
-        return snapshot.titles.first { $0.id == selectedTitleID }
+        return snapshot.titles.first { $0.id == selectedTitleID } ?? snapshot.titles.defaultSelection
     }
 
     func menu(for title: HubTitle) -> TitleMenu {

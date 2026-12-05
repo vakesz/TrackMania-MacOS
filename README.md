@@ -140,15 +140,15 @@ the first time it sees a track, and later visits are smoother. See
 **How do I uninstall?** In the hub, select the game, click the **⋯** button
 (or open the **Game** menu) and choose **Uninstall…**. The dialog lists what
 it removes for that game: its Wine prefix, its Game and Settings apps, its
-launcher files, its downloaded installer and its logs. Choose **Remove game, keep saves** to keep your saves,
-or **Remove everything including saves** to also delete the game's saves
-folder. The runtime and the downloads other games share are always kept.
+launcher files, its downloaded installer and its logs. Choose **Remove Game,
+Keep Saves** to keep your saves, or **Remove Everything Including Saves** to
+also delete the game's saves folder. The runtime and the downloads other games share are always kept.
 
-**How do I free disk space?** Open the hub's Settings (the gear at the bottom
-left of the sidebar, or **TrackMania Mac > Settings**). **Clear downloads**
+**How do I free disk space?** Open the hub's Settings (**TrackMania Mac >
+Settings**, or Cmd-comma) and its **Storage** tab. **Clear Downloads**
 removes the downloaded installers and archives, which are downloaded again
-when needed. **Remove old runtimes** removes Wine runtimes of earlier releases
-that no installed game uses. **Clear logs** removes the logs no game is
+when needed. **Remove Old Runtimes** removes Wine runtimes of earlier releases
+that no installed game uses. **Clear Logs** removes the logs no game is
 writing. They wait until no game or install is running.
 
 **How do I play in a window or without sound?** In the hub's Settings, open

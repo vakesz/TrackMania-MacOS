@@ -155,4 +155,13 @@ final class TitleCommandTests: XCTestCase {
                                 migration: HubMigration(state: .blocked)))
         XCTAssertNil(model.selectedTitle)
     }
+
+    func testSelectedTitleFallsBackLikeTheDetailPage() throws {
+        let model = try model()
+        model.apply(HubSnapshot(schema: 1, titles: [playable()], error: nil))
+        model.selectedTitleID = "gone"
+        XCTAssertEqual(model.selectedTitle?.id, "t")
+        model.selectedTitleID = nil
+        XCTAssertEqual(model.selectedTitle?.id, "t")
+    }
 }

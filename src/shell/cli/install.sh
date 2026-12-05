@@ -96,7 +96,7 @@ main() {
           install_openal
         fi
         ;;
-      steam-copy|disk-image)
+      steam-copy|disk-image|archive)
         die "Title $TRACKMANIA_MAC_TITLE joins an existing copy:
 run the shared platform setup, then use the hub's import action.
   make setup
@@ -124,6 +124,8 @@ run the shared platform setup, then use the hub's import action.
       say "Next, provide the existing game files:"
       if test "$TRACKMANIA_MAC_TITLE_INSTALLER" = steam-copy; then
         say "  TRACKMANIA_MAC_TITLE=$TRACKMANIA_MAC_TITLE src/shell/cli/trackmania-mac import /path/to/steamapps/common/game-folder"
+      elif test "$TRACKMANIA_MAC_TITLE_INSTALLER" = archive; then
+        say "  TRACKMANIA_MAC_TITLE=$TRACKMANIA_MAC_TITLE src/shell/cli/trackmania-mac import /path/to/game-archive.zip"
       else
         say "  TRACKMANIA_MAC_TITLE=$TRACKMANIA_MAC_TITLE src/shell/cli/trackmania-mac import /path/to/retail-setup.dmg"
       fi

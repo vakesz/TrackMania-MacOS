@@ -14,9 +14,9 @@ The `source_url` and `source_sha256` of `config/titles/tmnf.json` and
 `config/titles/tmn-eswc.json` matches the ESWC entry, including its update and
 community build. The updates and overlay of
 `config/titles/tm-sunrise-extreme.json` match the Sunrise eXtreme entry. The
-overlay and track pack of `config/titles/tm-original.json` match the
-TrackMania Original entry, which also lists the retail disc the hub links to
-and four installers that it does not use. The registry is the source of truth;
+game archive and track pack of `config/titles/tm-original.json` match the
+TrackMania Original entry, which also lists the archive.org items that hold
+only the StarForce crack and four installers that the hub does not use. The registry is the source of truth;
 this page is background only.
 
 ## Game installers
@@ -168,28 +168,38 @@ copy of it without its last page's option to start the game (the title's
 
 ### TrackMania Original (TMO)
 
-Not a Stadium game, listed here because the hub pins its community build and
-track pack. The hub installs it from your own retail disc and downloads no
-installer for it (the title's `source_url` is null).
+Not a Stadium game, listed here because the hub pins its game archive and
+track pack. The hub downloads no game for it (the title's `source_url` is
+null): you download the zip yourself and pick it in the hub.
 
-- Retail disc, linked from the hub (the title's `link_url`), not downloaded by
-  it: https://archive.org/details/TMORIGINAL
-  - `TMORIGINAL.ISO`, 713338880 bytes
-  - SHA-1 `D849616B7FAADBA28936558502675C5DBAAC44FD`
-  - Its `TmOriginalSetup.exe` (518682 bytes, SHA-256
-    `E8010B6AF1A100C0AF23A36DC373EADD58573F155B568CC687CDEF54688ED4F6`) is
-    "TrackMania Original 1.5.2" (Inno Setup data 5.1.10), and installs to
-    `{pf}\TrackMania Original`. The game data is in `TmOriginalSetup-1.bin`
-    (293125655 bytes) next to it, so pick the ISO or the disc's folder, not
-    the `.exe` alone.
-  - 1.5.2 is the last official version, so the hub pins no official update.
-  - It installs the StarForce-protected `TmOriginal.exe`, `tmo.dll` (which
-    imports `protect.dll`), the 12 MB `tmo.exe` helper, `tmo.msg` and
-    `tmo.dat`. The other files are `TmOriginalLauncher.exe` (no StarForce),
-    `m4d.dll`, `msvcr71.dll`, `unicows.dll`, GameData, Resource and a manual
-    PDF.
-  - Its last page offers to start the launcher; the import stops any process
-    left running afterwards.
+- Game archive, "TrackMania Win10 Community Repack", linked from the hub (the
+  title's `link_url`), not downloaded by it:
+  https://www.myabandonware.com/game/trackmania-gcf
+  - `TrackMania_Win_EN_Win10-Community-Repack.zip`, 428723317 bytes
+  - SHA-256 `123d63fc4e68c631314c3782ec4e7b030e07dc4260f2e0ff5c73cbc874cf214a`
+    (the title's `source_sha256` and `source_size`)
+  - It is a zip of an already installed game folder, made by a community
+    repacker. It is unofficial and trusted only through its pinned hash. The
+    hub reads it in place, so it never lands in the cache.
+  - No archive.org copy of it exists.
+  - `TMORIGINAL.EXE` has only `.text`, `.rdata`, `.data` and `.rsrc` sections
+    (no StarForce) and imports only system DLLs, `m4d.dll` and `d3d9.dll`. It
+    is the "Online Patch v2" executable of 2023 (GreffMASTER), which points the
+    master server at `game.trackmania.com`.
+  - `GameData` holds 4,843 loose files, unpacked from the StarForce
+    containers.
+  - What the hub leaves out (the title's `source_archive.skip` and `ignore`):
+    the bundled dgVoodoo2 files (`d3d9.dll`, `DDraw.dll`, `dgVoodooCpl.exe`,
+    `dgVoodoo.conf`) so that D9VK renders; the StarForce leftovers `tmo.dll`,
+    `tmo.exe`, `tmo.drv`, `tmo.msg`, `tmo.dat`, `tmo.01.dat` to `tmo.15.dat`
+    and their `.sffs.xml` manifests; the Inno Setup uninstaller `unins000.*`;
+    `Default.SystemConfig.Gbx`, which holds the repacker's player key and a 4K
+    display setting; the repacker's `BOB` profile, scores and autosave replays;
+    and `READFIRST.txt`, which sits outside the game folder.
+- Not used by the hub: the retail disc image and the cracks on archive.org.
+  Items `TMORIGINAL` (https://archive.org/details/TMORIGINAL), `trackmania-original`
+  and `tmarc` hold only the StarForce-protected retail files or a crack of
+  them, not a build Wine can run.
 - Reference only, not used by the hub: four installers in the `tmarc` item,
   under
   https://archive.org/download/tmarc/TrackMania%20Archive/Original/
@@ -205,41 +215,9 @@ installer for it (the title's `source_url` is null).
   - `tmo_150_to_152_cd.exe`, 1.5.2 (setup data 5.1.10), 21515758 bytes,
     SHA-256
     `529A137E0C5DAA8FC8BC86370EEF381F74F5156BC59EC3D685BB0C41AE25D942`
-  - Why the hub does not use them:
-    - The 1.0 and PowerUp setups are Inno Setup 4.0.5, which has no `/LOG`
-      switch, and the hub only treats a setup as finished when its log says
-      so.
-    - The 1.5.0 update refuses to run unless TrackMania 1.2.5 is installed.
-    - The retail disc already holds 1.5.2.
-  - Every game executable and DLL in these four files is protected by
-    StarForce.
-- Community build (the title's `overlay`): `tmoriginalCrack.zip` from the same
-  `tmarc` item:
-  https://archive.org/download/tmarc/TrackMania%20Archive/Original/Crack/tmoriginalCrack.zip
-  - 213573379 bytes, 378 entries
-  - SHA-256 `6C45031DE09047429F6BA8BFC5BA5EBB96859D16B99FCE4678134572A03A5063`
-  - It is filed on archive.org as a crack, and it is one: an unofficial build
-    of unknown origin, trusted only through its pinned hash.
-  - It is not free of StarForce. `TmOriginal.exe` keeps its `.sforce3`
-    sections and the `.dat` files are "SFFS"-encrypted containers. The
-    StarForce parts that remain run in user mode only (no kernel driver, no
-    `protect.dll`), and `tmo.dll`, `tmo.exe` and `tmo.drv` are UPX-packed.
-    Whether Wine can run them has not been tried.
-  - `TMO_Windows10/` holds `TmOriginal.exe`, `tmo.dll`, `tmo.exe`, `tmo.drv`,
-    `tmo.msg`, `tmo.01.dat` to `tmo.15.dat` and `d3d9.dll`. The hub unpacks
-    that folder over the game folder.
-  - The `d3d9.dll` (SHA-256
-    `B5674754A1F5D7A4A900FEA0522A7E7C99ACA6B2CB1A8BDC10F48369CB776566`) is
-    the same third-party proxy the Sunrise eXtreme build ships. The hub skips
-    it so that D9VK renders.
-  - The 15 `.dat` containers total 91578760 bytes, about the size of the
-    retail `tmo.dat` (91119868 bytes), which they replace. The hub removes
-    `tmo.dat` after unpacking.
-  - `FixTexturesTMO/` holds 329 GameData files (Alpine and Speed moods,
-    textures, audio). 183 of them are not loose files in the retail setup;
-    there they live inside `tmo.dat`, which this build replaces. The other
-    146 match paths the retail setup ships. The hub unpacks this folder over
-    the game folder too, and nothing in it falls under a save folder.
+  - Why the hub does not use them: every game executable and DLL in these
+    four files is protected by StarForce, which Wine cannot run, and the 1.5.0
+    update refuses to run unless TrackMania 1.2.5 is installed.
 - The track pack the import offers (the title's `track_pack`) is
   `TrackMania Original Exchange tracks.rar` from another archive.org item:
   https://archive.org/download/track-mania-original-exchange-tracks/TrackMania%20Original%20Exchange%20tracks.rar

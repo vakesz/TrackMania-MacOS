@@ -79,7 +79,7 @@ def _base_actions(title: registry.Title, items: typing.Dict[str, state.Probe]) -
         if prefix and title.installer == "online":
             actions.append(action("update", "Check for updates", kind="verify"))
         return actions
-    if title.installer in ("steam-copy", "disk-image"):
+    if title.installer in ("steam-copy",) + registry.IMPORT_INSTALLERS:
         actions = []
         platform_ready = all(
             items[name].ready for name in ("runtime", "prefix", "directx", "renderer")
@@ -100,11 +100,11 @@ def _base_actions(title: registry.Title, items: typing.Dict[str, state.Probe]) -
                 )
             return actions
         if platform_ready:
-            label = (
-                "Copy from an existing Steam install"
-                if title.installer == "steam-copy"
-                else "Run a retail installer"
-            )
+            label = {
+                "steam-copy": "Copy from an existing Steam install",
+                "disk-image": "Run a retail installer",
+                registry.ARCHIVE_INSTALLER: "Install from a zip archive",
+            }[title.installer]
             actions.append(action("import", label, primary=not actions, kind="import"))
         return actions
     raise registry.RegistryError(f"Unhandled installer kind: {title.installer}")

@@ -488,6 +488,16 @@ class GuardPlanTests(unittest.TestCase):
         uninstall.remove(self.plan("tm-sunrise-extreme"), report=lambda line: None)
         self.assertFalse(folder.exists())
 
+    def test_an_archive_titles_own_archive_is_never_a_cached_download(self):
+        # The player's game archive is read where it is; only the pack is cached.
+        title = TITLES["tm-original"]
+        folder = self.fx.cache / "games/tm-original"
+        self.assertIsNone(uninstall.installer_cache_path(title, self.fx.cache))
+        self.assertEqual(
+            uninstall.download_cache_paths(title, self.fx.cache),
+            [(folder / "TrackMania-Original-Exchange-tracks.rar", "track-pack")],
+        )
+
     def test_extra_downloads_of_a_title_whose_installer_is_shared_sit_in_its_folder(self):
         update = registry.Download("https://example.com/u/update.exe", "1" * 64, 5)
         title = TITLES["tmnf"]._replace(updates=(update,))

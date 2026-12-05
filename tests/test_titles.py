@@ -597,9 +597,7 @@ class TitleRegistryTests(unittest.TestCase):
         )
         for title_id in ("tm-canyon", "tm-turbo"):
             self.assertEqual(components[title_id], (), title_id)
-        self.assertEqual(
-            components["tm-original"], ("overlay", "nx-compat", "game-saves", "track-pack")
-        )
+        self.assertEqual(components["tm-original"], ("nx-compat", "game-saves", "track-pack"))
         self.assertEqual(
             components["tm-sunrise-extreme"],
             (
@@ -1322,6 +1320,156 @@ class RegistryValidationTests(unittest.TestCase):
             self.registry.RegistryError, "requires installer kind disk-image"
         ):
             self.validate(game_save_dirs=["GameData/Tracks/Downloaded"], track_pack=self.TRACK_PACK)
+
+    SOURCE_ARCHIVE = {
+        "root": "Repack/Game",
+        "skip": ["d3d9.dll", "GameData/Profiles/Old.Profile.Gbx"],
+        "ignore": ["Repack/Read me.txt"],
+    }
+
+    def archived(self, **changes):
+        """An archive title (the player's pinned zip) with CHANGES."""
+        values = dict(
+            installer="archive",
+            source_sha256="4" * 64,
+            source_size=11,
+            source_archive=self.SOURCE_ARCHIVE,
+            nx_compat=["Game.exe"],
+            game_version="1.0",
+            game_exe_sha256="5" * 64,
+        )
+        values.update(changes)
+        return self.retail(**values)
+
+    def test_archive_titles_pin_the_players_archive(self):
+        title = self.archived(
+            game_save_dirs=["GameData/Profiles", "GameData/Tracks/Downloaded"],
+            track_pack=self.TRACK_PACK,
+            installer_note="Choose the zip.",
+        )
+        self.assertEqual(title.components, ("nx-compat", "game-saves", "track-pack"))
+        self.assertEqual(
+            title.source_archive,
+            self.registry.SourceArchive(
+                "Repack/Game",
+                ("d3d9.dll", "GameData/Profiles/Old.Profile.Gbx"),
+                ("Repack/Read me.txt",),
+            ),
+        )
+        self.assertFalse(title.downloads)
+        # The archive is the player's, not a download; only the pack is.
+        self.assertIsNone(self.archived().download_size)
+        self.assertEqual(title.download_size, None)
+        names = dict(self.registry.shell_assignments(title))
+        self.assertEqual(names["TRACKMANIA_MAC_TITLE_INSTALLER"], "archive")
+        self.assertEqual(names["TRACKMANIA_MAC_TITLE_SOURCE_SHA256"], "4" * 64)
+        self.assertEqual(names["TRACKMANIA_MAC_TITLE_SOURCE_SIZE"], "11")
+        self.assertNotIn("TRACKMANIA_MAC_TITLE_SOURCE_ARCHIVE", names)
+
+    def test_archive_titles_need_their_pins_and_no_url(self):
+        for changes, message in (
+            ({"source_sha256": None}, "requires source_sha256 and source_size"),
+            ({"source_size": None}, "requires source_sha256 and source_size"),
+            ({"source_url": "https://example.com/a.zip"}, "no source_url"),
+            ({"game_exe_sha256": None, "game_version": None}, "archive requires game_exe_sha256"),
+        ):
+            with (
+                self.subTest(changes=changes),
+                self.assertRaisesRegex(self.registry.RegistryError, message),
+            ):
+                self.archived(**changes)
+        with self.assertRaisesRegex(
+            self.registry.RegistryError, "source_archive goes with installer kind archive"
+        ):
+            self.retail(source_archive=self.SOURCE_ARCHIVE)
+        with self.assertRaisesRegex(
+            self.registry.RegistryError, "source_archive goes with installer kind archive"
+        ):
+            self.retail(
+                installer="archive",
+                source_sha256="4" * 64,
+                source_size=11,
+                game_version="1.0",
+                game_exe_sha256="5" * 64,
+            )
+
+    def test_archive_titles_get_no_setup_steps(self):
+        download = {"url": "https://example.com/u/update.exe", "sha256": "1" * 64, "size": 5}
+        seed = {"format": "text-2006", "file": "Default.SystemConfig.Gbx"}
+        patch = {
+            "header_sha256": "6" * 64,
+            "edits": [{"offset": "0x10", "before": "00", "after": "01"}],
+            "sha256_after": "7" * 64,
+            "setup_sha256": "8" * 64,
+            "setup_size": 3,
+        }
+        for changes in (
+            {"updates": [download]},
+            {"overlay": download},
+            {"game_system_config": seed},
+            {"source_interactive": True},
+            {"source_patch": patch},
+        ):
+            with (
+                self.subTest(changes=sorted(changes)),
+                self.assertRaisesRegex(self.registry.RegistryError, "requires installer kind"),
+            ):
+                self.archived(**changes)
+
+    def test_source_archive_fields_are_checked(self):
+        for changes in (
+            {"root": ""},
+            {"root": "/Repack"},
+            {"root": "a//b"},
+            {"root": "../x"},
+            {"root": " Repack"},
+            {"root": 5},
+            {"skip": ["a b.dll"]},
+            {"skip": ["../d3d9.dll"]},
+            {"skip": ["x.dll", "X.dll"]},
+            {"skip": "d3d9.dll"},
+            {"ignore": ["Repack/Game/readme.txt"]},
+            {"ignore": ["repack/game/readme.txt"]},
+            {"ignore": ["a//b"]},
+            {"ignore": ["a.txt", "A.txt"]},
+            {"ignore": "a.txt"},
+            {"extra": 1},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(self.registry.RegistryError):
+                self.archived(source_archive=dict(self.SOURCE_ARCHIVE, **changes))
+        with self.assertRaisesRegex(self.registry.RegistryError, "needs root"):
+            self.archived(source_archive={"skip": []})
+        for name in ("Game.exe", "game.EXE", "Launcher.exe"):
+            with (
+                self.subTest(skip=name),
+                self.assertRaisesRegex(self.registry.RegistryError, "must not list game_exe"),
+            ):
+                self.archived(
+                    launcher_exe="Launcher.exe",
+                    source_archive=dict(self.SOURCE_ARCHIVE, skip=[name]),
+                )
+        with self.assertRaisesRegex(self.registry.RegistryError, "must not list game_exe"):
+            self.archived(
+                nx_compat=["Game.exe", "m4d.dll"],
+                source_archive=dict(self.SOURCE_ARCHIVE, skip=["M4D.dll"]),
+            )
+
+    def test_the_shipped_archive_title_unpacks_its_repack(self):
+        title = self.registry.get("tm-original")
+        self.assertEqual(title.installer, "archive")
+        self.assertIsNone(title.source_url)
+        self.assertIsNone(title.download_size)
+        self.assertEqual(title.game_exe, "TMORIGINAL.EXE")
+        skipped = {name.casefold() for name in title.source_archive.skip}
+        # D9VK must render, and a previous owner's key and profile never install.
+        for name in ("d3d9.dll", "ddraw.dll", "default.systemconfig.gbx", "tmo.dll"):
+            self.assertIn(name, skipped)
+        self.assertTrue(
+            all(
+                not name.startswith("GameData/") or "BOB" in name
+                for name in title.source_archive.skip
+            )
+        )
 
     def test_track_pack_shares_the_cache_folder(self):
         update = {"url": "https://example.com/u/tracks.zip", "sha256": "1" * 64, "size": 5}

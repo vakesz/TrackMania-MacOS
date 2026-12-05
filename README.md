@@ -83,7 +83,7 @@ rate overlay enabled (`DXVK_HUD=fps,frametimes`).
 | --- | --- | --- |
 | Nations Forever (`tmnf`) | free download from Nadeo | supported |
 | United Forever (`tmu`) | official retail installer (needs your serial key); starts with Competition Patch | supported |
-| Original (`tm-original`) | your own retail disc image or the disc's folder (needs your serial key), then a community build that still contains StarForce code and has not been tried under Wine; the hub also offers about 24,700 community tracks | unsupported |
+| Original (`tm-original`) | a community repack zip of the installed game that you download yourself (needs your player key); it has not been tried under Wine; the hub also offers about 24,700 community tracks | unsupported |
 | Sunrise eXtreme (`tm-sunrise-extreme`) | your own retail Sunrise disc image or setup file (needs your serial key), then the official eXtreme update and a community build without StarForce; the hub also offers about 9,000 community tracks | provisional |
 | TrackMania 2 Canyon (`tm-canyon`) | official ManiaPlanet trial | unsupported |
 | Turbo (`tm-turbo`) | your existing Steam game folder | unsupported |

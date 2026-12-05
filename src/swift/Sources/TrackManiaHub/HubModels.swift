@@ -44,8 +44,8 @@ enum TitleStatus: TolerantStringEnum {
 }
 
 enum InstallerKind: TolerantStringEnum {
-    case online, onlineRetail, onlineTrial, steamCopy, diskImage, unknown(String)
-    static let known: [InstallerKind] = [.online, .onlineRetail, .onlineTrial, .steamCopy, .diskImage]
+    case online, onlineRetail, onlineTrial, steamCopy, diskImage, archive, unknown(String)
+    static let known: [InstallerKind] = [.online, .onlineRetail, .onlineTrial, .steamCopy, .diskImage, .archive]
     init(unknown raw: String) { self = .unknown(raw) }
     var rawValue: String {
         switch self {
@@ -54,6 +54,7 @@ enum InstallerKind: TolerantStringEnum {
         case .onlineTrial: "online-trial"
         case .steamCopy: "steam-copy"
         case .diskImage: "disk-image"
+        case .archive: "archive"
         case let .unknown(raw): raw
         }
     }
@@ -633,6 +634,7 @@ extension HubTitle {
         case .onlineTrial: String(localized: "Trial")
         case .steamCopy: String(localized: "Steam copy")
         case .diskImage: String(localized: "Retail disk")
+        case .archive: String(localized: "Zip archive")
         case .unknown, nil: nil
         }
     }

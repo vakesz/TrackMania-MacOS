@@ -24,6 +24,17 @@
 # folder in the cache and removed when the setup ends). A setup that is not the
 # one the registry pins, another printing or language, runs unchanged.
 #
+# An archive title (installer kind archive: TrackMania Original) takes the game
+# archive the player downloaded, a zip pinned by its whole-file SHA-256 and
+# size. It is read where it is, never copied, and unpacked into the game folder
+# by trackmania_mac.install.game_archive (the registry's source_archive says
+# which files are left out); the NX_COMPAT flag and the pinned-executable check
+# follow. The executable moves into place last, so an import that stopped while
+# unpacking unpacks again over what it wrote; one that stopped later only sets
+# the flag. Another build already in the game folder is refused, and so is a
+# folder that already holds a file the archive leaves out (such as a d3d9.dll
+# that would load in front of D9VK): uninstalling clears it.
+#
 # A title with a track pack (title_has track-pack) also gets it when
 # TRACKMANIA_MAC_TRACK_PACK=on. It is off by default, so a plain CLI import never
 # downloads third-party tracks; the hub passes the choice from its prompt
@@ -46,7 +57,7 @@ import_source() {
     on|off) ;;
     *) die "Unknown TRACKMANIA_MAC_TRACK_PACK: $TRACKMANIA_MAC_TRACK_PACK (use on or off)" ;;
   esac
-  test -n "${source:-}" || die "Usage: trackmania-mac import <.iso|.dmg|setup.exe|disc-folder|steam-game-folder>"
+  test -n "${source:-}" || die "Usage: trackmania-mac import <.iso|.dmg|setup.exe|disc-folder|steam-game-folder|game-archive.zip>"
   case "$TRACKMANIA_MAC_TITLE_INSTALLER" in
     online|online-retail|online-trial)
       die "$TRACKMANIA_MAC_TITLE_NAME installs from its official download (src/shell/cli/install.sh); import is for Steam copies and retail discs." ;;
@@ -56,6 +67,11 @@ import_source() {
   if test "$TRACKMANIA_MAC_TITLE_INSTALLER" = steam-copy; then
     test -d "$source" || die "$TRACKMANIA_MAC_TITLE imports from its Steam game folder: $source"
     import_steam_folder "$source"
+    return
+  fi
+  if test "$TRACKMANIA_MAC_TITLE_INSTALLER" = archive; then
+    test -f "$source" || die "$TRACKMANIA_MAC_TITLE_NAME installs from its game archive file: $source"
+    import_game_archive "$source"
     return
   fi
 
@@ -167,18 +183,74 @@ run_import_setup() {
   ) || exit "$?"
 }
 
+# fetch_track_pack — download the track pack when the user asked for it;
+# succeeds only when it is there to add. A failed download only warns.
+fetch_track_pack() {
+  track_pack_wanted || return 1
+  download_track_pack && return 0
+  warn "Could not download the community tracks; the game installs without them."
+  return 1
+}
+
+# finish_import PACK — the steps after the game files are in: link the save
+# folders, add the track pack when PACK is true, and extract the icon.
+finish_import() {
+  # The import holds the prefix lock; Play links what is left.
+  sync_game_save_links || warn "Some save folders in the game folder are not linked to the saves folder yet."
+  if "$1"; then
+    apply_track_pack || warn "Could not add the community tracks; import the game again to retry."
+  fi
+  ensure_title_icon || warn "Could not extract the game icon for the hub."
+  say "$TRACKMANIA_MAC_TITLE game files are installed. Use the hub to install its Game and Settings apps."
+}
+
+# import_game_archive ARCHIVE — archive titles: unpack the player's game archive
+# into the game folder, then set the NX_COMPAT flag and check the executable.
+import_game_archive() {
+  local source="$1" pack=false state=new
+  # Decided before the track pack downloads, so a refusal costs no download.
+  if test -f "$GAME_EXE"; then
+    if verify_file "$GAME_EXE" "$TRACKMANIA_MAC_TITLE_GAME_EXE_SHA256"; then
+      state=installed
+    elif game_exe_finish_pending; then
+      state=finish
+    else
+      die "Another build of $TRACKMANIA_MAC_TITLE_NAME is in $GAME_DIR. Uninstall it from the hub, then install from the archive again."
+    fi
+  fi
+  if fetch_track_pack; then
+    pack=true
+  fi
+  case "$state" in
+    installed)
+      say "$TRACKMANIA_MAC_TITLE_NAME $TRACKMANIA_MAC_TITLE_GAME_VERSION is already installed at $GAME_DIR."
+      ;;
+    finish)
+      say "Finishing the $TRACKMANIA_MAC_TITLE_NAME installation at $GAME_DIR."
+      finish_after_overlay
+      ;;
+    new)
+      check_game_dir_chain
+      mkdir -p "$GAME_DIR" || die "Cannot create the game folder: $GAME_DIR"
+      check_game_dir_chain
+      say "Checking and unpacking $source"
+      TRACKMANIA_MAC_TITLE="$TRACKMANIA_MAC_TITLE" TRACKMANIA_MAC_TITLES_DIR="$TRACKMANIA_MAC_TITLES_DIR" \
+        trackmania_mac_python -m trackmania_mac.install.game_archive apply "$source" "$GAME_DIR" \
+        || die "Could not install $TRACKMANIA_MAC_TITLE_NAME from $source."
+      finish_after_overlay
+      ;;
+  esac
+  finish_import "$pack"
+}
+
 # import_setup SETUP — runs a retail setup program, then the title's layers.
 import_setup() {
   local source="$1" pack=false
   if title_has updates || title_has overlay; then
     download_title_extras
   fi
-  if track_pack_wanted; then
-    if download_track_pack; then
-      pack=true
-    else
-      warn "Could not download the community tracks; the game installs without them."
-    fi
+  if fetch_track_pack; then
+    pack=true
   fi
   if title_is_layered && test -f "$GAME_EXE"; then
     if test -n "${TRACKMANIA_MAC_TITLE_GAME_EXE_SHA256:-}" \
@@ -208,13 +280,7 @@ import_setup() {
       apply_title_layers
     fi
   fi
-  # The import holds the prefix lock; Play links what is left.
-  sync_game_save_links || warn "Some save folders in the game folder are not linked to the saves folder yet."
-  if $pack; then
-    apply_track_pack || warn "Could not add the community tracks; import the game again to retry."
-  fi
-  ensure_title_icon || warn "Could not extract the game icon for the hub."
-  say "$TRACKMANIA_MAC_TITLE game files are installed. Use the hub to install its Game and Settings apps."
+  finish_import "$pack"
 }
 
 # check_game_dir_chain — no component between the prefix and the game folder

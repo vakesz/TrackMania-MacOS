@@ -146,8 +146,19 @@ class HubBackendTests(unittest.TestCase):
                 titles["tm-sunrise-extreme"]["sourceSize"], 417826835 + 21567628 + 135814066
             )
             self.assertEqual(titles["tm-sunrise-extreme"]["kind"], "disk-image")
-            # Only the community build is downloaded; the track pack is offered apart.
-            self.assertEqual(titles["tm-original"]["sourceSize"], 213573379)
+            # The player brings the game archive, so nothing is downloaded; the
+            # track pack is offered apart.
+            original = titles["tm-original"]
+            self.assertEqual(original["kind"], "archive")
+            self.assertIsNone(original["sourceSize"])
+            self.assertIn("community repack zip", original["installerNote"])
+            self.assertEqual(
+                original["link"],
+                {
+                    "url": "https://www.myabandonware.com/game/trackmania-gcf",
+                    "label": "TrackMania Original on My Abandonware",
+                },
+            )
             self.assertEqual(
                 [(action["id"], action["label"]) for action in eswc["actions"]],
                 [("install", "Install or repair")],
@@ -632,6 +643,43 @@ class HubBackendTests(unittest.TestCase):
             ["install-apps", "doctor", "diagnostics", "uninstall"],
         )
         self.assertTrue(actions[0]["primary"])
+
+    def test_archive_titles_offer_the_archive_import(self):
+        title = registry.get("tm-original")
+        items = {
+            name: state.Probe(True, "") for name in ("runtime", "prefix", "directx", "renderer")
+        }
+        items.update(
+            {
+                "game": state.Probe(False, ""),
+                "gameApp": state.Probe(False, ""),
+                "settingsApp": state.Probe(False, ""),
+            }
+        )
+        actions = snapshot._actions(title, items)
+        self.assertEqual(
+            actions[0],
+            {
+                "id": "import",
+                "label": "Install from a zip archive",
+                "primary": True,
+                "kind": "import",
+            },
+        )
+
+    def test_archive_game_is_not_ready_until_its_executable_is_pinned(self):
+        title = registry.get("tm-original")
+        with tempfile.TemporaryDirectory() as directory:
+            prefix = Path(directory) / "prefix"
+            game = prefix / "drive_c/Program Files (x86)" / title.game_dir_name / title.game_exe
+            game.parent.mkdir(parents=True)
+            game.write_bytes(b"unflagged")
+            paths = mock.Mock(game_exe=game)
+            unfinished = state._game_ready(title, paths, prefix)
+            self.assertFalse(unfinished.ready)
+            self.assertIn("Install from the archive again", unfinished.note)
+            pinned = title._replace(game_exe_sha256=hashlib.sha256(b"unflagged").hexdigest())
+            self.assertTrue(state._game_ready(pinned, paths, prefix).ready)
 
     def test_unmanaged_or_symlinked_app_is_not_ready(self):
         with tempfile.TemporaryDirectory() as directory:

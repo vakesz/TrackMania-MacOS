@@ -201,6 +201,8 @@ final class HubTolerantDecodingTests: XCTestCase {
     func testKnownEnumValues() throws {
         XCTAssertEqual(InstallerKind.parse("steam-copy"), .steamCopy)
         XCTAssertEqual(InstallerKind.parse("disk-image"), .diskImage)
+        XCTAssertEqual(InstallerKind.parse("archive"), .archive)
+        XCTAssertEqual(InstallerKind.archive.rawValue, "archive")
         XCTAssertEqual(InstallerKind.parse("online-retail"), .onlineRetail)
         XCTAssertEqual(ActionKind.parse("build"), .build)
         XCTAssertEqual(TitleStatus.parse("provisional"), .provisional)

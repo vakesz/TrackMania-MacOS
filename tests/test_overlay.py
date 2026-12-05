@@ -404,6 +404,85 @@ class OverlayTests(unittest.TestCase):
             with self.subTest(roots=roots), self.assertRaisesRegex(ValueError, "must differ"):
                 self.apply_roots(self.two_roots(), roots=roots)
 
+    def repack(self, top="Repack"):
+        """A zip whose game folder sits one folder down, beside a readme."""
+        deflate = zipfile.ZIP_DEFLATED
+        game = top + "/Game"
+        return [
+            (top + "/", None, None, zipfile.ZIP_STORED),
+            (top + "/Read me.txt", b"read me", None, deflate),
+            (game + "/", None, None, zipfile.ZIP_STORED),
+            (game + "/" + EXE, b"new exe", None, deflate),
+            (game + "/GameData/", None, None, zipfile.ZIP_STORED),
+            (game + "/GameData/Track.Gbx", b"track", None, deflate),
+            (game + "/GameData/Profiles/", None, None, zipfile.ZIP_STORED),
+            (game + "/GameData/Profiles/Bob.Profile.Gbx", b"bob", None, deflate),
+            (game + "/GameData/Custom/", None, None, zipfile.ZIP_STORED),
+            (game + "/GameData/Custom/Music/", None, None, zipfile.ZIP_STORED),
+        ]
+
+    def apply_repack(self, entries, **kw):
+        path, digest = self.zip_archive(entries)
+        options = dict(
+            roots=["Repack/Game"],
+            skip=["GameData/Profiles/Bob.Profile.Gbx"],
+            ignore=["Repack/Read me.txt"],
+            keep_out=["GameData/Profiles", "GameData/Custom"],
+        )
+        options.update(kw)
+        overlay.apply(str(path), digest, str(self.game), EXE, **options)
+
+    def test_folders_above_the_root_and_ignored_files_write_nothing(self):
+        self.apply_repack(self.repack())
+        self.assertEqual(sorted(os.listdir(self.game)), [EXE, "GameData"])
+        # The save folders are linked after the unpack, never written by it.
+        self.assertEqual(os.listdir(self.game / "GameData"), ["Track.Gbx"])
+
+    def test_ignored_files_must_be_outside_the_root_and_in_the_archive(self):
+        with self.assertRaisesRegex(ValueError, "outside Repack/Game: Repack/Read me.txt"):
+            self.apply_repack(self.repack(), ignore=[])
+        with self.assertRaisesRegex(ValueError, "should leave out"):
+            self.apply_repack(self.repack(), ignore=["Repack/Read me.txt", "Repack/other.txt"])
+        # A folder above the root holds no file that is not ignored.
+        extra = [("Repack/Old/notes.txt", b"x", None, zipfile.ZIP_DEFLATED)]
+        with self.assertRaisesRegex(ValueError, "outside Repack/Game"):
+            self.apply_repack(self.repack() + extra)
+        self.assertEqual(os.listdir(self.game), [])
+
+    def test_a_file_in_a_kept_out_folder_is_refused_unless_skipped(self):
+        with self.assertRaisesRegex(ValueError, "file in a save folder: GameData/Profiles/Bob"):
+            self.apply_repack(self.repack(), skip=[])
+        # Any case: the volume does not tell the spellings apart.
+        with self.assertRaisesRegex(ValueError, "file in a save folder"):
+            self.apply_repack(self.repack(), skip=[], keep_out=["gamedata/profiles"])
+        self.assertEqual(os.listdir(self.game), [])
+
+    def test_takes_an_open_file_and_reads_it_from_the_start(self):
+        path, digest = self.zip_archive(self.zip_standard())
+        with path.open("rb") as stream:
+            stream.read(10)
+            overlay.apply(stream, digest, str(self.game), EXE, (), ["Windows 10 patch"], ())
+            self.assertFalse(stream.closed)
+        self.assertEqual((self.game / EXE).read_bytes(), b"new exe")
+
+    def test_a_label_names_the_archive_in_errors(self):
+        path, _ = self.zip_archive(self.repack())
+        with self.assertRaisesRegex(ValueError, "^Game archive SHA-256 mismatch$"):
+            overlay.apply(str(path), "0" * 64, str(self.game), EXE, label="Game archive")
+        with self.assertRaisesRegex(ValueError, "^Game archive entry outside Repack/Game"):
+            self.apply_repack(self.repack(), ignore=[], label="Game archive")
+        with self.assertRaisesRegex(ValueError, "^The game archive does not contain Other.exe"):
+            path, digest = self.zip_archive(self.repack())
+            overlay.apply(
+                str(path),
+                digest,
+                str(self.game),
+                "Other.exe",
+                roots=["Repack/Game"],
+                ignore=["Repack/Read me.txt"],
+                label="Game archive",
+            )
+
     def test_command_line_takes_several_roots(self):
         path, digest = self.archive(self.two_roots())
         command = [

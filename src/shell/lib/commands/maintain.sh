@@ -10,7 +10,7 @@ update_game() {
       say "Checking the platform and components for $label and repairing what is missing; the installed game files are kept."
       exec "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/cli/install.sh"
       ;;
-    steam-copy|disk-image)
+    steam-copy|disk-image|archive)
       die "$label has no official update channel here; provide the game files again via the hub import flow."
       ;;
   esac
@@ -147,6 +147,8 @@ doctor() {
       else
         if test "$TRACKMANIA_MAC_TITLE_INSTALLER" = disk-image; then
           warn "$title_short: installed executable is not the pinned build; run the retail installer again to finish the install"
+        elif test "$TRACKMANIA_MAC_TITLE_INSTALLER" = archive; then
+          warn "$title_short: installed executable is not the pinned build; install from the archive again to finish the install"
         else
           warn "$title_short: installed executable is not the pinned build; run update"
         fi

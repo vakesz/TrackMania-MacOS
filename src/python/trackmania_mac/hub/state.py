@@ -177,15 +177,19 @@ def _game_ready(title: registry.Title, paths: hub_paths.TitlePaths, prefix: path
     # The overlay and NX_COMPAT steps end with the pinned executable; until then
     # importing again finishes them (src/shell/lib/commands/import.sh).
     if (
-        title.installer == "disk-image"
+        title.installer in registry.IMPORT_INSTALLERS
         and (title.overlay is not None or title.nx_compat)
         and title.game_exe_sha256
         and not _pin_ok(paths.game_exe, title.game_exe_sha256)
     ):
+        again = (
+            "Install from the archive again"
+            if title.installer == registry.ARCHIVE_INSTALLER
+            else "Run the retail installer again"
+        )
         return Probe(
             False,
-            "Installed; the remaining install steps are not finished. "
-            "Run the retail installer again to finish them.",
+            f"Installed; the remaining install steps are not finished. {again} to finish them.",
         )
     if "competition-patch" in title.components:
         return _competition_patch_ready(prefix)

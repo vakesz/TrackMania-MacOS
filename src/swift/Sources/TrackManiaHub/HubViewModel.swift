@@ -375,6 +375,12 @@ extension HubViewModel {
             panel.canChooseFiles = false
             panel.message = String(localized: "Choose the TrackMania game folder inside steamapps/common")
             panel.prompt = String(localized: "Copy Game")
+        case .archive:
+            panel.canChooseDirectories = false
+            panel.canChooseFiles = true
+            panel.allowedContentTypes = [.zip]
+            panel.message = String(localized: "Choose the game's .zip archive")
+            panel.prompt = String(localized: "Install")
         case .online, .onlineRetail, .onlineTrial, .diskImage, .unknown, nil:
             // The backend mounts a disc image and finds the setup in a disc folder.
             panel.canChooseDirectories = true

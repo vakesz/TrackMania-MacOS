@@ -8,6 +8,7 @@ actual run through the installer. No Wine process is started here.
 from __future__ import annotations
 
 import hashlib
+import os
 import pathlib
 import stat
 import typing
@@ -142,6 +143,7 @@ def _competition_patch_ready(prefix: pathlib.Path) -> Probe:
         True,
         (
             f"Competition Patch {pin['tmcomp_version']} "
+            f"and CoreMod {pin['coremod_version']} "
             f"with ModLoader {pin['tmloader_bundle_version']}"
         ),
     )
@@ -194,7 +196,7 @@ def _game_ready(title: registry.Title, paths: hub_paths.TitlePaths, prefix: path
     if "competition-patch" in title.components:
         return _competition_patch_ready(prefix)
     if title.requires_serial:
-        return Probe(True, "Installed; register your key with Register player key")
+        return Probe(True, "Installed; register your key with Register Player Key")
     return Probe(True, "Installed")
 
 
@@ -282,6 +284,37 @@ def _app_ready(path: pathlib.Path) -> bool:
         return False
 
 
+LAUNCHER_PYTHON = "python/bin/python3"
+BROKEN_LAUNCHER = (
+    "The app's launcher files are incomplete, so it cannot start. Install the apps again."
+)
+
+
+def _launcher_python_ready(launcher: pathlib.Path) -> bool:
+    """Whether the launcher holds the bundled Python the app wrappers run.
+
+    The wrappers never fall back to another python3, and an install from a
+    source checkout has none to copy, so such apps show an alert and exit."""
+    python = launcher / LAUNCHER_PYTHON
+    try:
+        return (
+            launcher.is_dir()
+            and not launcher.is_symlink()
+            and python.is_file()
+            and os.access(python, os.X_OK)
+        )
+    except OSError:
+        return False
+
+
+def _app_probe(app: pathlib.Path, launcher_ok: bool) -> Probe:
+    if not _app_ready(app):
+        return Probe(False, "")
+    if not launcher_ok:
+        return Probe(False, BROKEN_LAUNCHER)
+    return Probe(True, "")
+
+
 def probe(
     title: registry.Title, paths: typing.Optional[hub_paths.TitlePaths] = None
 ) -> typing.Dict[str, Probe]:
@@ -292,14 +325,15 @@ def probe(
     """
     resolved = paths if paths is not None else hub_paths.compute(title)
     wine = hub_paths.wine_binary(resolved)
+    launcher_ok = _launcher_python_ready(resolved.launcher)
     items = {
         "runtime": _runtime_ready(wine),
         "prefix": _prefix_ready(title, resolved.prefix),
         "directx": _directx_ready(resolved.prefix),
         "renderer": _renderer_ready(resolved.prefix, wine),
         "game": _game_ready(title, resolved, resolved.prefix),
-        "gameApp": Probe(_app_ready(resolved.app), ""),
-        "settingsApp": Probe(_app_ready(resolved.settings_app), ""),
+        "gameApp": _app_probe(resolved.app, launcher_ok),
+        "settingsApp": _app_probe(resolved.settings_app, launcher_ok),
     }
     if (title.cd_key_in_nadeo_ini or title.cd_key_in_system_config) and resolved.game_exe.is_file():
         items["cdKey"] = _cd_key_ready(title, resolved)

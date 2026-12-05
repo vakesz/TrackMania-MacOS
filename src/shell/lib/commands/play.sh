@@ -10,6 +10,54 @@ readonly LAUNCHER_BENCHMARK_SWITCHES=(/bench /list_benchs)
 # Set once this shell has started the diagnostics monitor. It follows this
 # shell's PID, which a redirected settings session keeps into Play.
 SESSION_MONITOR_STARTED=''
+# The D9VK config a launch uses when the Frame rate preset is not "game".
+readonly FRAME_RATE_DXVK_CONF="${TRACKMANIA_MAC_PREFIX}/.trackmania-mac-dxvk.conf"
+
+# dxvk_config_file — the D9VK config this launch reads: the user's
+# DXVK_CONFIG_FILE, else the project's config/dxvk.conf, with the Frame rate
+# preset's options added unless it is "game". A config that cannot be written
+# only warns: the game then paces frames as it asks.
+dxvk_config_file() {
+  if test -n "${DXVK_CONFIG_FILE:-}"; then
+    test "$TRACKMANIA_MAC_FRAME_RATE" = game \
+      || warn "DXVK_CONFIG_FILE is set, so the frame rate setting ($TRACKMANIA_MAC_FRAME_RATE) does not apply."
+    printf '%s\n' "$DXVK_CONFIG_FILE"
+    return 0
+  fi
+  if test "$TRACKMANIA_MAC_FRAME_RATE" != game; then
+    if trackmania_mac_python -m trackmania_mac.session.dxvk_config write \
+      "$DXVK_CONF" "$FRAME_RATE_DXVK_CONF" "$TRACKMANIA_MAC_FRAME_RATE"; then
+      printf '%s\n' "$FRAME_RATE_DXVK_CONF"
+      return 0
+    fi
+    warn "Could not apply the frame rate setting; the game paces its frames as it asks."
+  fi
+  printf '%s\n' "$DXVK_CONF"
+}
+
+# apply_game_resolution — with the Resolution preset native or retina, set the
+# game's full-screen size to the main display's in its settings file. Only
+# warns on failure: the game then starts with its own resolution.
+apply_game_resolution() {
+  test "$TRACKMANIA_MAC_WINDOW_SIZE" = fullscreen || return 0
+  case "$TRACKMANIA_MAC_RESOLUTION" in native|retina) ;; *) return 0 ;; esac
+  TRACKMANIA_MAC_TITLE="$TRACKMANIA_MAC_TITLE" TRACKMANIA_MAC_TITLES_DIR="$TRACKMANIA_MAC_TITLES_DIR" \
+    trackmania_mac_python -m trackmania_mac.install.display_config apply \
+    "$GAME_DIR" "$TRACKMANIA_MAC_USERDATA" "$TRACKMANIA_MAC_RESOLUTION" \
+    || warn "Could not set the game's resolution; it starts with its own setting."
+}
+
+# retina_mode — the Mac driver's Retina mode for this launch: on only for the
+# Retina resolution in full screen. "off" changes the registry only when Retina
+# mode is on (trackmania_mac.session.supervisor), so it stays as it was unless
+# the Retina resolution turned it on.
+retina_mode() {
+  if test "$TRACKMANIA_MAC_WINDOW_SIZE" = fullscreen && test "$TRACKMANIA_MAC_RESOLUTION" = retina; then
+    printf 'on\n'
+  else
+    printf 'off\n'
+  fi
+}
 
 play_target() {
   local executable="$1"
@@ -22,6 +70,7 @@ play_target() {
   local helper
   local redirect=false
   local switch
+  local dxvk_config
 
   validate_launch_options
   require_owned_prefix || die "A managed Wine prefix is required."
@@ -31,10 +80,11 @@ play_target() {
   case "$TRACKMANIA_MAC_RENDERER" in
     d9vk)
       overrides='d3d9=n'
+      dxvk_config="$(dxvk_config_file)"
       # TMNF's startup DirectDraw probe needs no 3D adapter. Its unused OpenGL
       # context raced 32-bit Rosetta startup; keep it separate from D9VK.
       renderer_vars=(
-        "DXVK_CONFIG_FILE=${DXVK_CONFIG_FILE:-$DXVK_CONF}"
+        "DXVK_CONFIG_FILE=$dxvk_config"
         "DXVK_STATE_CACHE_PATH=${DXVK_STATE_CACHE_PATH:-$TRACKMANIA_MAC_PREFIX}"
         "DXVK_LOG_LEVEL=${DXVK_LOG_LEVEL:-warn}"
         "DXVK_LOG_PATH=${DXVK_LOG_PATH:-none}"
@@ -62,7 +112,7 @@ play_target() {
     die "D9VK is not installed in the prefix. Run src/shell/cli/trackmania-mac d9vk (or set TRACKMANIA_MAC_RENDERER=wined3d-vulkan)."
   fi
   configure_translation
-  local session_args=(--watch "$watch" --audio "$TRACKMANIA_MAC_AUDIO")
+  local session_args=(--watch "$watch" --audio "$TRACKMANIA_MAC_AUDIO" --retina "$(retina_mode)")
   if test "$executable" = "$LAUNCHER_EXE"; then
     # Settings' Play/benchmark child remains part of the same session even if
     # the settings process exits. Watch exact paths inside this prefix.
@@ -98,6 +148,11 @@ play_target() {
     SESSION_MONITOR_STARTED=true
   fi
   test -d "$GAME_DIR" || die "Cannot enter game directory: $GAME_DIR"
+  # The settings app keeps the resolution it shows; its Play comes back here
+  # as the game (configure_game), which applies the preset.
+  if test "$executable" != "$LAUNCHER_EXE"; then
+    apply_game_resolution
+  fi
   # Saves the game writes in its game folder go to the saves folder. A folder
   # that cannot be linked only warns: the game still runs.
   sync_game_save_links || warn "Some save folders in the game folder are not linked to the saves folder; saves there stay in the game folder."

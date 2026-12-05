@@ -44,7 +44,7 @@ from trackmania_mac import legacy, markers
 from trackmania_mac.app import names
 from trackmania_mac.hub import paths as hub_paths
 from trackmania_mac.hub import registry
-from trackmania_mac.install import game_saves
+from trackmania_mac.install import game_saves, modloader
 
 from . import managed_paths
 
@@ -231,7 +231,7 @@ def shared_cache_names() -> typing.Set[str]:
         "TMLoader-{}.zip".format(pins["tmloader_bundle_version"]),
         "openal-soft-{}-bin.zip".format(pins["openal_soft_version"]),
         ".app-install.lock",
-    }
+    } | {modloader.archive_name(product, pins) for product in modloader.PRODUCTS}
 
 
 def log_names(title_id: str) -> typing.Set[str]:
@@ -484,7 +484,7 @@ def cache_entries(title: registry.Title, cache: Path) -> typing.List[Entry]:
     every title's updates and overlay, download to `games/<id>`, which carries
     no ownership marker, so only the known files in it are removed and the
     folder itself only once it is empty. A retail title downloads only its
-    updates, if any.
+    updates and the like, and its disc image when it pins one (disc-download).
     """
     target = installer_cache_path(title, cache)
     extras = [path.name for path, role in download_cache_paths(title, cache) if role != "installer"]

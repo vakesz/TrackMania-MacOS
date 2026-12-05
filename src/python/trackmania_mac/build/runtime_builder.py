@@ -898,6 +898,7 @@ def relocate():
         (RUNTIME / "SHA256SUMS").write_text(runtime_manifest(inventory(RUNTIME)))
     with Progress("bundle: scanning the runtime for leaked build paths"):
         verify_no_build_paths()
+    verify_controller_support()
 
 
 def relocate_binary(binary):
@@ -1002,6 +1003,21 @@ def verified_runtime():
     # Preserve the completion stamp's JSON representation and root mode coverage.
     contents["."] = ["directory", stat.S_IMODE(RUNTIME.stat().st_mode)]
     return contents
+
+
+# Wine is built without SDL and udev (wine() above), so controllers reach the
+# games only through winebus's macOS IOHID backend, which links IOKit.
+WINEBUS = Path("lib/wine/x86_64-unix/winebus.so")
+IOKIT = b"/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit"
+
+
+def verify_controller_support(runtime=None):
+    """Fail the build when winebus.so lacks its IOHID backend: no controller would work."""
+    path = (RUNTIME if runtime is None else runtime) / WINEBUS
+    if not path.is_file() or IOKIT not in path.read_bytes():
+        raise RuntimeError(
+            f"{WINEBUS} does not link IOKit; Wine's controller support (IOHID) is missing"
+        )
 
 
 def verify_no_build_paths():

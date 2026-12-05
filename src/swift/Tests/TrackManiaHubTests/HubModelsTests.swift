@@ -23,7 +23,7 @@ private final class OutputProbe: @unchecked Sendable {
 final class HubModelsTests: XCTestCase {
     func testDecodesVersionedSnapshot() throws {
         let data = Data("""
-        {"schema":3,"titles":[{"id":"tmnf","name":"TrackMania Nations Forever","shortName":"TMNF","status":"supported","notes":"Ready","engine":"tmf-classic","kind":"online","icon":"/tmp/tmnf.icns","error":null,"requiresSerial":false,"state":{"runtime":{"ready":true,"note":"Wine present"},"prefix":{"ready":true},"directx":{"ready":true},"renderer":{"ready":true},"game":{"ready":true},"gameApp":{"ready":true},"settingsApp":{"ready":true}},"apps":{"game":"/Applications/Game.app","settings":"/Applications/Settings.app"},"actions":[{"id":"update","label":"Check for updates","primary":false,"kind":"verify"}]}]}
+        {"schema":3,"titles":[{"id":"tmnf","name":"TrackMania Nations Forever","shortName":"TMNF","status":"supported","notes":"Ready","engine":"tmf-classic","kind":"online","icon":"/tmp/tmnf.icns","error":null,"requiresSerial":false,"state":{"runtime":{"ready":true,"note":"Wine present"},"prefix":{"ready":true},"directx":{"ready":true},"renderer":{"ready":true},"game":{"ready":true},"gameApp":{"ready":true},"settingsApp":{"ready":true}},"apps":{"game":"/Applications/Game.app","settings":"/Applications/Settings.app"},"actions":[{"id":"update","label":"Check for Updates","primary":false,"kind":"verify"}]}]}
         """.utf8)
         let snapshot = try JSONDecoder().decode(HubSnapshot.self, from: data)
         XCTAssertEqual(snapshot.schema, 3)

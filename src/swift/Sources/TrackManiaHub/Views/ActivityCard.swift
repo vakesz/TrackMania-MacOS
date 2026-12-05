@@ -14,7 +14,7 @@ struct ActivityCard: View {
                 statusIcon
                 VStack(alignment: .leading, spacing: 2) {
                     Text(heading).font(.headline)
-                    if let detail { Text(detail).font(.callout).foregroundStyle(.secondary).lineLimit(2) }
+                    Text(detail).font(.callout).foregroundStyle(.secondary).lineLimit(2)
                 }
                 Spacer()
                 if isRunning {
@@ -61,20 +61,18 @@ struct ActivityCard: View {
         }
     }
 
-    private var heading: String {
-        switch run.outcome {
-        case nil: run.actionLabel
-        case .succeeded: String(localized: "\(run.actionLabel) finished")
-        case .failed: String(localized: "\(run.actionLabel) failed")
-        case .cancelled: String(localized: "\(run.actionLabel) cancelled")
-        }
-    }
+    /// The action's name stays the heading in every state; the status goes in the line below.
+    private var heading: String { run.actionLabel }
 
-    private var detail: String? {
-        switch run.outcome {
-        case nil: activity.progress.stage ?? String(localized: "Working…")
-        case let .failed(reason): reason
-        case .succeeded, .cancelled: nil
+    private var detail: String { Self.statusText(for: run.outcome, stage: activity.progress.stage) }
+
+    /// Action labels are Title Case names, so the status is a separate phrase, never a suffix.
+    static func statusText(for outcome: RunOutcome?, stage: String? = nil) -> String {
+        switch outcome {
+        case nil: stage ?? String(localized: "Working…")
+        case .succeeded: String(localized: "Finished")
+        case let .failed(reason): String(localized: "Failed: \(reason)")
+        case .cancelled: String(localized: "Cancelled")
         }
     }
 

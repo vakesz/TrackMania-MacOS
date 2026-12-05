@@ -24,13 +24,15 @@ Commands:
   stop         Stop the Wine processes of the game's prefix
   app          Install the game and settings apps in Applications
   defaults     Change the game's launch defaults in its installed apps:
-               --window-size fullscreen|WIDTHxHEIGHT, --audio on|off, --x87 on|off
+               --window-size fullscreen|WIDTHxHEIGHT, --audio on|off, --x87 on|off,
+               --resolution game|native|retina, --frame-rate game|display|60|unlimited
   rename-apps  Rename the game and settings apps to NAME and "NAME Settings":
                rename-apps NAME, or --reset for the default names
   setup        Install runtime, prefix and DirectX without the game
   titles       List supported TrackMania titles and their status
   hub          Native-hub backend (snapshot or run)
-  import       Run a retail setup or copy a Steam game folder (TRACKMANIA_MAC_TITLE)
+  import       Run a retail setup or copy a Steam game folder (TRACKMANIA_MAC_TITLE);
+               --download-disc downloads a title's pinned disc image first
   uninstall    Remove one title's prefix, apps, launcher, cached installer and logs
                after confirmation; --include-saves also removes its saves folder
   migrate      Move every title's files from the folders of earlier releases

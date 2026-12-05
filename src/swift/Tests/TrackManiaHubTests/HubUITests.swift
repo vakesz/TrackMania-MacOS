@@ -7,7 +7,7 @@ final class HubUITests: XCTestCase {
     private let playReady = HubInstallationState(game: true, gameApp: true)
     private let install = HubAction(id: "install", label: "Install", primary: true, kind: .install)
     private let verify = HubAction(id: "verify", label: "Verify", kind: .verify)
-    private let doctor = HubAction(id: "doctor", label: "Run checks", kind: .maintenance)
+    private let doctor = HubAction(id: "doctor", label: "Run Checks", kind: .maintenance)
     private let uninstall = HubAction(id: "uninstall", label: "Uninstall…", kind: .destructive)
 
     func testPlayIsPrimaryWhenGameAppReady() {
@@ -83,7 +83,7 @@ final class HubUITests: XCTestCase {
         let json = #"""
         {"schema":3,"hubVersion":"0.4.1","titles":[{"id":"tmnf","name":"N","sourceSize":1500000000,
          "sessionActive":true,"locations":{"root":"/r","prefix":"/p","gameDir":"/g","userdata":"/u","logs":"/l"},
-         "actions":[{"id":"doctor","label":"Run checks","kind":"maintenance"},
+         "actions":[{"id":"doctor","label":"Run Checks","kind":"maintenance"},
                     {"id":"uninstall","label":"Uninstall…","kind":"destructive"}]}]}
         """#
         let snapshot = try HubBackend.decodeSnapshot(Data(json.utf8))
@@ -191,8 +191,8 @@ final class HubUITests: XCTestCase {
         XCTAssertTrue(message.contains("/g/UserData"))
         XCTAssertTrue(message.contains("shared with other games are kept"))
         XCTAssertEqual(UninstallChoice.choices(for: title), [.keepSaves, .everything])
-        XCTAssertEqual(UninstallChoice.keepSaves.label, "Remove game, keep saves")
-        XCTAssertEqual(UninstallChoice.everything.label, "Remove everything including saves")
+        XCTAssertEqual(UninstallChoice.keepSaves.label, "Remove Game, Keep Saves")
+        XCTAssertEqual(UninstallChoice.everything.label, "Remove Everything Including Saves")
         XCTAssertFalse(UninstallChoice.keepSaves.includesSaves)
         XCTAssertTrue(UninstallChoice.everything.includesSaves)
     }
@@ -215,7 +215,7 @@ final class HubUITests: XCTestCase {
                              apps: HubApps(game: "/g.app", settings: "/s.app"))
         XCTAssertTrue(title.showsRegisterKey)
         XCTAssertEqual(title.registerKeyTarget, "/s.app")
-        XCTAssertEqual(HubUIText.registerKeyButton, "Register player key")
+        XCTAssertEqual(HubUIText.registerKeyButton, "Register Player Key")
         XCTAssertEqual(HubUIText.registerKeyNote,
                        "First time? Register your player key, then press Play. Play can't ask for the key itself.")
     }

@@ -43,6 +43,16 @@
 # the saves folder (install/game.sh apply_track_pack). A failed download or
 # unpack only warns. An import of an installed game with the pack on adds just
 # the pack, unless the saves folder records it already.
+#
+# A disk-image title that pins a copy of its disc image (title_has
+# disc-download: source_url on a disk-image title; Sunrise eXtreme) also
+# imports with `import --download-disc`, which the hub's install-disc action
+# runs. The disc image downloads into the cache and is verified before the
+# setup and before the other downloads, so a failed download costs no clicks,
+# and is then imported like a chosen one (import_disc_image). It is deleted
+# after a successful import and kept when the import fails, so a retry does not
+# download it again. When the import would skip the setup anyway (the game is
+# installed, import_skips_setup), nothing is downloaded for the disc.
 
 # shellcheck source=src/shell/lib/apps/icons.sh
 . "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/lib/apps/icons.sh"
@@ -57,13 +67,17 @@ import_source() {
     on|off) ;;
     *) die "Unknown TRACKMANIA_MAC_TRACK_PACK: $TRACKMANIA_MAC_TRACK_PACK (use on or off)" ;;
   esac
-  test -n "${source:-}" || die "Usage: trackmania-mac import <.iso|.dmg|setup.exe|disc-folder|steam-game-folder|game-archive.zip>"
+  test -n "${source:-}" || die "Usage: trackmania-mac import <.iso|.dmg|setup.exe|disc-folder|steam-game-folder|game-archive.zip|--download-disc>"
   case "$TRACKMANIA_MAC_TITLE_INSTALLER" in
     online|online-retail|online-trial)
       die "$TRACKMANIA_MAC_TITLE_NAME installs from its official download (src/shell/cli/install.sh); import is for Steam copies and retail discs." ;;
   esac
   require_owned_managed_layout
 
+  if test "$source" = --download-disc; then
+    import_downloaded_disc
+    return
+  fi
   if test "$TRACKMANIA_MAC_TITLE_INSTALLER" = steam-copy; then
     test -d "$source" || die "$TRACKMANIA_MAC_TITLE imports from its Steam game folder: $source"
     import_steam_folder "$source"
@@ -102,6 +116,29 @@ find_disc_setup() {
     0) die "No setup program (a Setup .exe) at the top of $folder. Choose the disc image, the disc's folder or its setup .exe." ;;
     *) die "More than one setup program in $folder; choose the one to run:$(printf '\n  %s' "${setups[@]}")" ;;
   esac
+}
+
+# import_downloaded_disc — downloads the title's pinned disc image (or uses a
+# verified cached copy) and imports it; see the header for when it is kept.
+import_downloaded_disc() {
+  local image
+  title_has disc-download \
+    || die "$TRACKMANIA_MAC_TITLE_NAME has no disc image to download; import your own disc image instead."
+  if import_skips_setup; then
+    say "$TRACKMANIA_MAC_TITLE_NAME is already installed at $GAME_DIR, so the disc image is not needed."
+    # The setup is skipped, so import_setup never reads its source.
+    import_setup ""
+    return
+  fi
+  download_pinned_installer "$TRACKMANIA_MAC_TITLE"
+  image="$(_cache_installer_path "$TRACKMANIA_MAC_TITLE")"
+  # Every failure below exits, which keeps the image for a retry.
+  import_disc_image "$image"
+  if rm -f -- "$image"; then
+    say "Removed the downloaded disc image."
+  else
+    warn "Could not remove the downloaded disc image: $image"
+  fi
 }
 
 # import_disc_image IMAGE — mounts a .iso or .dmg read-only and runs its setup
@@ -243,6 +280,12 @@ import_game_archive() {
   finish_import "$pack"
 }
 
+# import_skips_setup — an import of this title runs no setup: the game is
+# installed and the steps after the setup finish it (see the header).
+import_skips_setup() {
+  title_is_layered && test -f "$GAME_EXE"
+}
+
 # import_setup SETUP — runs a retail setup program, then the title's layers.
 import_setup() {
   local source="$1" pack=false
@@ -252,7 +295,7 @@ import_setup() {
   if fetch_track_pack; then
     pack=true
   fi
-  if title_is_layered && test -f "$GAME_EXE"; then
+  if import_skips_setup; then
     if test -n "${TRACKMANIA_MAC_TITLE_GAME_EXE_SHA256:-}" \
       && verify_file "$GAME_EXE" "$TRACKMANIA_MAC_TITLE_GAME_EXE_SHA256"; then
       say "$TRACKMANIA_MAC_TITLE_NAME $TRACKMANIA_MAC_TITLE_GAME_VERSION is already installed at $GAME_DIR."

@@ -59,6 +59,11 @@ PARTIAL = re.compile(r"(?P<base>.+)\.partial\.[A-Za-z0-9]{6}")
 SHARED_DOWNLOADS = (
     (re.compile(r"directx_Jun2010_redist\.exe"), "DirectX June 2010 redistributable"),
     (re.compile(r"TMLoader-(?P<version>[0-9A-Za-z._-]+)\.zip"), "TMLoader {version}"),
+    # modloader.archive_name: one zip per ModLoader product.
+    (
+        re.compile(r"ModLoader-(?P<slug>[A-Za-z]+)-(?P<version>[0-9A-Za-z._-]+)\.zip"),
+        "ModLoader {slug} {version}",
+    ),
     (re.compile(r"openal-soft-(?P<version>[0-9A-Za-z._-]+)-bin\.zip"), "OpenAL Soft {version}"),
     (
         re.compile(r"trackmania-mac-(?P<version>[0-9]+\.[0-9]+\.[0-9]+)-runtime\.tar\.xz"),
@@ -161,7 +166,11 @@ def _installer_label(entry: Entry, roles: typing.Dict[str, str], title: registry
     if entry.verb == "prune":
         return ""
     if name in roles:
-        return DOWNLOAD_LABELS[roles[name]].format(title.name)
+        role = roles[name]
+        # A disk-image title's pinned "installer" is its disc image (disc-download).
+        if role == "installer" and "disc-download" in title.components:
+            return "{} disc image".format(title.name)
+        return DOWNLOAD_LABELS[role].format(title.name)
     if PARTIAL.fullmatch(name):
         return UNFINISHED
     if uninstall.TOMBSTONE.fullmatch(name):

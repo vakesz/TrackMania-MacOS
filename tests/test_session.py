@@ -494,6 +494,58 @@ class SessionTests(unittest.TestCase):
         self.last_reg_args = [call["args"] for call in calls if call["args"][0] == "reg"]
         return [call["args"][4] for call in calls if call["args"][0] == "reg"], result
 
+    MAC_DRIVER_KEY = r"Software\\Wine\\Mac Driver"
+
+    def retina_case(self, option, value, marker):
+        """Run with --retina OPTION over RetinaMode VALUE (None: none) and the marker or not."""
+        (self.home / "server.jsonl").unlink(missing_ok=True)
+        marker_path = self.prefix / session.RETINA_MARKER
+        marker_path.unlink(missing_ok=True)
+        if marker:
+            marker_path.touch()
+        if value is None:
+            self.write_user_reg((self.DRIVERS_KEY, ['"Audio"="coreaudio"']))
+        else:
+            self.write_user_reg((self.MAC_DRIVER_KEY, ['"RetinaMode"=' + value]))
+        writes, _ = self.registry_writes(("--retina", option))
+        waited = [call["option"] for call in self.server_calls()][:-2] == ["-w"]
+        return writes, waited, marker_path.exists()
+
+    def test_the_hub_sets_retina_mode_and_records_that_it_did(self):
+        writes, waited, marked = self.retina_case("on", None, False)
+        self.assertEqual((writes, waited, marked), (["RetinaMode"], True, True))
+        self.assertEqual(self.last_reg_args[0][1:3], ["add", r"HKCU\Software\Wine\Mac Driver"])
+        # Already on: nothing is written, and a value the user set stays theirs.
+        self.assertEqual(self.retina_case("on", '"y"', False), ([], False, False))
+        self.assertEqual(self.retina_case("on", '"y"', True), ([], False, True))
+
+    def test_off_removes_only_the_retina_mode_the_hub_set(self):
+        cases = (
+            # (RetinaMode in user.reg, marker) -> (writes, waited, marker after)
+            ((None, False), ([], False, False)),  # a fresh prefix: nothing at all
+            (('"y"', False), ([], False, False)),  # the user's own choice
+            (('"n"', False), ([], False, False)),
+            (('"y"', True), (["RetinaMode"], True, False)),  # the hub's: removed
+            (('"n"', True), ([], False, False)),  # changed by the user since: kept
+            (('"Y"', True), ([], False, False)),
+            ((None, True), ([], False, False)),
+        )
+        for (value, marker), expected in cases:
+            with self.subTest(value=value, marker=marker):
+                self.assertEqual(self.retina_case("off", value, marker), expected)
+                if expected[0]:
+                    self.assertEqual(
+                        self.last_reg_args[0][1:3], ["delete", r"HKCU\Software\Wine\Mac Driver"]
+                    )
+
+    def test_no_retina_option_never_touches_the_mac_driver(self):
+        self.write_user_reg((self.MAC_DRIVER_KEY, ['"RetinaMode"="y"']))
+        writes, _ = self.registry_writes(("--audio", "on"))
+        self.assertNotIn("RetinaMode", writes)
+        self.assertEqual([call["option"] for call in self.server_calls()], ["-k", "-w"])
+        result = self.cli(options=["--retina", "maybe"])
+        self.assertEqual(result.returncode, 2)
+
     def test_values_already_in_user_reg_are_not_written_again(self):
         self.full_user_reg()
         self.assertEqual(self.registry_writes()[0], [])

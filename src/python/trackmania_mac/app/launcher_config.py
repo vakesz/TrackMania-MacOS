@@ -33,8 +33,18 @@ _OCTAL = re.compile(r"\\([0-7]{1,3})")
 
 # The launch options, by setting name without its dialect prefix, and their
 # defaults in src/shell/lib/common.sh.
-LAUNCH_DEFAULTS = {"WINDOW_SIZE": "fullscreen", "AUDIO": "on", "X87": "on", "RENDERER": "d9vk"}
+LAUNCH_DEFAULTS = {
+    "WINDOW_SIZE": "fullscreen",
+    "AUDIO": "on",
+    "X87": "on",
+    "RENDERER": "d9vk",
+    "RESOLUTION": "game",
+    "FRAME_RATE": "game",
+}
 RENDERERS = ("d9vk", "wined3d-vulkan", "wined3d-gl")
+# The display presets: install/display_config.py and session/dxvk_config.py apply them.
+RESOLUTIONS = ("game", "native", "retina")
+FRAME_RATES = ("game", "display", "60", "unlimited")
 _WINDOW_SIZE = re.compile(r"([1-9][0-9]{0,4})x([1-9][0-9]{0,4})")
 
 
@@ -136,6 +146,10 @@ def valid_launch_option(key: str, value: str) -> bool:
         return value in ("on", "off")
     if key == "RENDERER":
         return value in RENDERERS
+    if key == "RESOLUTION":
+        return value in RESOLUTIONS
+    if key == "FRAME_RATE":
+        return value in FRAME_RATES
     if key == "WINDOW_SIZE":
         if value == "fullscreen":
             return True

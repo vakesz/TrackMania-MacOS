@@ -132,6 +132,9 @@ run the shared platform setup, then use the hub's import action.
         say "  TRACKMANIA_MAC_TITLE=$TRACKMANIA_MAC_TITLE src/shell/cli/trackmania-mac import /path/to/game-archive.zip"
       else
         say "  TRACKMANIA_MAC_TITLE=$TRACKMANIA_MAC_TITLE src/shell/cli/trackmania-mac import /path/to/retail-setup.dmg"
+        if title_has disc-download; then
+          say "  or, to download the disc image: TRACKMANIA_MAC_TITLE=$TRACKMANIA_MAC_TITLE src/shell/cli/trackmania-mac import --download-disc"
+        fi
       fi
       say "Imported installs then finish with: TRACKMANIA_MAC_TITLE=$TRACKMANIA_MAC_TITLE src/shell/cli/trackmania-mac app"
       return

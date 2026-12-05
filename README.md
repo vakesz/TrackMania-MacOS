@@ -4,8 +4,9 @@
 Mac hub, installs and launches a collection of TrackMania titles and sets up
 what they need: a patched Windows compatibility layer (Wine), DirectX and, for
 Nations and United Forever, the Competition Patch. You don't need Windows, a
-virtual machine or developer tools. Nations and United Forever are supported
-and the other games are listed but unsupported (see
+virtual machine or developer tools. Nations Forever, United Forever, Nations
+ESWC and Sunrise eXtreme are supported and the other games are listed but
+unsupported (see
 [Which games work?](#which-games-work)).
 
 **Website:** <https://tmmac.vakesz.com/> ·
@@ -13,7 +14,7 @@ and the other games are listed but unsupported (see
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hub-dark.png">
-  <img src="docs/images/hub.png" alt="The TrackMania Mac hub with Nations Forever, United Forever and the provisional Sunrise eXtreme installed, and Nations Forever selected, showing the Play button" width="900">
+  <img src="docs/images/hub.png" alt="The TrackMania Mac hub with Nations Forever, United Forever and Sunrise eXtreme installed, and Nations Forever selected, showing the Play button" width="900">
 </picture>
 
 This is an independent community project, not affiliated with Nadeo or Ubisoft.
@@ -43,8 +44,9 @@ by you. They are not redistributed here.
    **System Settings > Privacy & Security**, scroll down and click
    **Open Anyway**. You only have to do this once.
 4. **Pick a game** in the sidebar. If you're not sure, choose TrackMania
-   Nations Forever, which is free, and click **Install or repair**. United
-   Forever is supported too and needs your CD key.
+   Nations Forever, which is free, and click **Install or Repair**. United
+   Forever, Nations ESWC and Sunrise eXtreme are supported too; United Forever
+   and Sunrise eXtreme need your CD key.
    Choose **Download prebuilt (recommended)** when asked how to get the
    runtime. Downloading takes a few minutes; building it yourself takes hours.
    The other games ask for what they need: a retail installer, a disc image or
@@ -57,7 +59,7 @@ your Applications folder. For Nations Forever they are:
 
 | App | What it does |
 | --- | --- |
-| **TrackMania Nations Forever** | Starts the game with Competition Patch. Use this to play. |
+| **TrackMania Nations Forever** | Starts the game with Competition Patch. Use this to play. Competition Patch 2.0 needs an internet connection while you play. |
 | **TrackMania Settings** | Opens the game's own launcher to change graphics, resolution and audio. Close the game first. The launcher's Play button starts the game the same way as the Game app, with Competition Patch. |
 
 ### Your first launch on Nations or United Forever
@@ -79,27 +81,27 @@ rate overlay enabled (`DXVK_HUD=fps,frametimes`).
 
 ## Which games work?
 
-| Title | Where the game comes from | Status |
-| --- | --- | --- |
-| Nations Forever (`tmnf`) | free download from Nadeo | supported |
-| United Forever (`tmu`) | official retail installer (needs your serial key); starts with Competition Patch | supported |
-| Original (`tm-original`) | a community repack zip of the installed game that you download yourself (needs your player key); it has not been tried under Wine; the hub also offers about 24,700 community tracks | unsupported |
-| Sunrise eXtreme (`tm-sunrise-extreme`) | your own retail Sunrise disc image or setup file (needs your serial key), then the official eXtreme update and a community build without StarForce; the hub also offers about 9,000 community tracks | provisional |
-| TrackMania 2 Canyon (`tm-canyon`) | official ManiaPlanet trial | unsupported |
-| Turbo (`tm-turbo`) | your existing Steam game folder | unsupported |
-| Nations ESWC (`tmn-eswc`) | official free installer, its 1.7.9 update and a community 1.8.0 build without StarForce | provisional |
-| TrackMania 2 Stadium (`tm-stadium`) | official ManiaPlanet trial | unsupported |
-| TrackMania 2 Valley (`tm-valley`) | official ManiaPlanet trial | unsupported |
-| TrackMania 2 Lagoon (`tm-lagoon`) | official ManiaPlanet trial | unsupported |
-| Trackmania 2020 (`tm-2020`) | your existing Trackmania game folder | unsupported |
+| Title | Status |
+| --- | --- |
+| Nations Forever (`tmnf`) | 🟢 |
+| United Forever (`tmu`) | 🟢 |
+| Original (`tm-original`) | 🔴 |
+| Sunrise eXtreme (`tm-sunrise-extreme`) | 🟢 |
+| TrackMania 2 Canyon (`tm-canyon`) | 🔴 |
+| Turbo (`tm-turbo`) | 🔴 |
+| Nations ESWC (`tmn-eswc`) | 🟢 |
+| TrackMania 2 Stadium (`tm-stadium`) | 🔴 |
+| TrackMania 2 Valley (`tm-valley`) | 🔴 |
+| TrackMania 2 Lagoon (`tm-lagoon`) | 🔴 |
+| Trackmania 2020 (`tm-2020`) | 🔴 |
 
-**Supported** means the game installs and plays, and changes are developed and
-checked against it. **Provisional** means the title installs,
-but graphics, copy protection, online play and full gameplay have not been
-tested enough under Wine to call it supported. **Unsupported** means the title
-is listed for completeness but is not expected to run yet. See [the hub
-guide](docs/hub-app.md) for details. If you try a provisional title, reports of
-what works and what doesn't are welcome as
+🟢 **Supported**: the game installs and plays, and changes are developed and
+checked against it. 🟠 **Provisional**: the title installs, but graphics, copy
+protection, online play and full gameplay have not been tested enough under
+Wine to call it supported; no title is provisional today. 🔴 **Unsupported**:
+the title is listed for completeness but is not expected to run yet. See [the
+hub guide](docs/hub-app.md) for where each game comes from and other details.
+Reports of what works and what doesn't on a supported title are welcome as
 [issues](https://github.com/vakesz/TrackMania-MacOS/issues).
 
 Plain TrackMania Sunrise is not listed: its copy protection does not run under
@@ -135,28 +137,29 @@ the first time it sees a track, and later visits are smoother. See
 **Go > Go to Folder** in Finder and paste the path. See
 [where files go](#where-files-go) for the layout and everything else.
 
-**How do I uninstall?** In the hub, select the game, click the **⋯** button and
-choose **Uninstall…**. The dialog lists what it removes for that game: its Wine
-prefix, its Game and Settings apps, its launcher files, its downloaded
-installer and its logs. Choose **Remove game, keep saves** to keep your saves,
-or **Remove everything including saves** to also delete the game's saves
-folder. The runtime and the downloads other games share are always kept.
+**How do I uninstall?** In the hub, select the game, click the **⋯** button
+(or open the **Game** menu) and choose **Uninstall…**. The dialog lists what
+it removes for that game: its Wine prefix, its Game and Settings apps, its
+launcher files, its downloaded installer and its logs. Choose **Remove Game,
+Keep Saves** to keep your saves, or **Remove Everything Including Saves** to
+also delete the game's saves folder. The runtime and the downloads other games share are always kept.
 
-**How do I free disk space?** Open the hub's Settings (the gear at the bottom
-left of the sidebar, or **TrackMania Mac > Settings**). **Clear downloads**
+**How do I free disk space?** Open the hub's Settings (**TrackMania Mac >
+Settings**, or Cmd-comma) and its **Storage** tab. **Clear Downloads**
 removes the downloaded installers and archives, which are downloaded again
-when needed. **Remove old runtimes** removes Wine runtimes of earlier releases
-that no installed game uses. **Clear logs** removes the logs no game is
+when needed. **Remove Old Runtimes** removes Wine runtimes of earlier releases
+that no installed game uses. **Clear Logs** removes the logs no game is
 writing. They wait until no game or install is running.
 
-**How do I play in a window or without sound?** In the hub's Settings, choose
-the game under **Game defaults**, then its display mode (full screen or a
+**How do I play in a window or without sound?** In the hub's Settings, open
+**Games**, choose the game, then its display mode (full screen or a
 window size), sound and x87 acceleration. Quit the game first; the change
 applies the next time it starts and stays when you update the apps.
 
 **Something went wrong.** In the hub, select the game, click **⋯ > Create
-diagnostics report** and attach the zip, which is written to the logs folder
-(**⋯ > Open Logs Folder**), when you
+diagnostics report** (also in the **Game** menu) and attach the zip, which is
+written to the logs folder (**⋯ > Open Logs Folder**, or **Game > Open Logs
+Folder**), when you
 [open an issue](https://github.com/vakesz/TrackMania-MacOS/issues). It holds
 the checks, your setup state and recent logs for that game, with your home
 folder and user name removed. The report is offered once the game's prefix
@@ -380,7 +383,7 @@ This project's own scripts, tests and build tooling use the MIT license; see
 code retain their upstream licenses, and each runtime archive carries their
 notices in its `licenses` directory next to the corresponding source archive
 (see [licenses/README.md](licenses/README.md)). The license does not cover the
-TrackMania games, the Competition Patch bundle, DirectX or Apple software.
+TrackMania games, Competition Patch, CoreMod, DirectX or Apple software.
 OpenAL Soft (LGPL 2.1 or later) is downloaded from its official release during
 installation, not bundled; its license is installed next to it in the game
 directory.
@@ -395,7 +398,7 @@ This runtime is thin glue over other people's hard work. With gratitude to:
 - [OpenAL Soft](https://openal-soft.org) for the game's audio mixing.
 - Apple's Rosetta 2 for translating the game's x86 code on Apple Silicon.
 - [athei](https://github.com/athei)'s [x87sidecar](https://github.com/athei/x87sidecar) and cooperative Wine handshake, which keep the Forever games' 24-bit x87 math intact under Rosetta.
-- [tomashu](https://tomashu.pages.dev)'s TMLoader, and the TrackMania Competition Patch and CoreMod that make online play current.
+- [donadigo](https://donadigo.com)'s TrackMania Competition Patch, and [tomashu](https://tomashu.pages.dev)'s TMLoader and CoreMod, which make online play current.
 - GnuTLS, Nettle, GMP, libtasn1, libunistring, FreeType and mingw-w64, which the runtime links or is built with.
 - Nadeo and Ubisoft for the TrackMania games.
 

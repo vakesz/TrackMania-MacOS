@@ -12,12 +12,12 @@ Dates are YYYY-MM-DD.
 The `source_url` and `source_sha256` of `config/titles/tmnf.json` and
 `config/titles/tmu.json` match the TMNF and TMUF entries below, and
 `config/titles/tmn-eswc.json` matches the ESWC entry, including its update and
-community build. The updates and overlay of
+community build. The disc image, updates, overlay and track pack of
 `config/titles/tm-sunrise-extreme.json` match the Sunrise eXtreme entry. The
 game archive and track pack of `config/titles/tm-original.json` match the
 TrackMania Original entry, which also lists the archive.org items that hold
-only the StarForce crack and four installers that the hub does not use. The registry is the source of truth;
-this page is background only.
+only the StarForce crack and four installers that the hub does not use. The
+registry is the source of truth; this page is background only.
 
 ## Game installers
 
@@ -102,14 +102,27 @@ this page is background only.
 
 ### TrackMania Sunrise eXtreme (TMSX)
 
-Not a Stadium game, listed here because the hub pins its updates and community
-build. The hub
-installs Sunrise from your own retail disc (`TmSunriseSetup.exe`, installs to
-`TrackMania Sunrise`) and pins no installer for it. It knows one retail setup,
+Not a Stadium game, listed here because the hub pins its disc image, updates
+and community build. The hub installs Sunrise from the Sunrise disc
+(`TmSunriseSetup.exe`, installs to `TrackMania Sunrise`): a copy it downloads
+(below), or your own disc image through `trackmania-mac import`. It knows one retail setup,
 "TrackMania Sunrise 1.4.6" (Inno Setup data 5.0.4), 531070585 bytes, SHA-256
 `32915279F744B68B4AB545890CD10B3D22A1C66AFC08C6389F73F9EA35B2169B`, and runs a
 copy of it without its last page's option to start the game (the title's
 `source_patch`); any other setup runs unchanged.
+
+- The disc image the hub downloads when you install Sunrise eXtreme (the
+  title's `source_url`) is `TM-Sunrise.iso` from a copy of the Sunrise disc on
+  archive.org (https://archive.org/details/TMSunrise):
+  https://archive.org/download/TMSunrise/TM-Sunrise.iso
+  - 713338880 bytes
+  - SHA-1 `99E7BFC5474ABF5C00C24C34270EA781494FAAA1`
+  - SHA-256 `0347B2CAAB9D77155D89E5AF278152B8F8349C17E92C5AD0B22B9DBC728AE667`
+  - A third-party upload, downloaded only when you install the game from the
+    hub (or run `trackmania-mac import --download-disc`), and trusted only
+    through its pinned hash. It holds the known retail `TmSunriseSetup.exe`
+    above. The hub deletes it after a successful import. The game still needs
+    a CD key.
 
 - eXtreme was a free expansion update for Sunrise. The official updates are no
   longer on a Nadeo host. The hub downloads them from a community mirror on

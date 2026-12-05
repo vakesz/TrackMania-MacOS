@@ -17,7 +17,7 @@ from unittest import mock
 
 from trackmania_mac.guard import operation_guard, uninstall
 from trackmania_mac.hub import registry
-from trackmania_mac.install import game_saves
+from trackmania_mac.install import game_saves, modloader
 from hang_guard import SUBPROCESS_TIMEOUT
 
 
@@ -395,6 +395,9 @@ class GuardPlanTests(unittest.TestCase):
     def test_cached_installers_never_include_shared_downloads(self):
         self.fx.install("tmnf", apps=False)
         shared = sorted(uninstall.shared_cache_names() - {".app-install.lock"})
+        pins = registry.pins()
+        for product in modloader.PRODUCTS:
+            self.assertIn(modloader.archive_name(product, pins), shared)
         for name in shared + [
             "tmnationsforever_setup.exe",
             "tmnationsforever_setup.exe.partial.Ab12Cd",
@@ -462,6 +465,8 @@ class GuardPlanTests(unittest.TestCase):
         folder = self.fx.cache / "games/tm-sunrise-extreme"
         folder.mkdir(parents=True)
         names = [
+            "TM-Sunrise.iso",
+            "TM-Sunrise.iso.partial.Xy34Zw",
             "TmSunriseExtreme_update.exe",
             "TmSunriseExtreme_update.exe.partial.Ab12Cd",
             "TmSunriseExtreme_150_to_151.exe",
@@ -478,7 +483,7 @@ class GuardPlanTests(unittest.TestCase):
                     TITLES["tm-sunrise-extreme"], self.fx.cache
                 )
             ],
-            ["update", "update", "overlay", "track-pack"],
+            ["installer", "update", "update", "overlay", "track-pack"],
         )
         uninstall.remove(self.plan("tm-sunrise-extreme"), report=lambda line: None)
         # Only the pinned downloads go; a file the hub did not download stays.

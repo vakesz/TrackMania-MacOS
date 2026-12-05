@@ -172,6 +172,7 @@ final class HubBackend: Sendable {
     static func runArguments(titleID: String, actionID: String, source: URL? = nil,
                              runtime: RuntimeSource? = nil, includeSaves: Bool = false,
                              windowSize: String? = nil, audio: Bool? = nil, x87: Bool? = nil,
+                             resolution: String? = nil, frameRate: String? = nil,
                              appName: String? = nil, resetAppName: Bool = false,
                              trackPack: Bool? = nil) -> [String] {
         var arguments = ["hub", "run", titleID, actionID]
@@ -184,15 +185,8 @@ final class HubBackend: Sendable {
         if includeSaves {
             arguments.append("--include-saves")
         }
-        if let windowSize {
-            arguments += ["--window-size", windowSize]
-        }
-        if let audio {
-            arguments += ["--audio", audio ? "on" : "off"]
-        }
-        if let x87 {
-            arguments += ["--x87", x87 ? "on" : "off"]
-        }
+        arguments += launchArguments(windowSize: windowSize, audio: audio, x87: x87,
+                                     resolution: resolution, frameRate: frameRate)
         if let appName {
             // One argument, so a name that starts with "-" cannot be read as an option.
             arguments.append("--app-name=\(appName)")
@@ -203,6 +197,18 @@ final class HubBackend: Sendable {
         if let trackPack {
             arguments += ["--track-pack", trackPack ? "on" : "off"]
         }
+        return arguments
+    }
+
+    /// The set-defaults flags for the values given; the backend checks them.
+    static func launchArguments(windowSize: String?, audio: Bool?, x87: Bool?, resolution: String?,
+                                frameRate: String?) -> [String] {
+        var arguments: [String] = []
+        if let windowSize { arguments += ["--window-size", windowSize] }
+        if let audio { arguments += ["--audio", audio ? "on" : "off"] }
+        if let x87 { arguments += ["--x87", x87 ? "on" : "off"] }
+        if let resolution { arguments += ["--resolution", resolution] }
+        if let frameRate { arguments += ["--frame-rate", frameRate] }
         return arguments
     }
 
@@ -230,6 +236,7 @@ final class HubBackend: Sendable {
     func run(titleID: String, actionID: String, source: URL? = nil,
              runtime: RuntimeSource? = nil, includeSaves: Bool = false,
              windowSize: String? = nil, audio: Bool? = nil, x87: Bool? = nil,
+             resolution: String? = nil, frameRate: String? = nil,
              appName: String? = nil, resetAppName: Bool = false, trackPack: Bool? = nil,
              handle: HubCommandHandle = HubCommandHandle(),
              onOutput: @escaping @Sendable (String) -> Void = { _ in }) async throws -> HubCommandResult {
@@ -237,6 +244,7 @@ final class HubBackend: Sendable {
             arguments: Self.runArguments(titleID: titleID, actionID: actionID, source: source,
                                          runtime: runtime, includeSaves: includeSaves,
                                          windowSize: windowSize, audio: audio, x87: x87,
+                                         resolution: resolution, frameRate: frameRate,
                                          appName: appName, resetAppName: resetAppName,
                                          trackPack: trackPack),
             handle: handle, onOutput: onOutput)

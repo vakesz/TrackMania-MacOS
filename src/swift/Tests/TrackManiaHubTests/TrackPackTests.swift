@@ -19,6 +19,20 @@ final class TrackPackTests: XCTestCase {
         XCTAssertNil(try title(#"{"id":"x","trackPack":{"label":"tracks","size":"big"}}"#).trackPack)
     }
 
+    func testDecodesIncludesOrEmpty() throws {
+        XCTAssertEqual(try title(#"{"id":"x","includes":["CoreMod 1.0.12"]}"#).includes, ["CoreMod 1.0.12"])
+        XCTAssertEqual(try title(#"{"id":"x"}"#).includes, [])
+        XCTAssertEqual(try title(#"{"id":"x","includes":null}"#).includes, [])
+        XCTAssertEqual(try title(#"{"id":"x","includes":"CoreMod"}"#).includes, [])
+    }
+
+    func testGameSettingsSummary() {
+        XCTAssertEqual(GameSettingsCard.display(HubLaunchOptions()), "Full screen")
+        XCTAssertEqual(GameSettingsCard.display(HubLaunchOptions(windowSize: "1280x720")), "Window, 1280 × 720")
+        XCTAssertEqual(GameSettingsCard.controllers([]), "None connected")
+        XCTAssertEqual(GameSettingsCard.controllers(["Xbox Wireless Controller"]), "Xbox Wireless Controller")
+    }
+
     func testCheckboxNamesTheTracksAndTheDownloadSize() {
         let size = ByteCountFormatter.string(fromByteCount: 70_062_938, countStyle: .file)
         XCTAssertEqual(pack.checkboxTitle, "Also install about 9,000 community tracks (\(size) download)")

@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -18,6 +19,7 @@ from trackmania_mac.guard.managed_paths import (
     safe_path,
     setup_documents,
 )
+from trackmania_mac.install import modloader
 from trackmania_mac.install import version as project_version
 from trackmania_mac.install.runtime_manifest import (
     EXECUTABLES,
@@ -123,8 +125,8 @@ elif args and Path(args[0]).name == 'trackmania-mac-session.exe':
         pins_key_by_constant = {
             "TMLOADER_EXE_SHA256": "tmloader_exe_sha256",
             "TMCOMP_DLL_SHA256": "tmcomp_dll_sha256",
-            "TMLOADER_GAME_SHA256": "tmloader_game_sha256",
-            "TMLOADER_COREMOD_SHA256": "tmloader_coremod_sha256",
+            "TMFOREVER_EXE_SHA256": "tmforever_exe_sha256",
+            "COREMOD_DLL_SHA256": "coremod_dll_sha256",
         }
         project = self.home / "fixture project"
         project.mkdir()
@@ -146,8 +148,8 @@ elif args and Path(args[0]).name == 'trackmania-mac-session.exe':
             ("TRACKMANIA_MAC_TITLE_GAME_EXE_SHA256", game),
             ("TMLOADER_EXE_SHA256", loader),
             ("TMCOMP_DLL_SHA256", patch),
-            ("TMLOADER_GAME_SHA256", target),
-            ("TMLOADER_COREMOD_SHA256", coremod),
+            ("TMFOREVER_EXE_SHA256", target),
+            ("COREMOD_DLL_SHA256", coremod),
         ):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("fake pinned " + constant)
@@ -624,6 +626,117 @@ elif args and Path(args[0]).name == 'trackmania-mac-session.exe':
         }
         self.assertEqual(set(shell_names), manifest)
         self.assertEqual(tuple(shell_names), RUNTIME_D3DX9)
+
+    def modloader_install_fixture(self, extra_coremod_entries=()):
+        """A copied project whose pins accept a fake TMLoader bundle and product zips.
+
+        Every zip is already in the cache under its pinned name, so nothing is downloaded.
+        """
+        project = self.home / "modloader project"
+        project.mkdir()
+        for name in ("src", "config"):
+            shutil.copytree(ROOT / name, project / name)
+        shutil.copy2(ROOT / "pyproject.toml", project / "pyproject.toml")
+        pins_file = project / "config/pins.json"
+        pins = json.loads(pins_file.read_text())
+        cache = self.home / "cache"
+        cache.mkdir(exist_ok=True)
+
+        def sha(data):
+            return hashlib.sha256(data).hexdigest()
+
+        def write_zip(path, entries):
+            with zipfile.ZipFile(path, "w") as zf:
+                for name, data in entries:
+                    zf.writestr(name, data)
+            return digest(path)
+
+        # The bundle carries its own, older mod database; none of it may be installed.
+        stale = "database/TmForever/products/"
+        bundle = cache / "TMLoader-{}.zip".format(pins["tmloader_bundle_version"])
+        pins["tmloader_exe_sha256"] = sha(b"fake TMLoader")
+        pins["tmloader_sha256"] = write_zip(
+            bundle,
+            [
+                ("TMLoader.exe", b"fake TMLoader"),
+                ("sciter.dll", b"fake sciter"),
+                ("ShimRun.exe", b"fake ShimRun"),
+                ("ui/layouts/default/index.html", b"<html>"),
+                (stale + "Competition Patch/1.5.3/TMCompPatch.dll", b"old patch"),
+                (stale + "CoreMod/1.0.9/CoreMod.dll", b"old coremod"),
+                (stale + "TMInterface/2.2.0/description.yaml", b"executable: x\n"),
+            ],
+        )
+        payloads = {
+            "tmcomp": [("TMCompPatch.dll", b"fake patch 2")],
+            "coremod": [
+                ("CoreMod.dll", b"fake coremod"),
+                ("d3dx9_43.dll", b"fake d3dx9_43"),
+                ("ModLoader.dll", b"fake ModLoader"),
+                *extra_coremod_entries,
+            ],
+            "tmforever": [("TmForever.exe", b"fake modded game")],
+        }
+        for product in modloader.PRODUCTS:
+            entries = payloads[product.pin]
+            pins[f"{product.pin}_{product.main_sha_key}"] = sha(entries[0][1])
+            pins[f"{product.pin}_sha256"] = write_zip(
+                cache / modloader.archive_name(product, pins), entries
+            )
+        pins_file.write_text(json.dumps(pins))
+        (self.prefix / ".trackmania-mac-prefix").parent.mkdir(parents=True, exist_ok=True)
+        (self.prefix / ".trackmania-mac-prefix").write_text("tmnf:1\n")
+        # An install from an earlier release: Competition Patch 1.5.3 and CoreMod 1.0.9.
+        loader = self.prefix / modloader.PREFIX_DIR
+        old = loader / "database/TmForever/products/Competition Patch/1.5.3/TMCompPatch.dll"
+        old.parent.mkdir(parents=True)
+        old.write_bytes(b"old patch")
+        (loader / "TMLoader.exe").write_bytes(b"fake TMLoader")
+        return project, pins, loader
+
+    def test_competition_patch_installs_only_the_pinned_products(self):
+        project, pins, loader = self.modloader_install_fixture()
+        command = (
+            ". ./src/shell/cli/install.sh; install_competition_patch; competition_patch_is_ready"
+        )
+        result = self.shell(command, cwd=project)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("Downloading", result.stdout)
+        self.assertFalse(self.log.exists())  # no Wine process is needed
+        products = loader / modloader.PRODUCTS_DIR
+        self.assertEqual(
+            sorted(
+                str(path.relative_to(products)) for path in products.glob("*/*") if path.is_dir()
+            ),
+            sorted(
+                "{}/{}".format(product.id, modloader.version(product, pins))
+                for product in modloader.PRODUCTS
+            ),
+        )
+        for relpath, text in modloader.description_files(pins):
+            self.assertEqual((loader / relpath).read_bytes(), text.encode(), relpath)
+        for name in ("sciter.dll", "ShimRun.exe", "ui/layouts/default/index.html"):
+            self.assertTrue((loader / name).is_file(), name)
+        coremod = loader / modloader.product_dir(modloader.PRODUCTS[1], pins)
+        self.assertEqual((coremod / "d3dx9_43.dll").read_bytes(), b"fake d3dx9_43")
+        profile = (loader / modloader.config_files()[1]).read_text()
+        self.assertIn("  version: {}\n".format(pins["tmforever_version"]), profile)
+        self.assertEqual(list(self.home.joinpath("cache").glob("tmloader-extract.*")), [])
+
+        result = self.shell(command, cwd=project)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("already installed", result.stdout)
+
+    def test_unsafe_path_in_a_product_zip_keeps_the_previous_modloader(self):
+        project, _, loader = self.modloader_install_fixture(
+            extra_coremod_entries=[("../escaped.dll", b"x")]
+        )
+        before = sorted(path for path in loader.rglob("*"))
+        result = self.shell(". ./src/shell/cli/install.sh; install_competition_patch", cwd=project)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Unsafe path in ModLoader archive", result.stderr)
+        self.assertEqual(sorted(path for path in loader.rglob("*")), before)
+        self.assertEqual(list(self.home.rglob("escaped.dll")), [])
 
     def test_modloader_profile_points_at_the_titles_own_game_directory(self):
         for title, directory in (("tmnf", "TmNationsForever"), ("tmu", "TmUnitedForever")):

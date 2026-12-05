@@ -11,7 +11,9 @@ shell process pays a single interpreter start for everything.
 
 Download integrity is guaranteed by the pinned SHA-256, not by the transport:
 an http:// source_url is accepted only because the installer is rejected when
-its digest differs from source_sha256.
+its digest differs from source_sha256. On a disk-image title, source_url,
+source_sha256 and source_size pin a copy of the disc image that import can
+download (the disc-download component); they go together and must be https.
 """
 
 from __future__ import annotations
@@ -63,6 +65,7 @@ COMPONENTS = (
     "game-saves",
     "game-system-config",
     "track-pack",
+    "disc-download",
 )
 # Settings-file formats install can seed into a game folder
 # (trackmania_mac.install.system_config). text-2006: the text GBX that
@@ -189,21 +192,31 @@ _PIN_SHA_KEYS = (
     "directx_sha256",
     "tmloader_sha256",
     "tmloader_exe_sha256",
-    "tmloader_game_sha256",
-    "tmloader_coremod_sha256",
+    "tmcomp_sha256",
     "tmcomp_dll_sha256",
+    "coremod_sha256",
+    "coremod_dll_sha256",
+    "tmforever_sha256",
+    "tmforever_exe_sha256",
     "openal_soft_sha256",
     "openal_soft_dll_sha256",
 )
 _PIN_TEXT_KEYS = (
     "directx_version",
     "tmloader_bundle_version",
-    "tmloader_game_version",
-    "tmloader_coremod_version",
     "tmcomp_version",
+    "coremod_version",
+    "tmforever_version",
     "openal_soft_version",
 )
-_PIN_URL_KEYS = ("directx_url", "tmloader_url", "openal_soft_url")
+_PIN_URL_KEYS = (
+    "directx_url",
+    "tmloader_url",
+    "tmcomp_url",
+    "coremod_url",
+    "tmforever_url",
+    "openal_soft_url",
+)
 
 
 class RegistryError(Exception):
@@ -223,7 +236,8 @@ class Overlay(typing.NamedTuple):
 
     root holds the archive folders the game files are in (empty for the top):
     each entry is taken relative to the one folder that holds it. skip lists the
-    files, relative to the roots, that are never unpacked."""
+    files, relative to the roots, that are never unpacked, and label an optional
+    badge the hub shows for what the overlay adds."""
 
     url: str
     sha256: str
@@ -231,6 +245,7 @@ class Overlay(typing.NamedTuple):
     remove: typing.Tuple[str, ...]
     root: typing.Tuple[str, ...] = ()
     skip: typing.Tuple[str, ...] = ()
+    label: str = ""
 
 
 class SourceArchive(typing.NamedTuple):
@@ -363,6 +378,7 @@ class Title(typing.NamedTuple):
         game-saves: save folders in the game folder live in the saves folder (game_save_dirs).
         game-system-config: install seeds a settings file in the game folder (game_system_config).
         track-pack: import can unpack community tracks into a save folder (track_pack).
+        disc-download: import can download the disc image (source_url on disk-image).
         """
         present = {
             "competition-patch": self.needs_tmloader,
@@ -376,6 +392,7 @@ class Title(typing.NamedTuple):
             "game-saves": bool(self.game_save_dirs),
             "game-system-config": self.game_system_config is not None,
             "track-pack": self.track_pack is not None,
+            "disc-download": self.installer == "disk-image" and bool(self.source_url),
         }
         return tuple(name for name in COMPONENTS if present[name])
 
@@ -400,7 +417,10 @@ class Title(typing.NamedTuple):
 
     @property
     def downloads(self) -> bool:
-        """True when the title downloads an official installer from its URL."""
+        """True when the title installs from its official download (install, not import).
+
+        A disk-image title may pin a disc image too (disc-download), but it still
+        installs through import."""
         return self.installer in ONLINE_INSTALLERS
 
 
@@ -588,6 +608,19 @@ def _check_source_patch(value: object, name: str, path: pathlib.Path) -> SourceP
     )
 
 
+def _check_label(value: object, name: str, path: pathlib.Path) -> str:
+    """A non-empty one-line label of at most _LABEL_MAX characters."""
+    if (
+        not isinstance(value, str)
+        or not value
+        or len(value) > _LABEL_MAX
+        or value != value.strip()
+        or any(ord(char) < 32 or ord(char) == 127 for char in value)
+    ):
+        raise RegistryError(f"{path}: {name} must be one line of at most {_LABEL_MAX} characters")
+    return value
+
+
 def _check_track_pack(value: object, name: str, path: pathlib.Path) -> TrackPack:
     """A download with a root folder, a target save folder, a suffix and a label."""
     item = _check_download(value, name, path, _TRACK_PACK_KEYS)
@@ -603,17 +636,7 @@ def _check_track_pack(value: object, name: str, path: pathlib.Path) -> TrackPack
     suffix = item["suffix"]
     if not isinstance(suffix, str) or not _SUFFIX.fullmatch(suffix):
         raise RegistryError(f"{path}: {name} suffix must be a file-name ending like .Challenge.Gbx")
-    label = item["label"]
-    if (
-        not isinstance(label, str)
-        or not label
-        or len(label) > _LABEL_MAX
-        or label != label.strip()
-        or any(ord(char) < 32 or ord(char) == 127 for char in label)
-    ):
-        raise RegistryError(
-            f"{path}: {name} label must be one line of at most {_LABEL_MAX} characters"
-        )
+    label = _check_label(item["label"], f"{name} label", path)
     return TrackPack(
         item["url"], item["sha256"], item["size"], item["root"], item["into"], suffix, label
     )
@@ -630,7 +653,7 @@ def _check_value(field: _Field, value: object, path: pathlib.Path) -> object:
             for item in (_check_download(entry, name, path) for entry in value)
         )
     if kind == "overlay":
-        item = _check_download(value, name, path, frozenset({"remove", "root", "skip"}))
+        item = _check_download(value, name, path, frozenset({"remove", "root", "skip", "label"}))
         remove = item.get("remove", [])
         if not isinstance(remove, list) or not all(
             isinstance(entry, str) and _FILE_NAME.fullmatch(entry) for entry in remove
@@ -657,7 +680,10 @@ def _check_value(field: _Field, value: object, path: pathlib.Path) -> object:
                         f"{path}: {name} root folders must differ and not lie inside each other"
                     )
         skip = _check_skip(item.get("skip", []), name, path)
-        return Overlay(item["url"], item["sha256"], item["size"], tuple(remove), tuple(roots), skip)
+        label = _check_label(item["label"], f"{name} label", path) if "label" in item else ""
+        return Overlay(
+            item["url"], item["sha256"], item["size"], tuple(remove), tuple(roots), skip, label
+        )
     if kind == "source_archive":
         return _check_source_archive(value, name, path)
     if kind == "track_pack":
@@ -790,6 +816,14 @@ def _validate(data: object, path: pathlib.Path) -> Title:
                 f"{path}: installer kind archive requires source_sha256 and source_size "
                 "and no source_url"
             )
+    elif values["installer"] == "disk-image" and (url or sha or size):
+        # A copy of the disc image import can download (disc-download).
+        if not (url and sha and size):
+            raise RegistryError(
+                f"{path}: source_url, source_sha256 and source_size go together on a disk-image title"
+            )
+        if not str(url).startswith("https://"):
+            raise RegistryError(f"{path}: a disk-image title's source_url must be an https URL")
     elif url or sha or size:
         raise RegistryError(f"{path}: installer kind {values['installer']} must not carry pins")
     source_archive = typing.cast(typing.Optional[SourceArchive], values["source_archive"])
@@ -1072,7 +1106,14 @@ def pins() -> typing.Dict[str, str]:
             raise RegistryError(f"{path}: unsafe pin text {key}")
         if key in _PIN_URL_KEYS and not (value.startswith("https://") and _URL.fullmatch(value)):
             raise RegistryError(f"{path}: {key} must be an https URL")
-    return {key: data[key] for key in _PIN_SHA_KEYS + _PIN_TEXT_KEYS + _PIN_URL_KEYS}
+    release = {key: data[key] for key in _PIN_SHA_KEYS + _PIN_TEXT_KEYS + _PIN_URL_KEYS}
+    # Each pinned ModLoader product version needs its index entry for description.yaml.
+    for product in modloader.PRODUCTS:
+        try:
+            modloader.release(product, release)
+        except KeyError as error:
+            raise RegistryError(f"{path}: {error.args[0]}") from None
+    return release
 
 
 def _shell_value(value: object) -> str:

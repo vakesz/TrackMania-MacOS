@@ -4,7 +4,7 @@
   "short_name": "TMSX",
   "engine": "tmf-classic",
   "installer": "disk-image",
-  "status": "provisional",
+  "status": "supported",
   "release_date": "2005-11-14",
   "app_name": "TrackMania Sunrise eXtreme.app",
   "settings_app_name": "TrackMania Sunrise eXtreme Settings.app",
@@ -16,9 +16,9 @@
   "user_subdir": "TrackMania",
   "save_dirs": ["TrackMania"],
   "needs_tmloader": false,
-  "source_url": null,
-  "source_sha256": null,
-  "source_size": null,
+  "source_url": "https://archive.org/download/TMSunrise/TM-Sunrise.iso",
+  "source_sha256": "0347b2caab9d77155d89e5af278152b8f8349c17e92c5ad0b22b9dbc728ae667",
+  "source_size": 713338880,
   "source_patch": {
     "setup_sha256": "32915279f744b68b4ab545890cd10b3d22a1c66afc08c6389f73f9ea35b2169b",
     "setup_size": 531070585,
@@ -43,6 +43,7 @@
     "sha256": "de3ec4cce962ba2d1283bb37fb7458c53be684355fadaf79bcab597d3411f883",
     "size": 135814066,
     "root": "Windows 10 patch",
+    "label": "Build without StarForce",
     "skip": ["d3d9.dll", "readme.txt"],
     "remove": ["tms.exe", "tms.dll", "tms.dat", "tms.msg", "tmsunrise.dll", "tmsunrise.dat"]
   },
@@ -75,6 +76,5 @@
   "game_exe_sha256": "37d8158c92480918d4b3cccae22620d1cb8fb0e65b1cc3f346cfb0dcc7dfecce",
   "requires_serial": true,
   "cd_key_in_system_config": true,
-  "installer_note": "Choose the original TrackMania Sunrise disc image (TMSunrise.iso), not an eXtreme installer. The hub upgrades it to eXtreme itself.",
-  "notes": "Installs from your own Sunrise disc: choose the original TrackMania Sunrise disc image (or its TmSunriseSetup.exe), not an eXtreme installer, and click through the setup. The official eXtreme 1.5.0 update and 1.5.1 patch then run silently, and a community build without StarForce copy protection, which Wine cannot run, replaces the game files. Six game files are then marked as compatible with memory protection, which Wine needs to run the game at full speed. The hub also offers about 9,000 community tracks. Enter your CD key with Register player key; Play stays off until the game has it."
+  "notes": "Downloads the original TrackMania Sunrise disc image from a copy on archive.org and runs its setup, which you click through. The official eXtreme 1.5.0 update and 1.5.1 patch then run silently, and a community build without StarForce copy protection, which Wine cannot run, replaces the game files. Six game files are then marked as compatible with memory protection, which Wine needs to run the game at full speed, and about 9,000 community tracks are added. Enter your CD key with Register Player Key; Play stays off until the game has it. To use your own Sunrise disc image instead, import it with trackmania-mac import."
 }

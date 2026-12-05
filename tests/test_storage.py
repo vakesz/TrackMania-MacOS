@@ -78,6 +78,8 @@ class StorageTests(unittest.TestCase):
             self.file(self.cache / "directx_Jun2010_redist.exe"),
             self.file(self.cache / "TMLoader-1.0.3.zip"),
             self.file(self.cache / "TMLoader-0.9.zip.partial.zzzzzz"),
+            self.file(self.cache / "ModLoader-CompetitionPatch-2.0.1.zip"),
+            self.file(self.cache / "ModLoader-TmForever-2.12.0-compat.zip"),
             self.file(self.cache / "openal-soft-1.25.2-bin.zip"),
             self.file(self.cache / "trackmania-mac-0.4.3-runtime.tar.xz"),
             self.file(self.cache / f"build/{REVISION}/Makefile"),
@@ -113,6 +115,7 @@ class StorageTests(unittest.TestCase):
         self.file(self.cache / "tmnationsforever_setup.exe", "12345")
         self.file(self.cache / "trackmania-mac-0.4.3-runtime.tar.xz", "123")
         self.file(self.cache / f"build/{REVISION}/a", "12")
+        self.file(self.cache / "ModLoader-CompetitionPatch-2.0.1.zip", "1234")
         self.file(self.cache / "notes.txt", "ignored")
         downloads = storage.preview()["downloads"]
         self.assertEqual(
@@ -121,9 +124,10 @@ class StorageTests(unittest.TestCase):
                 "TrackMania Nations Forever installer": 5,
                 "Runtime 0.4.3 download": 3,
                 "Runtime source build": 2,
+                "ModLoader CompetitionPatch 2.0.1": 4,
             },
         )
-        self.assertEqual(downloads["bytes"], 10)
+        self.assertEqual(downloads["bytes"], 14)
         with mock.patch.object(storage, "SIZE_BUDGET", 2):
             self.assertIsNone(storage.preview()["downloads"]["bytes"])
 
@@ -159,9 +163,10 @@ class StorageTests(unittest.TestCase):
         self.assertGreater(self.clean("downloads"), 0)
         self.assertFalse(eswc.exists())
 
-    def test_updates_of_a_retail_title_are_cleaned_too(self):
-        # A disk-image title pins no installer, only its official updates.
+    def test_downloads_of_a_retail_title_are_cleaned_too(self):
+        # A disk-image title's pinned "installer" is the disc image it can download.
         folder = self.cache / "games/tm-sunrise-extreme"
+        self.file(folder / "TM-Sunrise.iso", "12345")
         self.file(folder / "TmSunriseExtreme_update.exe", "1234")
         self.file(folder / "TmSunriseExtreme_150_to_151.exe", "12")
         self.file(folder / "TmSunriseExtreme_update.exe.partial.AbC123", "1")
@@ -171,6 +176,7 @@ class StorageTests(unittest.TestCase):
             sorted((item["label"], item["bytes"]) for item in downloads["items"]),
             sorted(
                 [
+                    ("TrackMania Sunrise eXtreme disc image", 5),
                     ("TrackMania Sunrise eXtreme update", 4),
                     ("TrackMania Sunrise eXtreme update", 2),
                     ("TrackMania Sunrise eXtreme community tracks", 3),

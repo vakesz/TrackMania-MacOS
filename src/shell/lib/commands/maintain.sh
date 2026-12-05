@@ -171,8 +171,9 @@ doctor() {
   if title_has competition-patch; then
     if competition_patch_is_ready; then
       say "Competition Patch: $TMCOMP_VERSION"
+      say "CoreMod: $COREMOD_VERSION"
       say "ModLoader bundle: $TMLOADER_BUNDLE_VERSION"
-      say "ModLoader game runtime: $TMLOADER_GAME_VERSION"
+      say "ModLoader game runtime: $TMFOREVER_VERSION"
     else
       warn "Competition Patch is missing or does not match the pinned release"
       failures=$((failures + 1))
@@ -198,6 +199,23 @@ doctor() {
       failures=$((failures + 1))
     fi
   fi
+  say "Resolution on next launch: $TRACKMANIA_MAC_RESOLUTION"
+  say "Frame rate on next launch: $TRACKMANIA_MAC_FRAME_RATE"
+  if test "$TRACKMANIA_MAC_FRAME_RATE" != game && test "$TRACKMANIA_MAC_RENDERER" != d9vk; then
+    warn "The frame rate setting applies only with the D9VK renderer."
+  fi
+
+  # Controllers: what Wine's HID driver will open (ioreg, about a second at
+  # most; Wine is not started) and settings that keep them from the game.
+  # Not a failure: the game runs without a controller.
+  local controller_line
+  while IFS= read -r controller_line; do
+    case "$controller_line" in
+      'warning: '*) warn "${controller_line#warning: }" ;;
+      *) say "$controller_line" ;;
+    esac
+  done < <(trackmania_mac_python -m trackmania_mac.hub.controllers doctor "$TRACKMANIA_MAC_PREFIX" "$GAME_DIR" \
+    || printf 'warning: %s\n' "Could not check the controllers.")
 
   if test "$failures" -ne 0; then
     die "$failures check(s) failed"

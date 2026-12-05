@@ -7,12 +7,18 @@ so does TRACKMANIA_MAC_TITLES_DIR: the registry directory applies to every consu
 TRACKMANIA_MAC_RUNTIME_SOURCE is the exception: only the explicit --runtime flag sets it.
 TRACKMANIA_MAC_RUNTIME_ARCHIVE and TRACKMANIA_MAC_RUNTIME_SHA256 are never inherited either.
 Only uninstall accepts --include-saves, which also removes the title's saves.
-Only set-defaults accepts --window-size, --audio and --x87; it records them in
-the title's installed launcher (trackmania-mac defaults), which checks them.
+Only set-defaults accepts --window-size, --audio, --x87, --resolution and
+--frame-rate; it records them in the title's installed launcher (trackmania-mac
+defaults), which checks them. --resolution and --frame-rate need a launcher
+that applies them (launchOptions.presetsReady), and --resolution other than
+game a title whose settings file the hub can change (resolutionSupported).
 Only rename-apps accepts --app-name NAME or --reset-app-name, exactly one of
 them; it renames the title's installed apps (trackmania-mac rename-apps).
 Only import accepts --track-pack on|off, and only for a title with a track pack;
 it sets TRACKMANIA_MAC_TRACK_PACK, which is otherwise never inherited (off).
+install-disc, offered instead of import for a disk-image title that pins its
+disc image (disc-download), takes no flags: it runs `trackmania-mac import
+--download-disc` with the track pack on, since it installs everything.
 No action runs while files of an earlier release wait to move; `migrate` moves
 them (trackmania-mac migrate), and it and `clean` (trackmania-mac clean) are the
 only commands that are not per title.
@@ -35,7 +41,10 @@ from . import snapshot as hub_snapshot
 
 RUNTIME_SOURCES = ("download", "build")
 # set-defaults flags, as `trackmania-mac defaults` takes them.
-LAUNCH_FLAGS = ("--window-size", "--audio", "--x87")
+LAUNCH_FLAGS = ("--window-size", "--audio", "--x87", "--resolution", "--frame-rate")
+# The display presets, which only a launcher of this release applies.
+PRESET_FLAGS = ("--resolution", "--frame-rate")
+LAUNCH_FLAG_NAMES = "--window-size, --audio, --x87, --resolution or --frame-rate"
 CLEAN_KINDS = ("downloads", "runtimes", "logs")
 RUNTIME_ACTIONS = ("install", "install-platform")
 # Runtime inputs the hub never takes from its own environment.
@@ -173,7 +182,7 @@ def run(
     if include_saves and action_id != "uninstall":
         die(f"Action {action_id} does not accept --include-saves.")
     if options and action_id != "set-defaults":
-        die(f"Action {action_id} does not accept --window-size, --audio or --x87.")
+        die(f"Action {action_id} does not accept {LAUNCH_FLAG_NAMES}.")
     if (app_name is not None or reset_app_name) and action_id != "rename-apps":
         die(f"Action {action_id} does not accept --app-name or --reset-app-name.")
     if action_id == "rename-apps":
@@ -207,6 +216,8 @@ def run(
         _exec(cli, ["app"], title_id)
     if action_id == "import":
         _exec(cli, ["import", source], title_id, track_pack=track_pack)  # type: ignore[list-item]  # validated non-empty above
+    if action_id == "install-disc":
+        _exec(cli, ["import", "--download-disc"], title_id, track_pack="on")
     if action_id == "doctor":
         _exec(cli, ["doctor"], title_id)
     if action_id == "diagnostics":
@@ -221,7 +232,7 @@ def run(
 
 def _set_defaults(title: registry.Title, options: typing.Dict[str, str]) -> typing.NoReturn:
     if not options:
-        die("Choose at least one of --window-size, --audio and --x87.")
+        die("Choose at least one of --window-size, --audio, --x87, --resolution and --frame-rate.")
     payload = hub_snapshot.contained_payload(title)
     if payload.get("error"):
         die(f"Title {title.id} has a problem: {payload['error']}")
@@ -230,6 +241,10 @@ def _set_defaults(title: registry.Title, options: typing.Dict[str, str]) -> typi
         die(f"{title.name} has no installed apps yet. Install them first.")
     if not current["editable"]:
         die(current["reason"])
+    if any(flag in options for flag in PRESET_FLAGS) and not current.get("presetsReady"):
+        die(f"Update the {title.name} apps to use the resolution and frame rate settings.")
+    if options.get("--resolution", "game") != "game" and not current.get("resolutionSupported"):
+        die(f"The hub cannot change the resolution of {title.name}; use its settings app.")
     argv = ["defaults"]
     for flag in LAUNCH_FLAGS:
         if flag in options:

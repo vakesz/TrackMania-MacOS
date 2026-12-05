@@ -85,7 +85,8 @@ against that sample's unstressed baseline, not complete context equivalence.
 `config/dxvk.conf` enables asynchronous shader compilation, dynamic-buffer
 caching and device-local constants, and limits the frame queue to one frame.
 Direct buffer mapping is already enabled by the pinned D9VK default. There is
-no forced presentation interval, so the game's vsync setting applies. Shader
+no forced presentation interval, so the game's vsync setting applies unless the
+hub's Frame rate preset sets one (see [Display presets](#display-presets)). Shader
 caches persist in the Wine prefix. Diagnostics are off during ordinary play.
 
 Async compilation can skip draws whose pipelines are not ready, temporarily
@@ -115,7 +116,8 @@ and Microsoft's DirectX installer replaces `d3dx9_31` with a native copy. That
 installer can replace Wine DLLs, and `wineboot --update` does not put them back,
 so installation copies the three files from the runtime into the prefix
 explicitly and Play overrides them to the Wine copies. Other d3dx9 versions stay
-as the installer left them.
+as the installer left them. CoreMod 1.0.12 ships its own `d3dx9_31` and
+`d3dx9_43` copies; the by-name overrides still route both to Wine's builtins.
 
 Prefix setup skips optional Mono and Gecko downloads. DirectX setup treats
 .NET as unavailable because the games use the native components. Setup also points
@@ -194,6 +196,33 @@ mixing. Listen in game to verify those. x87sidecar runs
 with FMA contraction and fast rounding disabled. It uses cooperative attachment;
 no system Rosetta files, privileged service or debugger entitlement is needed.
 
+### Competition Patch and CoreMod downloads
+
+Applies to: Nations and United Forever. Competition Patch 2.0.1, CoreMod 1.0.12
+and the TmForever 2.12.0-compat program are each downloaded from their own
+upstream zip, pinned by zip SHA-256 and main-file SHA-256 in `config/pins.json`
+(keys `tmcomp_*`, `coremod_*` and `tmforever_*`). Competition Patch comes from
+donadigo.com; CoreMod and TmForever come from tomashu.pages.dev, TMLoader's
+product servers.
+
+The TMLoader 1.0.3 bundle supplies only the TMLoader app files (`TMLoader.exe`,
+`sciter.dll`, `ShimRun.exe` and `ui/`). Its bundled `database/TmForever/products/`
+is skipped, and the installer writes TMLoader's `description.yaml` files at
+product and version level itself.
+
+Cached downloads are named `ModLoader-<Slug>-<version>.zip`, for example
+`ModLoader-CompetitionPatch-2.0.1.zip`, `ModLoader-CoreMod-1.0.12.zip` and
+`ModLoader-TmForever-2.12.0-compat.zip`. `clean downloads` and the storage view
+know them.
+
+An existing 1.5.3 install upgrades through the normal update step, which
+replaces the whole ModLoader directory atomically. Mods or profiles added inside
+the TMLoader directory are lost, as before. Saves and the game install are not
+touched. `doctor` and `status` also print the CoreMod version.
+
+Competition Patch 2.0 validates finished runs with an online server, so playing
+needs a working internet connection.
+
 ### OpenAL
 
 Applies to: Nations and United Forever. Only a title whose registry entry sets
@@ -263,6 +292,70 @@ that size; the desktop's title bar shrinks the drawable below the requested
 height, which clips the bottom of the game's fixed-size menu, so the direct
 launch is the default. Fullscreen uses the primary display; on multiple monitors
 set the game's resolution to the primary's.
+
+### Display presets
+
+Applies to: every title for the frame rate with the D9VK renderer; for the
+resolution, the Forever titles and titles whose registry entry sets a
+`game_system_config` (Nations ESWC, Sunrise eXtreme).
+
+The hub's Resolution and Frame rate presets (`TRACKMANIA_MAC_RESOLUTION` and
+`TRACKMANIA_MAC_FRAME_RATE`, see `docs/hub-app.md`) are applied by
+`play_target` in `src/shell/lib/commands/play.sh`, under the prefix lock it
+already holds. Each step only warns when it fails, and the game still starts.
+At their default, `game`, nothing is written: no settings file, no Retina
+mode and no D9VK config of its own.
+
+Resolution. The Wine Mac driver never changes the display mode, so the one
+full-screen size that fills the screen is the display's own. With
+`native` or `retina` and full screen, Play (not the Settings app) runs
+`trackmania_mac.install.display_config`, which reads the main display's
+current mode from CoreGraphics, in points for `native` and pixels for
+`retina`. It writes that size as ScreenSizeFS and sets FullScreen in chunk
+0x0B013001 of the title's `Default.SystemConfig.Gbx`: the text file in the
+game folder for `game_system_config`, or the Forever file in the saves folder
+(`<user_subdir>/Config`). The field order is GBX.NET's CSystemConfigDisplay.
+
+- It walks every chunk by its length and refuses a file it does not fully
+  understand: another header, a compressed body (`BUCR`), a chunk without the
+  skip marker, lengths that do not add up, a missing or repeated display
+  chunk, or bytes after the end. A refused file is not written.
+- Every other byte stays the same; in the text format the two chunk lengths
+  that cover the changed values are recomputed. Sunrise eXtreme's registered
+  key and the master-server login in the same file are never changed, printed
+  or logged.
+- The first write keeps the original as
+  `Default.SystemConfig.Gbx.trackmania-mac-backup` beside it and never replaces
+  an existing backup. The new file is written beside it and renamed into place.
+- While the preset is not `game`, it replaces the full-screen size the game
+  or TrackMania Settings chose at every start.
+
+`retina` also sets `RetinaMode` to `y` in `HKCU\Software\Wine\Mac Driver`
+(the supervisor's `--retina on`). Only when that launch actually wrote the
+value does it create the marker `.trackmania-mac-retina` in the prefix, so a
+`RetinaMode` the user set stays theirs. Any other choice (`--retina off`)
+removes `RetinaMode` only when the marker is there and the value is still
+exactly `y`, and then removes the marker; a value the user changed since is
+left as it is (only the marker goes), and without the marker nothing is
+written. The Mac driver reads this
+value only from that key and expects every process in the prefix to agree, so
+after a change the supervisor waits for the prefix's wineserver to exit before
+it starts the game.
+
+Frame rate. With the D9VK renderer, a value other than `game` makes Play use
+`.trackmania-mac-dxvk.conf` in the prefix, written by
+`trackmania_mac.session.dxvk_config` from `config/dxvk.conf` with these lines
+before its first `[executable]` section:
+
+| Preset | Options |
+| --- | --- |
+| `display` | `d3d9.presentInterval = 1` |
+| `60` | `d3d9.presentInterval = 1`, `d3d9.maxFrameRate = 60` |
+| `unlimited` | `d3d9.presentInterval = 0` |
+
+A `DXVK_CONFIG_FILE` set in the environment wins, with a warning. Whether
+`display` reaches 120 Hz on a ProMotion display depends on MoltenVK and the
+Mac driver and has not been measured.
 
 The two apps carry the game's own icon, extracted at install time from the
 installed `TmForever.exe` by `src/python/trackmania_mac/app/icon.py` using Python's standard library,

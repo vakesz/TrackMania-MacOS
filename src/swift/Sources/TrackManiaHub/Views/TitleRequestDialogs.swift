@@ -7,31 +7,20 @@ struct TitleRequestDialogs: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .sheet(item: installRequest) { request in
+                if case let .install(action, title) = request {
+                    InstallSheet(
+                        content: InstallSheetContent(
+                            action: action, title: title,
+                            noticeDue: InstallNotices.needsAcknowledgement(title, defaults: model.defaults)),
+                        onInstall: { model.resolveInstall($0, action: action, title: title) },
+                        onCancel: { model.dismissRequest() })
+                }
+            }
             .sheet(item: renameRequest) { request in
                 if case let .renameApps(title, names) = request {
                     RenameAppsSheet(names: names) { model.resolveRename($0, title: title) }
                 }
-            }
-            .confirmationDialog(
-                "Install the Wine runtime",
-                isPresented: presented { if case .chooseRuntime = $0 { true } else { false } },
-                titleVisibility: .visible,
-                presenting: model.pendingRequest
-            ) { request in
-                if case let .chooseRuntime(action, title) = request {
-                    Button("Download Prebuilt (Recommended)") {
-                        model.resolveRuntime(.download, action: action, title: title)
-                    }
-                    Button("Build from Source") {
-                        model.resolveRuntime(.build, action: action, title: title)
-                    }
-                }
-                Button("Cancel", role: .cancel) { model.dismissRequest() }
-            } message: { _ in
-                Text("Downloading fetches the verified runtime for this release and takes a few minutes. "
-                    + "Building from source clones this hub's exact source and the pinned upstream projects, "
-                    + "then compiles them; it needs Xcode, Rosetta 2 and Homebrew, can take hours, "
-                    + "and removes its build files when it succeeds.")
             }
             .confirmationDialog(
                 "Uninstall \(model.pendingRequest?.title.name ?? "")?",
@@ -52,6 +41,12 @@ struct TitleRequestDialogs: ViewModifier {
             } message: { request in
                 Text(HubUIText.uninstall(request.title))
             }
+    }
+
+    private var installRequest: Binding<TitleRequest?> {
+        Binding(
+            get: { if case .install = model.pendingRequest { model.pendingRequest } else { nil } },
+            set: { if $0 == nil { model.dismissRequest() } })
     }
 
     private var renameRequest: Binding<TitleRequest?> {
@@ -90,7 +85,7 @@ struct TitleCommandItems: View {
 
     @ViewBuilder
     private func item(_ command: TitleCommand) -> some View {
-        let button = Button(command.label, role: command.isDestructive ? .destructive : nil) {
+        let button = Button(command.label(for: title), role: command.isDestructive ? .destructive : nil) {
             model.perform(command, for: title)
             onPerform()
         }

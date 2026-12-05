@@ -31,6 +31,11 @@ enum TitleCommand: Equatable, Identifiable {
         }
     }
 
+    /// The menu item text for a title; the Settings app item is named after the title's own app.
+    func label(for title: HubTitle) -> String {
+        self == .openSettings ? title.openSettingsMenuLabel : label
+    }
+
     var isDestructive: Bool {
         if case let .action(action) = self { return action.kind == .destructive }
         return false
@@ -71,13 +76,13 @@ struct TitleMenu: Equatable {
 /// A request that waits for the player's answer. It carries its title, so a dialog started
 /// from a row that is not selected acts on that row.
 enum TitleRequest: Identifiable, Equatable {
-    case chooseRuntime(HubAction, HubTitle)
+    case install(HubAction, HubTitle)
     case uninstall(HubAction, HubTitle)
     case renameApps(HubTitle, HubAppNames)
 
     var id: String {
         switch self {
-        case let .chooseRuntime(action, title): "runtime-\(action.id)-\(title.id)"
+        case let .install(action, title): "install-\(action.id)-\(title.id)"
         case let .uninstall(action, title): "uninstall-\(action.id)-\(title.id)"
         case let .renameApps(_, names): "rename-\(names.name)-\(title.id)"
         }
@@ -85,12 +90,21 @@ enum TitleRequest: Identifiable, Equatable {
 
     var title: HubTitle {
         switch self {
-        case let .chooseRuntime(_, title), let .uninstall(_, title), let .renameApps(title, _): title
+        case let .install(_, title), let .uninstall(_, title), let .renameApps(title, _): title
         }
     }
 }
 
 extension HubTitle {
+    /// The detail page's button label for the Settings app. Titles with their own app name it.
+    var settingsButtonLabel: String {
+        settingsLabel == "Settings" ? String(localized: "Settings") : String(localized: "Open \(settingsLabel)")
+    }
+
+    var openSettingsMenuLabel: String {
+        settingsLabel == "Settings" ? String(localized: "Open Settings App") : String(localized: "Open \(settingsLabel)")
+    }
+
     /// The button beside Play: Register Player Key while the key is missing, else the Settings app.
     var settingsCommand: TitleCommand? {
         if registerKeyTarget != nil { return .registerKey }
@@ -194,16 +208,26 @@ extension HubViewModel {
             chooseImportSource(for: title, action: action)
         } else if action.kind == .destructive {
             pendingRequest = .uninstall(action, title)
-        } else if title.needsRuntimeChoice(for: action) {
-            pendingRequest = .chooseRuntime(action, title)
+        } else if needsInstallSheet(action, for: title) {
+            pendingRequest = .install(action, title)
         } else {
             run(action, for: title)
         }
     }
 
-    func resolveRuntime(_ source: RuntimeSource, action: HubAction, title: HubTitle) {
+    /// The install sheet asks what the backend flagged (runtime, Openplanet) and shows the title's
+    /// sign-in notice once per text.
+    func needsInstallSheet(_ action: HubAction, for title: HubTitle) -> Bool {
+        title.needsRuntimeChoice(for: action) || action.openplanetChoice
+            || InstallNotices.needsAcknowledgement(title, defaults: defaults)
+    }
+
+    /// Runs the install with the sheet's answers and remembers the notice as read.
+    func resolveInstall(_ choices: InstallChoices, action: HubAction, title: HubTitle) {
         pendingRequest = nil
-        run(action, for: title, runtime: source)
+        InstallNotices.acknowledge(title, defaults: defaults)
+        run(action, for: title, runtime: action.runtimeChoice ? choices.runtime : nil,
+            openplanet: action.openplanetChoice ? choices.openplanet : nil)
     }
 
     func resolveUninstall(_ choice: UninstallChoice, action: HubAction, title: HubTitle) {

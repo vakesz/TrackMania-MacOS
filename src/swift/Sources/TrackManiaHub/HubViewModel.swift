@@ -113,7 +113,7 @@ final class HubViewModel: ObservableObject {
     var appOpener: @MainActor (URL) async throws -> Void = HubViewModel.openWithWorkspace
 
     private let backend: HubBackend?
-    private let defaults: UserDefaults
+    let defaults: UserDefaults
 
     init(backend: HubBackend? = nil, defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -180,7 +180,8 @@ final class HubViewModel: ObservableObject {
     /// `label` names the chosen dialog button in the activity card and notifications.
     func run(_ action: HubAction, for title: HubTitle, source: URL? = nil, runtime: RuntimeSource? = nil,
              includeSaves: Bool = false, label: String? = nil, opensReportForm: Bool = false,
-             appName: String? = nil, resetAppName: Bool = false, trackPack: Bool? = nil) {
+             appName: String? = nil, resetAppName: Bool = false, trackPack: Bool? = nil,
+             openplanet: Bool? = nil) {
         guard let backend, runningAction == nil else { return }
         stopWatchingCDKey()
         if action.kind == .install || action.kind == .import { Notifier.requestAuthorizationOnce() }
@@ -200,7 +201,7 @@ final class HubViewModel: ObservableObject {
         message = nil
         resetLog()
         let flags = Self.echoedFlags(runtime: runtime, includeSaves: includeSaves, appName: appName,
-                                     resetAppName: resetAppName, trackPack: trackPack)
+                                     resetAppName: resetAppName, trackPack: trackPack, openplanet: openplanet)
         enqueue("$ trackmania-mac hub run \(title.id) \(action.id)\(flags)\n")
         Task { [weak self] in
             guard let self else { return }
@@ -210,7 +211,7 @@ final class HubViewModel: ObservableObject {
                 output = try await backend.run(titleID: title.id, actionID: action.id, source: source, runtime: runtime,
                                                includeSaves: includeSaves, appName: appName,
                                                resetAppName: resetAppName, trackPack: trackPack,
-                                               handle: handle) { [weak self] chunk in
+                                               openplanet: openplanet, handle: handle) { [weak self] chunk in
                     Task { @MainActor [weak self] in
                         guard self?.activityToken == token else { return }
                         self?.enqueue(chunk)
@@ -350,13 +351,14 @@ extension HubViewModel {
     /// The flags a run echoes in its log line. Built piece by piece: one long
     /// expression timed out the type checker on CI.
     static func echoedFlags(runtime: RuntimeSource?, includeSaves: Bool, appName: String?,
-                            resetAppName: Bool, trackPack: Bool?) -> String {
+                            resetAppName: Bool, trackPack: Bool?, openplanet: Bool? = nil) -> String {
         var flags = ""
         if let runtime { flags += " --runtime \(runtime.rawValue)" }
         if includeSaves { flags += " --include-saves" }
         if let appName { flags += " --app-name=\(appName)" }
         if resetAppName { flags += " --reset-app-name" }
         if let trackPack { flags += trackPack ? " --track-pack on" : " --track-pack off" }
+        if let openplanet { flags += openplanet ? " --openplanet on" : " --openplanet off" }
         return flags
     }
 
@@ -399,7 +401,7 @@ extension HubViewModel {
             panel.allowedContentTypes = [.zip]
             panel.message = String(localized: "Choose the game's .zip archive")
             panel.prompt = String(localized: "Install")
-        case .online, .onlineRetail, .onlineTrial, .diskImage, .unknown, nil:
+        case .online, .onlineRetail, .onlineTrial, .diskImage, .ubisoftConnect, .unknown, nil:
             // The backend mounts a disc image and finds the setup in a disc folder.
             panel.canChooseDirectories = true
             panel.canChooseFiles = true

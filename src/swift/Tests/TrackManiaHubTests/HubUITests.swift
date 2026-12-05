@@ -34,8 +34,8 @@ final class HubUITests: XCTestCase {
         XCTAssertEqual(title.moreActionGroups.maintenance, [verify])
     }
 
-    func testFirstActionIsPrimaryFallbackAndEmptyHasNone() {
-        XCTAssertEqual(HubTitle(id: "t", name: "T", actions: [verify]).primaryControl, .action(verify))
+    func testNoPrimaryActionLeavesTheSettingsAppAsMainControl() {
+        XCTAssertNil(HubTitle(id: "t", name: "T", actions: [verify]).primaryControl)
         XCTAssertNil(HubTitle(id: "t", name: "T").primaryControl)
     }
 

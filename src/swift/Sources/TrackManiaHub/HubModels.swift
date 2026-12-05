@@ -44,8 +44,8 @@ enum TitleStatus: TolerantStringEnum {
 }
 
 enum InstallerKind: TolerantStringEnum {
-    case online, onlineRetail, onlineTrial, steamCopy, diskImage, archive, unknown(String)
-    static let known: [InstallerKind] = [.online, .onlineRetail, .onlineTrial, .steamCopy, .diskImage, .archive]
+    case online, onlineRetail, onlineTrial, steamCopy, diskImage, archive, ubisoftConnect, unknown(String)
+    static let known: [InstallerKind] = [.online, .onlineRetail, .onlineTrial, .steamCopy, .diskImage, .archive, .ubisoftConnect]
     init(unknown raw: String) { self = .unknown(raw) }
     var rawValue: String {
         switch self {
@@ -55,6 +55,7 @@ enum InstallerKind: TolerantStringEnum {
         case .steamCopy: "steam-copy"
         case .diskImage: "disk-image"
         case .archive: "archive"
+        case .ubisoftConnect: "ubisoft-connect"
         case let .unknown(raw): raw
         }
     }
@@ -270,6 +271,45 @@ struct HubLink: Decodable, Equatable {
     }
 }
 
+/// A one-time note shown before the install, with a page to read more.
+struct HubInstallNotice: Decodable, Equatable {
+    let text: String
+    let url: String?
+
+    /// The page to open; only an https URL is used.
+    var destination: URL? {
+        guard let url, let parsed = URL(string: url), parsed.scheme == "https", parsed.host != nil else { return nil }
+        return parsed
+    }
+
+    init(text: String, url: String? = nil) {
+        self.text = text
+        self.url = url
+    }
+
+    private enum CodingKeys: String, CodingKey { case text, url }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        text = try c.decode(String.self, forKey: .text)
+        url = (try? c.decodeIfPresent(String.self, forKey: .url)) ?? nil
+    }
+}
+
+/// The player's current Openplanet choice for a title that offers it.
+struct HubOpenplanet: Decodable, Equatable {
+    let enabled: Bool
+
+    init(enabled: Bool) { self.enabled = enabled }
+
+    private enum CodingKeys: String, CodingKey { case enabled }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? true
+    }
+}
+
 /// Community tracks the backend can add when the title is imported.
 struct HubTrackPack: Decodable, Equatable {
     /// How the tracks are named, such as "about 9,000 community tracks".
@@ -306,6 +346,12 @@ struct HubTitle: Decodable, Equatable, Identifiable {
     let sourceSize: Int64?
     /// Community tracks import can add; nil when the title has none.
     let trackPack: HubTrackPack?
+    /// Button label of the Settings app ("Settings", or "Ubisoft Connect" for a title that uses it).
+    let settingsLabel: String
+    /// Shown once before the install; nil when the title has none.
+    let installNotice: HubInstallNotice?
+    /// Non-nil when the title offers Openplanet; `enabled` is the player's current choice.
+    let openplanet: HubOpenplanet?
     /// Short names of what the install adds to the base game, such as "CoreMod 1.0.12".
     let includes: [String]
     let locations: HubLocations?
@@ -322,6 +368,7 @@ struct HubTitle: Decodable, Equatable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, name, shortName, status, releaseDate, notes, link, cdKeyHelp, installerNote, engine, kind, icon, iconSource, error
+        case settingsLabel, installNotice, openplanet
         case requiresSerial, sourceSize, trackPack, includes, locations, sessionActive, state, apps, removal, actions, launchOptions, appNames
     }
 
@@ -338,6 +385,10 @@ struct HubTitle: Decodable, Equatable, Identifiable {
             .flatMap(URL.init(string:)).flatMap { $0.scheme == "https" ? $0 : nil }
         installerNote = (try? c.decodeIfPresent(String.self, forKey: .installerNote)).flatMap { $0 }
             .flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+        settingsLabel = ((try? c.decodeIfPresent(String.self, forKey: .settingsLabel)) ?? nil)
+            .flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } ?? "Settings"
+        installNotice = (try? c.decodeIfPresent(HubInstallNotice.self, forKey: .installNotice)) ?? nil
+        openplanet = (try? c.decodeIfPresent(HubOpenplanet.self, forKey: .openplanet)) ?? nil
         engine = try? c.decodeIfPresent(String.self, forKey: .engine)
         kind = try? c.decodeIfPresent(InstallerKind.self, forKey: .kind)
         icon = try? c.decodeIfPresent(String.self, forKey: .icon)
@@ -359,7 +410,9 @@ struct HubTitle: Decodable, Equatable, Identifiable {
 
     init(id: String, name: String, shortName: String? = nil, status: TitleStatus = .supported,
          releaseDate: String? = nil, notes: String = "", link: HubLink? = nil, cdKeyHelp: URL? = nil,
-         installerNote: String? = nil, engine: String? = nil, kind: InstallerKind? = nil, icon: String? = nil,
+         installerNote: String? = nil, settingsLabel: String = "Settings",
+         installNotice: HubInstallNotice? = nil, openplanet: HubOpenplanet? = nil,
+         engine: String? = nil, kind: InstallerKind? = nil, icon: String? = nil,
          iconSource: IconSource? = nil, error: String? = nil, requiresSerial: Bool? = nil,
          sourceSize: Int64? = nil, trackPack: HubTrackPack? = nil, includes: [String] = [],
          locations: HubLocations? = nil,
@@ -368,7 +421,8 @@ struct HubTitle: Decodable, Equatable, Identifiable {
          removal: HubRemoval? = nil, actions: [HubAction] = [], launchOptions: HubLaunchOptions? = nil,
          appNames: HubAppNames? = nil) {
         self.id = id; self.name = name; self.shortName = shortName; self.status = status
-        self.releaseDate = releaseDate; self.notes = notes; self.link = link; self.cdKeyHelp = cdKeyHelp; self.installerNote = installerNote; self.engine = engine; self.kind = kind; self.icon = icon
+        self.releaseDate = releaseDate; self.notes = notes; self.link = link; self.cdKeyHelp = cdKeyHelp; self.installerNote = installerNote; self.settingsLabel = settingsLabel
+        self.installNotice = installNotice; self.openplanet = openplanet; self.engine = engine; self.kind = kind; self.icon = icon
         self.iconSource = iconSource; self.error = error; self.requiresSerial = requiresSerial
         self.sourceSize = sourceSize; self.trackPack = trackPack; self.includes = includes; self.locations = locations; self.sessionActive = sessionActive
         self.state = state; self.apps = apps; self.removal = removal; self.actions = actions
@@ -464,13 +518,17 @@ struct HubInstallationState: Decodable, Equatable {
     var settingsApp: HubProbe?
     /// Present only for titles whose registry entry has a cd_key_* field.
     var cdKey: HubProbe?
+    /// Present only for titles that sign in through Ubisoft Connect.
+    var connect: HubProbe?
+    /// Present only while the title offers Openplanet and the player chose it.
+    var openplanet: HubProbe?
 
     static let empty = HubInstallationState()
 
     init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case runtime, prefix, directx, renderer, game, gameApp, settingsApp, cdKey
+        case runtime, prefix, directx, renderer, game, gameApp, settingsApp, cdKey, connect, openplanet
     }
 
     init(from decoder: Decoder) throws {
@@ -483,6 +541,8 @@ struct HubInstallationState: Decodable, Equatable {
         gameApp = try? c.decodeIfPresent(HubProbe.self, forKey: .gameApp)
         settingsApp = try? c.decodeIfPresent(HubProbe.self, forKey: .settingsApp)
         cdKey = try? c.decodeIfPresent(HubProbe.self, forKey: .cdKey)
+        connect = try? c.decodeIfPresent(HubProbe.self, forKey: .connect)
+        openplanet = try? c.decodeIfPresent(HubProbe.self, forKey: .openplanet)
     }
 }
 
@@ -507,15 +567,24 @@ extension HubTitle {
     }
 
     var summary: [InstallationItem] {
+        // DirectX and renderer are listed for every title that reports them. A title that signs in
+        // through Connect reports neither, and its list leaves them out instead of showing them red.
+        let legacyProbes = state.connect == nil
         var items = [
             item(String(localized: "Runtime"), "shippingbox", state.runtime),
-            item(String(localized: "Wine prefix"), "folder", state.prefix),
-            item(String(localized: "DirectX"), "cube", state.directx),
-            item(String(localized: "Renderer"), "display", state.renderer),
-            item(String(localized: "Game files"), "gamecontroller", state.game),
-            item(String(localized: "Game app"), "play.rectangle", state.gameApp),
-            item(String(localized: "Settings app"), "gearshape", state.settingsApp)
+            item(String(localized: "Wine prefix"), "folder", state.prefix)
         ]
+        if let connect = state.connect { items.append(item(String(localized: "Ubisoft Connect"), "bag", connect)) }
+        if state.directx != nil || legacyProbes {
+            items.append(item(String(localized: "DirectX"), "cube", state.directx))
+        }
+        if state.renderer != nil || legacyProbes {
+            items.append(item(String(localized: "Renderer"), "display", state.renderer))
+        }
+        items.append(item(String(localized: "Game files"), "gamecontroller", state.game))
+        if let openplanet = state.openplanet { items.append(item(String(localized: "Openplanet"), "puzzlepiece", openplanet)) }
+        items.append(item(String(localized: "Game app"), "play.rectangle", state.gameApp))
+        items.append(item(String(localized: "\(settingsLabel) app"), "gearshape", state.settingsApp))
         if let cdKey = state.cdKey { items.append(item(String(localized: "CD key"), "key", cdKey)) }
         return items
     }
@@ -598,16 +667,20 @@ struct HubAction: Decodable, Equatable, Identifiable {
     let kind: ActionKind
     /// The hub asks where the runtime comes from before running it (`--runtime`).
     let runtimeChoice: Bool
+    /// The hub offers "Also install Openplanet" before running it (`--openplanet`).
+    let openplanetChoice: Bool
 
-    init(id: String, label: String, primary: Bool = false, kind: ActionKind, runtimeChoice: Bool = false) {
+    init(id: String, label: String, primary: Bool = false, kind: ActionKind, runtimeChoice: Bool = false,
+         openplanetChoice: Bool = false) {
         self.id = id
         self.label = label
         self.primary = primary
         self.kind = kind
         self.runtimeChoice = runtimeChoice
+        self.openplanetChoice = openplanetChoice
     }
 
-    private enum CodingKeys: String, CodingKey { case id, label, primary, kind, runtimeChoice }
+    private enum CodingKeys: String, CodingKey { case id, label, primary, kind, runtimeChoice, openplanetChoice }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -616,6 +689,7 @@ struct HubAction: Decodable, Equatable, Identifiable {
         primary = (try? c.decodeIfPresent(Bool.self, forKey: .primary)) ?? false
         kind = (try? c.decodeIfPresent(ActionKind.self, forKey: .kind)) ?? .unknown("")
         runtimeChoice = (try? c.decodeIfPresent(Bool.self, forKey: .runtimeChoice)) ?? false
+        openplanetChoice = (try? c.decodeIfPresent(Bool.self, forKey: .openplanetChoice)) ?? false
     }
 }
 
@@ -663,7 +737,8 @@ extension HubTitle {
     /// uninstall); otherwise the backend's primary (or first) action.
     var primaryControl: PrimaryControl? {
         if state.gameApp?.ready == true, state.game?.ready == true { return .play }
-        return (actions.first(where: \.primary) ?? actions.first).map(PrimaryControl.action)
+        // Without a primary action the Settings app button leads (a title whose first step is Connect).
+        return actions.first(where: \.primary).map(PrimaryControl.action)
     }
 
     /// Everything that is not the prominent button, grouped for the More menu.
@@ -688,6 +763,7 @@ extension HubTitle {
         case .steamCopy: String(localized: "Steam copy")
         case .diskImage: String(localized: "Retail disk")
         case .archive: String(localized: "Zip archive")
+        case .ubisoftConnect: String(localized: "Ubisoft Connect")
         case .unknown, nil: nil
         }
     }

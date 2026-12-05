@@ -144,7 +144,7 @@ final class TitleCommandTests: XCTestCase {
         let install = HubAction(id: "install", label: "Install", primary: true, kind: .install, runtimeChoice: true)
         let title = HubTitle(id: "t", name: "T", actions: [install])
         model.request(install, for: title)
-        XCTAssertEqual(model.pendingRequest, .chooseRuntime(install, title))
+        XCTAssertEqual(model.pendingRequest, .install(install, title))
         // A second request waits until the first one is answered.
         model.request(verify, for: title)
         XCTAssertNil(model.lastRun)
@@ -190,5 +190,53 @@ final class TitleCommandTests: XCTestCase {
         XCTAssertEqual(model.selectedTitle?.id, "t")
         model.selectedTitleID = nil
         XCTAssertEqual(model.selectedTitle?.id, "t")
+    }
+}
+
+/// Nothing about a title that is not a Connect title may change which control leads.
+@MainActor
+final class PrimaryControlTests: XCTestCase {
+    private let install = HubAction(id: "install", label: "Install", primary: true, kind: .install)
+    private let uninstall = HubAction(id: "uninstall", label: "Uninstall…", kind: .destructive)
+    private let apps = HubAction(id: "apps", label: "Create Apps", primary: true, kind: .apps)
+    private let reinstall = HubAction(id: "install", label: "Reinstall", kind: .install)
+    private let appPaths = HubApps(game: "/Apps/Game.app", settings: "/Apps/Settings.app")
+
+    func testFullyInstalledNationsForeverPlays() {
+        let title = HubTitle(id: "tmnf", name: "N", state: HubInstallationState(game: true, gameApp: true, settingsApp: true),
+                             apps: appPaths, actions: [reinstall, uninstall])
+        XCTAssertEqual(title.primaryControl, .play)
+        XCTAssertEqual(title.menu(locationExists: true).main, [.play, .openSettings])
+    }
+
+    func testPartlyInstalledNationsForeverLeadsWithItsPrimaryAction() {
+        let title = HubTitle(id: "tmnf", name: "N", state: HubInstallationState(), actions: [install, uninstall])
+        XCTAssertEqual(title.primaryControl, .action(install))
+        let partly = HubTitle(id: "tmnf", name: "N", state: HubInstallationState(game: true),
+                              actions: [install, uninstall])
+        XCTAssertEqual(partly.primaryControl, .action(install))
+    }
+
+    func testImportedTitleNeedingAppsLeadsWithTheAppsAction() {
+        let title = HubTitle(id: "tmu", name: "U", state: HubInstallationState(game: true),
+                             actions: [reinstall, apps, uninstall])
+        XCTAssertEqual(title.primaryControl, .action(apps))
+        XCTAssertEqual(title.menu(locationExists: true).main, [.action(apps)])
+    }
+
+    func testOnlyATitleWithoutAPrimaryActionHandsOverToSettings() {
+        let ready = HubInstallationState(settingsApp: true)
+        let title = HubTitle(id: "c", name: "C", state: ready, apps: appPaths, actions: [reinstall, uninstall])
+        XCTAssertNil(title.primaryControl)
+        XCTAssertEqual(title.menu(locationExists: false).main, [.openSettings])
+    }
+
+    func testSettingsLabelNamesTheButtonAndMenuItem() {
+        let plain = HubTitle(id: "t", name: "T")
+        XCTAssertEqual(plain.settingsButtonLabel, "Settings")
+        XCTAssertEqual(TitleCommand.openSettings.label(for: plain), "Open Settings App")
+        let connect = HubTitle(id: "c", name: "C", settingsLabel: "Ubisoft Connect")
+        XCTAssertEqual(connect.settingsButtonLabel, "Open Ubisoft Connect")
+        XCTAssertEqual(TitleCommand.openSettings.label(for: connect), "Open Ubisoft Connect")
     }
 }

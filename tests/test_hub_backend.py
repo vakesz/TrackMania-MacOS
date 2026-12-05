@@ -410,6 +410,11 @@ class HubBackendTests(unittest.TestCase):
             self.assertEqual(found["tmu"]["iconSource"], "game")
             self.assertEqual(found["tmu"]["icon"], str(support / "icons/tmu.icns"))
             self.assertEqual(found["tmnf"]["iconSource"], "bundled")
+            # tm-original opts out of its executable's icon, so a cached one is ignored.
+            (support / "icons/tm-original.icns").write_bytes(b"icns")
+            original = titles()["tm-original"]
+            self.assertEqual(original["iconSource"], "bundled")
+            self.assertEqual(Path(original["icon"]).parent, ROOT / "assets/titles")
 
     def test_run_validates_only_the_target_title(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Per-title icon cache: ${TRACKMANIA_MAC_SUPPORT}/icons/<id>.icns is extracted from the
 # locally installed game executable, so nothing of Nadeo's is redistributed.
-# Until it exists, app wrappers fall back to the project's own bundled artwork.
+# Until it exists (or always, when the registry sets game_icon false), app wrappers fall back to the project's own bundled artwork.
 
 # icon_tool ARGS... — run trackmania_mac.app.icon without any operation-lock descriptor.
 # A leaked copy of either token would keep the prefix or app lock alive after
@@ -24,6 +24,8 @@ icon_tool() (
 ensure_title_icon() {
   local icons="${TRACKMANIA_MAC_SUPPORT}/icons" cache work
   cache="${icons}/${TRACKMANIA_MAC_TITLE}.icns"
+  # A title whose executable icon is unusable (registry game_icon false) never extracts one.
+  test "${TRACKMANIA_MAC_TITLE_GAME_ICON:-true}" = false && return 0
   test -f "$GAME_EXE" || return 0
   if test -f "$cache" && test ! -L "$cache" && test ! "$GAME_EXE" -nt "$cache"; then
     return 0

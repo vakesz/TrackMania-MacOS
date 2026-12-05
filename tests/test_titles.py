@@ -1006,6 +1006,18 @@ class RegistryValidationTests(unittest.TestCase):
         self.assertEqual(extreme.installer_note, "")
         self.assertEqual(self.registry.get("tmnf").installer_note, "")
 
+    def test_game_icon_defaults_to_true_and_must_be_a_bool(self):
+        data = {key: value for key, value in self.data.items() if key != "game_icon"}
+        self.assertIs(self.registry._validate(data, Path("/x/tmu.json")).game_icon, True)
+        self.assertIs(self.validate(game_icon=False).game_icon, False)
+        for bad in (None, "no", 0, ""):
+            with self.assertRaisesRegex(
+                self.registry.RegistryError, "game_icon must be true or false"
+            ):
+                self.validate(game_icon=bad)
+        shipped = {title.id: title.game_icon for title in self.registry.load_all(TITLES)}
+        self.assertEqual({key for key, value in shipped.items() if not value}, {"tm-original"})
+
     def test_cd_key_in_system_config_is_a_registry_fact_of_serial_titles(self):
         data = {key: value for key, value in self.data.items() if key != "cd_key_in_nadeo_ini"}
         data["cd_key_in_system_config"] = True

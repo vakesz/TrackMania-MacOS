@@ -23,12 +23,13 @@ publish_file() {
 }
 
 # resolve_app_icon — print a temporary .icns for the wrappers: the cached game
-# icon, else the bundled artwork converted once, else nothing.
+# icon (unless the registry sets game_icon false), else the bundled artwork
+# converted once, else nothing.
 resolve_app_icon() {
   local cache="${TRACKMANIA_MAC_SUPPORT}/icons/${TRACKMANIA_MAC_TITLE}.icns"
   local bundled="${TRACKMANIA_MAC_PROJECT_DIR}/assets/titles/${TRACKMANIA_MAC_TITLE}.png" out
   out="$(mktemp "${TMPDIR:-/tmp}/trackmania-mac-icon.XXXXXX")" || return 0
-  if test -f "$cache" && test ! -L "$cache" && cp "$cache" "$out"; then
+  if test "${TRACKMANIA_MAC_TITLE_GAME_ICON:-true}" != false && test -f "$cache" && test ! -L "$cache" && cp "$cache" "$out"; then
     printf '%s\n' "$out"
   elif test -f "$bundled" && icon_tool --from-png "$bundled" "$out" 2>/dev/null && test -s "$out"; then
     printf '%s\n' "$out"

@@ -19,6 +19,7 @@
   "user_subdir": "TrackMania",
   "save_dirs": ["TrackMania"],
   "needs_tmloader": false,
+  "game_icon": false,
   "source_url": "https://archive.org/download/trackmania-original-win10-community-repack/TrackMania_Win_EN_Win10-Community-Repack.zip",
   "source_sha256": "123d63fc4e68c631314c3782ec4e7b030e07dc4260f2e0ff5c73cbc874cf214a",
   "source_size": 428723317,

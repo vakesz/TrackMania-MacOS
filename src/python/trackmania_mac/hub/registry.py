@@ -121,6 +121,9 @@ _FIELDS: typing.Tuple[_Field, ...] = (
     _Field("user_subdir", "name", True),
     _Field("save_dirs", "names", True),
     _Field("needs_tmloader", "bool", True),
+    # False when the executable's own icon is unusable (TrackMania Original: a white
+    # logo on transparency): the hub and apps then use assets/titles/<id>. Default true.
+    _Field("game_icon", "bool", False),
     _Field("source_url", "url", False),
     _Field("source_sha256", "sha", False),
     _Field("source_size", "size", False),
@@ -345,6 +348,7 @@ class Title(typing.NamedTuple):
     user_subdir: str
     save_dirs: typing.Tuple[str, ...]
     needs_tmloader: bool
+    game_icon: bool
     source_url: typing.Optional[str]
     source_sha256: typing.Optional[str]
     source_size: typing.Optional[int]
@@ -786,7 +790,11 @@ def _validate(data: object, path: pathlib.Path) -> Title:
     values: typing.Dict[str, object] = {
         field.name: _check_value(field, data[field.name], path)
         if field.name in data
-        else {"notes": "", "downloads": (), "file_names": (), "subpaths": ()}.get(field.kind)
+        else (
+            True
+            if field.name == "game_icon"
+            else {"notes": "", "downloads": (), "file_names": (), "subpaths": ()}.get(field.kind)
+        )
         for field in _FIELDS
     }
 

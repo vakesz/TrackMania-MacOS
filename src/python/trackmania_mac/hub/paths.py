@@ -103,6 +103,8 @@ class TitlePaths(typing.NamedTuple):
     app_base_default: str = ""
     app_name_custom: bool = False
     app_name_problem: typing.Optional[str] = None
+    # False: the executable's icon is unusable, so only the bundled art is used (registry game_icon).
+    game_icon: bool = True
 
     @property
     def icon(self) -> pathlib.Path:
@@ -114,8 +116,8 @@ class TitlePaths(typing.NamedTuple):
         return registry.project_dir() / "assets" / "titles" / f"{self.title_id}.{suffix}"
 
     def resolve_icon(self) -> typing.Tuple[typing.Optional[pathlib.Path], typing.Optional[str]]:
-        """Game icon, else bundled PNG, else bundled SVG, as (path, source)."""
-        if self.icon.is_file():
+        """Game icon (unless the title opts out), else bundled PNG, else SVG, as (path, source)."""
+        if self.game_icon and self.icon.is_file():
             return self.icon, "game"
         for suffix in ("png", "svg"):
             candidate = self.bundled_icon(suffix)
@@ -177,6 +179,7 @@ def compute(title: registry.Title) -> TitlePaths:
         app_base_default=app_names.default_base(title),
         app_name_custom=current.custom,
         app_name_problem=current.problem,
+        game_icon=title.game_icon,
     )
 
 

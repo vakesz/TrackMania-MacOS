@@ -97,6 +97,10 @@ extracted from the locally installed game executable
 (`icons/<id>.icns` in the data folder, `~/Library/TrackManiaMacOS`; never
 redistributed),
 then the project's own artwork as a PNG, then as an SVG (`assets/titles/<id>`).
+A title whose registry entry sets `game_icon` to `false` (TrackMania Original,
+whose executable icon is a white logo on transparency) never uses the extracted
+icon, even when one is cached, and its Game and Settings apps use the project's
+artwork too.
 Clients should load either format; `iconSource` only says whether the art is the
 game's own. Each title also installs its own launcher support directory,
 `launchers/<id>` in the data folder, so installing one title's apps never

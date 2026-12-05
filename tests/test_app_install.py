@@ -1,3 +1,4 @@
+import json
 import os
 import plistlib
 from pathlib import Path
@@ -394,6 +395,29 @@ main setup"""
         (self.home / "support/icons/tmnf.icns").write_bytes(b"icns-game")
         self.assertEqual(self.run_app().returncode, 0)
         self.assertEqual((self.app / "Contents/Resources/AppIcon.icns").read_bytes(), b"icns-game")
+
+    def test_title_without_game_icon_never_extracts_and_uses_bundled_artwork(self):
+        self.stub_icon_tool()
+        config = self.project / "config/titles/tmnf.json"
+        data = json.loads(config.read_text())
+        data["game_icon"] = False
+        config.write_text(json.dumps(data))
+        art = self.project / "assets/titles"
+        art.mkdir(parents=True)
+        (art / "tmnf.png").write_bytes(b"png")
+        # A stale cache from before the title opted out is ignored, not deleted.
+        cache = self.home / "support/icons/tmnf.icns"
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_bytes(b"icns-stale")
+        self.assertEqual(self.run_app().returncode, 0)
+        for app in (self.app, self.settings):
+            self.assertEqual(
+                (app / "Contents/Resources/AppIcon.icns").read_bytes(), b"icns-converted"
+            )
+        self.assertEqual(cache.read_bytes(), b"icns-stale")
+        cache.unlink()
+        self.assertEqual(self.run_app().returncode, 0)
+        self.assertFalse(cache.exists())
 
 
 class AppRenameTests(unittest.TestCase):

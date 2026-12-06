@@ -191,3 +191,57 @@ title's `source_url`).
     24687 into the saves folder's `GameData/Tracks/Challenges/Downloaded` and
     skips the rest. The tracks it unpacks are about 129 MB.
 - See [TrackMania Original](runtime.md#trackmania-original) for what the import does.
+
+## Unpinned downloads
+
+Trackmania (2020) installs two programs whose vendors publish a "latest" file
+that changes without notice, so the registry and `config/pins.json` cannot pin a
+hash for them. They are the only downloads in the hub that are not pinned.
+Everything else on this page is trusted only through a pinned size and hash.
+
+The hub checks these two before it runs them. The download must come over https,
+and every redirect too, from a host on a short list in
+`src/python/trackmania_mac/install/unpinned.py`; the file must be a Windows
+program; and, for a vendor that signs its installer, its Authenticode signature
+must verify and name the expected publisher. A file that fails any check is not
+run. The check is in `src/python/trackmania_mac/install/authenticode.py`:
+
+- It needs exactly one signer, a SHA-256 or stronger image hash that matches the
+  file, a valid RSA signature, and a signer whose certificate allows code signing
+  and whose organisation is on the expected list.
+- Ubisoft's signing certificate is valid for only a few days, so the time that
+  counts is the RFC 3161 timestamp. The timestamp must be signed by a certificate
+  that allows time stamping, cover this signature, and fall inside the signing
+  certificate's validity.
+- The signer and the timestamp authority must both chain to a pinned root at the
+  time of the timestamp. The root, Microsoft Identity Verification Root
+  Certificate Authority 2020, is not in macOS's trust store, so the hub carries it
+  as `config/trust/microsoft-identity-verification-root-2020.cer`. It comes from
+  https://www.microsoft.com/pkiops/certs/Microsoft%20Identity%20Verification%20Root%20Certificate%20Authority%202020.crt
+  and its SHA-256 is
+  `5367f20c7ade0e2bca790915056d086b720c33c1fa2a2661acf787e3292e1270`.
+- Revocation is not checked.
+
+- Ubisoft Connect installer: https://static3.cdn.ubi.com/orbit/launcher_installer/UbisoftConnectInstaller.exe
+  - From Ubisoft; the hub installs it silently into the title's own Wine prefix.
+  - Why unpinned: Ubisoft replaces this file with each Connect release, and a
+    pinned hash would stop the install within weeks.
+  - Expected signer: `UBISOFT ENTERTAINMENT INC.` (organisation), issued through
+    Microsoft Trusted Signing: Microsoft ID Verified CS AOC CA 03, then Microsoft
+    ID Verified Code Signing PCA 2021, then the pinned root above.
+- Openplanet installer: https://cdn.openplanet.dev/builds/next/OpenplanetNext_VERSION.exe
+  - Which VERSION is current is read from https://openplanet.dev/download/next.
+    That page is only parsed, never run, and `openplanet.dev` is allowed for it
+    alone.
+  - Why unpinned: Openplanet ships a new build for most game updates, and the hub
+    refreshes it before Play, so the hash cannot be known in advance.
+  - Not signed: the installer has no Authenticode signature, so it is trusted
+    only through https, the host list and the "Windows program" check. This is a
+    labelled exception in `tests/test_supply_chain.py`.
+  - Only installed when you leave "Also install Openplanet" on.
+- The game itself is not downloaded by the hub. Ubisoft Connect downloads and
+  updates it from Ubisoft's servers; **Check Download Server** tests whether your
+  network reaches them (see [Trackmania (2020)](tm-2020.md#troubleshooting)).
+- The hub never reads `~/Documents` while installing. Settings, maps and replays of
+  an install made by Trackmania2020-MacOS are copied only while its install is
+  moved into the hub's folder.

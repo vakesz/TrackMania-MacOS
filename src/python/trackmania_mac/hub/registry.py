@@ -41,7 +41,13 @@ ONLINE_INSTALLERS = ("online", "online-retail", "online-trial")
 # pinned by source_sha256 and source_size and unpacked through
 # trackmania_mac.install.game_archive (source_archive).
 ARCHIVE_INSTALLER = "archive"
-INSTALLERS = frozenset(ONLINE_INSTALLERS + ("steam-copy", "disk-image", ARCHIVE_INSTALLER))
+# A title whose game Ubisoft Connect downloads and updates: install sets up
+# Connect in the prefix, and Connect, not this project, installs the game
+# (trackmania_mac.install.connect). Nothing about the game is pinned.
+CONNECT_INSTALLER = "ubisoft-connect"
+INSTALLERS = frozenset(
+    ONLINE_INSTALLERS + ("steam-copy", "disk-image", ARCHIVE_INSTALLER, CONNECT_INSTALLER)
+)
 # Installer kinds whose game files come from the player through the import
 # action: a retail setup (disk-image) or a game archive (archive).
 IMPORT_INSTALLERS = ("disk-image", ARCHIVE_INSTALLER)
@@ -78,7 +84,35 @@ COMPONENTS = (
     "game-system-config",
     "track-pack",
     "source-download",
+    "ubisoft-connect",
+    "openplanet",
+    "wine-fast-paths",
 )
+# Fields a ubisoft-connect title must not carry: Connect installs and updates
+# the game, so nothing about its files is pinned, patched or seeded here.
+_CONNECT_FORBIDDEN = (
+    "source_interactive",
+    "source_patch",
+    "source_archive",
+    "updates",
+    "overlay",
+    "nx_compat",
+    "game_exe_patch",
+    "game_save_dirs",
+    "game_system_config",
+    "track_pack",
+    "installer_note",
+    "game_version",
+    "game_exe_sha256",
+    "creative_openal_sha256",
+    "cd_key_in_nadeo_ini",
+    "cd_key_in_system_config",
+    "cd_key_help_url",
+)
+# The hub's name for the second app is a short button label.
+_SETTINGS_LABEL_MAX = 30
+_INSTALL_NOTICE_MAX = 600
+_GAME_ID_MAX = 9_999_999
 # Settings-file formats install can seed into a game folder
 # (trackmania_mac.install.system_config). text-2006: the text GBX that
 # TrackMania Nations ESWC reads as Default.SystemConfig.Gbx.
@@ -109,6 +143,8 @@ _FIELDS: tuple[_Field, ...] = (
     _Field("legacy_prefix_subdir", "subpath", False),
     _Field("app_name", "name", True),
     _Field("settings_app_name", "name", True),
+    # What the hub calls the second app ("Open <label>"); default "Settings".
+    _Field("settings_app_label", "label", False),
     _Field("bundle_id_game", "bundle", True),
     _Field("bundle_id_settings", "bundle", True),
     # The identifiers earlier releases gave this title's apps; still recognised
@@ -124,6 +160,15 @@ _FIELDS: tuple[_Field, ...] = (
     # False when the executable's own icon is unusable (TrackMania Original: a white
     # logo on transparency): the hub and apps then use assets/titles/<id>. Default true.
     _Field("game_icon", "bool", False),
+    # Ubisoft Connect's product id: the uplay://launch/<id>/0 target and its
+    # Installs\<id> registry key. Required for installer kind ubisoft-connect.
+    _Field("ubisoft_game_id", "game_id", False),
+    # The title offers Openplanet (installed and refreshed before Play when the
+    # player chose it at install). Only for installer kind ubisoft-connect.
+    _Field("openplanet", "bool", False),
+    # The title runs with the runtime's newer Wine fast paths on; without it the
+    # shell sets their off-switches (common.sh).
+    _Field("wine_fast_paths", "bool", False),
     _Field("source_url", "url", False),
     _Field("source_sha256", "sha", False),
     _Field("source_size", "size", False),
@@ -179,6 +224,9 @@ _FIELDS: tuple[_Field, ...] = (
     _Field("notes", "notes", False),
     # A note the hub shows before the import file picker (disk-image and archive titles).
     _Field("installer_note", "notes", False),
+    # Text the hub shows once before the first install, and an https page with more.
+    _Field("install_notice", "notes", False),
+    _Field("install_notice_url", "url", False),
     # An optional related page the hub shows under the notes; both or neither.
     _Field("link_url", "url", False),
     _Field("link_label", "label", False),
@@ -338,6 +386,7 @@ class Title(typing.NamedTuple):
     legacy_prefix_subdir: str | None
     app_name: str
     settings_app_name: str
+    settings_app_label: str | None
     bundle_id_game: str
     bundle_id_settings: str
     legacy_bundle_id_game: str | None
@@ -349,6 +398,9 @@ class Title(typing.NamedTuple):
     save_dirs: tuple[str, ...]
     needs_tmloader: bool
     game_icon: bool
+    ubisoft_game_id: int | None
+    openplanet: bool | None
+    wine_fast_paths: bool | None
     source_url: str | None
     source_sha256: str | None
     source_size: int | None
@@ -371,6 +423,8 @@ class Title(typing.NamedTuple):
     cd_key_help_url: str | None
     notes: str
     installer_note: str
+    install_notice: str
+    install_notice_url: str | None
     link_url: str | None
     link_label: str | None
 
@@ -396,6 +450,11 @@ class Title(typing.NamedTuple):
         track-pack: import can unpack community tracks into a save folder (track_pack).
         source-download: import can download its source, the disc image or game
         archive (source_url on a disk-image or archive title).
+        ubisoft-connect: install sets up Ubisoft Connect, which installs the game
+        (installer kind ubisoft-connect).
+        openplanet: the title offers Openplanet, installed before Play when the
+        player chose it (openplanet).
+        wine-fast-paths: the runtime's newer Wine fast paths stay on (wine_fast_paths).
         """
         present = {
             "competition-patch": self.needs_tmloader,
@@ -410,6 +469,9 @@ class Title(typing.NamedTuple):
             "game-system-config": self.game_system_config is not None,
             "track-pack": self.track_pack is not None,
             "source-download": self.installer in IMPORT_INSTALLERS and bool(self.source_url),
+            "ubisoft-connect": self.installer == CONNECT_INSTALLER,
+            "openplanet": bool(self.openplanet),
+            "wine-fast-paths": bool(self.wine_fast_paths),
         }
         return tuple(name for name in COMPONENTS if present[name])
 
@@ -728,6 +790,10 @@ def _check_value(field: _Field, value: object, path: pathlib.Path) -> object:
         return GameExePatch(file, sha)
     if kind == "source_patch":
         return _check_source_patch(value, name, path)
+    if kind == "game_id":
+        if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= _GAME_ID_MAX:
+            raise RegistryError(f"{path}: {name} must be an integer from 1 to {_GAME_ID_MAX}")
+        return value
     if kind == "bool":
         if not isinstance(value, bool):
             raise RegistryError(f"{path}: {name} must be true or false")
@@ -872,6 +938,46 @@ def _validate(data: object, path: pathlib.Path) -> Title:
             raise RegistryError(
                 f"{path}: installer_note requires installer kind disk-image or archive"
             )
+    notice = typing.cast(str, values["install_notice"])
+    if notice and (
+        notice != notice.strip()
+        or any(ord(char) < 32 or ord(char) == 127 for char in notice)
+        or len(notice) > _INSTALL_NOTICE_MAX
+    ):
+        raise RegistryError(
+            f"{path}: install_notice must be one line of at most {_INSTALL_NOTICE_MAX} characters"
+        )
+    if values["install_notice_url"]:
+        if not notice:
+            raise RegistryError(f"{path}: install_notice_url requires install_notice")
+        if not str(values["install_notice_url"]).startswith("https://"):
+            raise RegistryError(f"{path}: install_notice_url must be an https URL")
+    label = values["settings_app_label"]
+    if label is not None and len(str(label)) > _SETTINGS_LABEL_MAX:
+        raise RegistryError(
+            f"{path}: settings_app_label must be at most {_SETTINGS_LABEL_MAX} characters"
+        )
+    if values["installer"] == CONNECT_INSTALLER:
+        if values["ubisoft_game_id"] is None:
+            raise RegistryError(
+                f"{path}: installer kind {CONNECT_INSTALLER} requires ubisoft_game_id"
+            )
+        carried = [name for name in _CONNECT_FORBIDDEN if name in data]
+        if carried:
+            raise RegistryError(
+                f"{path}: installer kind {CONNECT_INSTALLER} must not carry {', '.join(carried)}"
+            )
+        if values["needs_tmloader"] or values["requires_serial"]:
+            raise RegistryError(
+                f"{path}: installer kind {CONNECT_INSTALLER} requires needs_tmloader and "
+                "requires_serial false"
+            )
+    else:
+        for connect_only in ("ubisoft_game_id", "openplanet"):
+            if connect_only in data:
+                raise RegistryError(
+                    f"{path}: {connect_only} requires installer kind {CONNECT_INSTALLER}"
+                )
     if values["game_exe_sha256"] and not values["game_version"]:
         raise RegistryError(f"{path}: game_exe_sha256 requires game_version")
     # The direct "online" flow verifies the installed executable against its pin,

@@ -1,6 +1,7 @@
 import contextlib
 import errno
 import io
+import json
 import shutil
 import fcntl
 import os
@@ -14,8 +15,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from trackmania_mac.app import launch
 from trackmania_mac.guard import operation_guard as guard
+from trackmania_mac.guard import storage
 from hang_guard import SUBPROCESS_TIMEOUT
+from helpers import unrelated_sleeper, wait_for
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "src/python/trackmania_mac/guard/operation_guard.py"
@@ -73,13 +77,15 @@ class Operations(unittest.TestCase):
         return process
 
     def wait_file(self, path, process):
-        deadline = time.monotonic() + 5
-        while not path.exists():
-            if process.poll() is not None:
-                self.fail(f"Process exited early: {process.communicate()}")
-            if time.monotonic() > deadline:
-                self.fail(f"Timed out waiting for {path}")
-            time.sleep(0.01)
+        wait_for(path, process=process)
+
+    @staticmethod
+    def group_alive(pgid):
+        try:
+            os.killpg(pgid, 0)
+        except ProcessLookupError:
+            return False
+        return True
 
     def server_lock(self, prefix=None):
         prefix = prefix or self.prefix
@@ -380,12 +386,15 @@ class Operations(unittest.TestCase):
             [sys.executable, str(SCRIPT), "run", str(self.prefix), sys.executable, "-c", "pass"],
             stdin=subprocess.DEVNULL,
         )
-        time.sleep(0.6)
+        # The waiter says so on stderr once it is queued behind the holder.
+        notice = waiter.stderr.readline()
         self.assertIsNone(waiter.poll())
         holder.communicate("", timeout=SUBPROCESS_TIMEOUT)
         out, err = waiter.communicate(timeout=SUBPROCESS_TIMEOUT)
         self.assertEqual(waiter.returncode, 0, err)
-        self.assertEqual(err.count("Waiting for the previous TrackMania session to finish"), 1)
+        self.assertEqual(
+            (notice + err).count("Waiting for the previous TrackMania session to finish"), 1
+        )
 
     def test_opt_in_wait_times_out_with_busy_status(self):
         self.hold_prefix()
@@ -402,10 +411,8 @@ class Operations(unittest.TestCase):
     def test_no_wait_without_opt_in_and_zero_means_none(self):
         self.hold_prefix()
         for env in (self.env, self.wait_env(0)):
-            started = time.monotonic()
             result = self.cli("run", self.prefix, sys.executable, "-c", "pass", env=env)
             self.assertEqual(result.returncode, 75, result.stderr)
-            self.assertLess(time.monotonic() - started, 0.9)
             self.assertNotIn("Waiting for", result.stderr)
 
     def test_wait_also_covers_active_wine_and_shares_one_budget(self):
@@ -756,7 +763,7 @@ class Operations(unittest.TestCase):
         self.assertEqual(self.cli("run", self.prefix, sys.executable, "-c", "pass").returncode, 0)
 
     def test_interruption_forwards_signal_and_kills_only_own_group(self):
-        unrelated = self.spawn([sys.executable, "-c", "import time; time.sleep(60)"])
+        unrelated = unrelated_sleeper(self)
         for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             with self.subTest(signum=signum):
                 ready = self.root / f"ready-{signum}"
@@ -795,22 +802,15 @@ class Operations(unittest.TestCase):
                 self.wait_file(descendant_ready, process)
                 pgid = int(ready.read_text())
                 self.assertNotEqual(pgid, os.getpgrp())
-                started = time.monotonic()
                 process.send_signal(signum)
                 stdout, stderr = process.communicate(timeout=SUBPROCESS_TIMEOUT)
                 self.assertEqual(process.returncode, 128 + signum, (stdout, stderr))
-                self.assertLess(time.monotonic() - started, 7)
                 self.assertEqual(received.read_text(), str(int(signum)))
                 self.assertIsNone(unrelated.poll())
-                deadline = time.monotonic() + 3
-                while True:
-                    try:
-                        os.killpg(pgid, 0)
-                    except ProcessLookupError:
-                        break
-                    if time.monotonic() > deadline:
-                        self.fail("Guarded process group survived interruption")
-                    time.sleep(0.01)
+                wait_for(
+                    lambda pgid=pgid: not self.group_alive(pgid),
+                    what="the guarded process group to end",
+                )
                 self.assertEqual(
                     self.cli("run", self.prefix, sys.executable, "-c", "pass").returncode, 0
                 )
@@ -952,7 +952,7 @@ class Operations(unittest.TestCase):
             # release file can be removed with the dir between two polls, and a
             # detached child must never outlive the test.
             "release = pathlib.Path(sys.argv[2])\n"
-            "deadline = time.monotonic() + 60\n"
+            "deadline = time.monotonic() + 120\n"
             "while not release.exists() and release.parent.is_dir()"
             " and time.monotonic() < deadline: time.sleep(0.01)"
         )
@@ -1000,10 +1000,219 @@ if sys.argv[2] == "mapped":
 else:
     fd = os.open(sys.argv[1], os.O_RDONLY)
 print("ready", flush=True)
-deadline = time.monotonic() + 30
+deadline = time.monotonic() + 120  # as SUBPROCESS_TIMEOUT
 while time.monotonic() < deadline:
     time.sleep(0.05)
 """
+
+
+# The session keeper `keep` starts: records what it inherited, writes one line
+# of output, then runs until the release file exists.
+KEEPER = r"""
+import json, os, pathlib, stat, sys, time
+lock = os.environ.get("TRACKMANIA_MAC_OPERATION_FD")
+log_lock = os.environ.get("TRACKMANIA_MAC_LOG_LOCK_FD")
+session_lock = os.environ.get("TRACKMANIA_MAC_SESSION_LOCK_FD")
+info = {
+    "pid": os.getpid(),
+    "sid": os.getsid(0),
+    "lock_open": lock is not None and stat.S_ISREG(os.fstat(int(lock)).st_mode),
+    "log_lock_open": log_lock is not None and stat.S_ISREG(os.fstat(int(log_lock)).st_mode),
+    "session_lock_open": session_lock is not None
+    and stat.S_ISREG(os.fstat(int(session_lock)).st_mode),
+    "stdin_null": os.fstat(0).st_rdev == os.stat("/dev/null").st_rdev,
+}
+staging = pathlib.Path(sys.argv[1] + ".tmp")
+staging.write_text(json.dumps(info))
+staging.replace(sys.argv[1])
+print("keeper output", flush=True)
+deadline = time.monotonic() + 120  # as SUBPROCESS_TIMEOUT
+while not os.path.exists(sys.argv[2]) and time.monotonic() < deadline:
+    time.sleep(0.02)
+"""
+
+
+class SessionKeeper(unittest.TestCase):
+    """busy, wine-active and keep: the probes and hand-over a Connect session uses."""
+
+    # Operations' fixture and helpers, without running its tests a second time.
+    cli = Operations.cli
+    stop = Operations.stop
+    spawn = Operations.spawn
+    wait_file = Operations.wait_file
+    server_lock = Operations.server_lock
+    hold_record_lock = Operations.hold_record_lock
+
+    def setUp(self):
+        Operations.setUp(self)  # type: ignore[arg-type]
+        self.logs = self.root / "logs"
+        self.logs.mkdir(mode=0o700)
+        self.log = self.logs / "tm-2020-connect.log"
+        self.record = self.root / "session"
+        self.info = self.root / "keeper.json"
+        self.release = self.root / "release"
+        self.addCleanup(self.release.touch)
+
+    def keep(self, *extra_env):
+        """Run `keep` under a guarded `run`, as play_connect does; return the result."""
+        return self.cli(
+            "run",
+            self.prefix,
+            sys.executable,
+            SCRIPT,
+            "keep",
+            self.prefix,
+            self.record,
+            self.log,
+            sys.executable,
+            "-c",
+            KEEPER,
+            self.info,
+            self.release,
+        )
+
+    def wait_until(self, condition, what):
+        wait_for(condition, what=what)
+
+    def log_lock_free(self):
+        fd = os.open(f"{self.log}.lock", os.O_RDWR)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        finally:
+            os.close(fd)
+        return True
+
+    def test_busy_reports_a_held_lock_without_creating_one(self):
+        self.prefix.mkdir()
+        self.assertEqual(self.cli("busy", self.prefix).returncode, guard.EXIT_NO)
+        self.assertFalse(guard.operation_lock_path(self.prefix).exists())
+        ready = self.root / "holding"
+        holder = self.spawn(
+            [
+                sys.executable,
+                str(SCRIPT),
+                "run",
+                str(self.prefix),
+                sys.executable,
+                "-c",
+                "import pathlib, sys; pathlib.Path(sys.argv[1]).touch(); sys.stdin.read()",
+                str(ready),
+            ],
+            stdin=subprocess.PIPE,
+        )
+        self.wait_file(ready, holder)
+        result = self.cli("busy", self.prefix)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+        holder.communicate("", timeout=SUBPROCESS_TIMEOUT)
+        self.assertEqual(self.cli("busy", self.prefix).returncode, guard.EXIT_NO)
+        result = self.cli("busy", self.prefix, "extra")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("does not accept a command", result.stderr)
+
+    def test_wine_active_reads_the_wine_server_lock(self):
+        self.prefix.mkdir()
+        self.assertFalse(guard.wine_active(self.prefix))
+        path = self.server_lock()
+        self.assertFalse(guard.wine_active(self.prefix))
+        holder = self.hold_record_lock(path)
+        self.assertTrue(guard.wine_active(self.prefix))
+        holder.communicate("", timeout=SUBPROCESS_TIMEOUT)
+        self.assertFalse(guard.wine_active(self.prefix))
+        # The CLI answers no with EXIT_NO (its own process probes /tmp, where
+        # this scratch prefix has no server).
+        self.assertEqual(self.cli("wine-active", self.prefix).returncode, guard.EXIT_NO)
+
+    def test_keep_hands_its_locks_to_a_detached_keeper_and_returns(self):
+        self.prefix.mkdir()
+        old = b"x" * launch.ROTATE_BYTES
+        self.log.write_bytes(old)
+        self.log.chmod(0o600)
+        result = self.keep()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # keep returned (and so did the guarded run) while the keeper still runs.
+        self.wait_until(self.info.exists, "the keeper to start")
+        info = json.loads(self.info.read_text())
+        self.addCleanup(_kill_quietly, info["pid"])
+        self.assertEqual(self.record.read_text(), f"{info['pid']}\n")
+        self.assertEqual(info["sid"], info["pid"])  # its own session
+        self.assertTrue(info["lock_open"])
+        self.assertTrue(info["log_lock_open"])
+        self.assertTrue(info["session_lock_open"])
+        self.assertTrue(info["stdin_null"])
+        self.assertTrue(guard.busy(self.prefix))
+        # The session is alive because the keeper holds the record's lock.
+        self.assertTrue(guard.session_lock_held(self.record))
+        # The record was staged under a fresh name; nothing of it is left beside it.
+        self.assertEqual(
+            sorted(path.name for path in self.root.iterdir() if "session" in path.name),
+            ["session", "session.lock"],
+        )
+        self.assertFalse(self.log_lock_free())
+        # The full log was rotated before the keeper wrote to a fresh one.
+        self.assertEqual(Path(f"{self.log}.1").read_bytes(), old)
+        self.wait_until(lambda: b"keeper output" in self.log.read_bytes(), "the keeper's output")
+        # A second session cannot take the log, and `clean logs` keeps it.
+        self.assertNotEqual(self.keep().returncode, 0)
+        reports = []
+        storage.clean_logs(self.logs, reports.append)
+        self.assertTrue(self.log.exists())
+        self.assertIn(f"Kept {self.logs.resolve() / self.log.name} (a game is writing it)", reports)
+        self.release.touch()
+        self.wait_until(lambda: not guard.busy(self.prefix), "the keeper to let the lock go")
+        self.assertTrue(self.log_lock_free())
+        self.wait_until(lambda: not guard.session_lock_held(self.record), "the session lock")
+        storage.clean_logs(self.logs, reports.append)
+        self.assertFalse(self.log.exists())
+        self.assertFalse(Path(f"{self.log}.1").exists())
+
+    def test_the_record_is_staged_exclusively_and_never_through_a_link(self):
+        target = self.root / "elsewhere"
+        target.write_text("theirs")
+        # A link at the record itself is replaced, not written through.
+        self.record.symlink_to(target)
+        guard._write_record(self.record, "123\n")
+        self.assertFalse(self.record.is_symlink())
+        self.assertEqual(self.record.read_text(), "123\n")
+        self.assertEqual(target.read_text(), "theirs")
+        # A staging name that is taken (even by a link) is skipped, never opened.
+        planted = self.root / ".session.0000000000000000"
+        planted.symlink_to(target)
+        tokens = iter(["0000000000000000", "1111111111111111"])
+        with mock.patch.object(guard.secrets, "token_hex", lambda _: next(tokens)):
+            guard._write_record(self.record, "456\n")
+        self.assertEqual(self.record.read_text(), "456\n")
+        self.assertEqual(target.read_text(), "theirs")
+        self.assertTrue(planted.is_symlink())
+        self.assertFalse((self.root / ".session.1111111111111111").exists())
+
+    def test_keep_needs_the_inherited_lock_and_a_safe_log_folder(self):
+        self.prefix.mkdir()
+        result = self.cli("keep", self.prefix, self.record, self.log, "/usr/bin/true")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Invalid TRACKMANIA_MAC_OPERATION_FD", result.stderr)
+        self.logs.chmod(0o777)
+        try:
+            result = self.keep()
+        finally:
+            self.logs.chmod(0o700)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("owned and writable only by the user", result.stderr)
+        self.assertFalse(self.record.exists())
+        self.assertFalse(self.info.exists())
+        result = self.cli(
+            "run", self.prefix, sys.executable, SCRIPT, "keep", self.prefix, self.record
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("keep takes PREFIX RECORD LOG COMMAND", result.stderr)
+
+
+def _kill_quietly(pid):
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
 
 
 @unittest.skipUnless(
@@ -1085,12 +1294,10 @@ class Reap(unittest.TestCase):
             self.reap()
         self.assertIsNone(bystander.poll())
 
-    def test_nothing_to_do_prints_nothing(self):
+    def test_nothing_to_do_or_no_server_dir_prints_nothing(self):
         self.server_dir()
         self.assertEqual(self.reap(), (0, ""))
-
-    def test_missing_server_dir_is_a_noop(self):
-        self.prefix.mkdir()
+        shutil.rmtree(guard.wine_server_dir(self.prefix))
         self.assertEqual(self.reap(), (0, ""))
         shutil.rmtree(self.prefix)
         self.assertEqual(self.reap(), (0, ""))

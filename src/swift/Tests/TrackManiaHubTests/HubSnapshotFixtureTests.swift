@@ -46,4 +46,34 @@ final class HubSnapshotFixtureTests: XCTestCase {
         XCTAssertNotNil(sunrise.trackPack)
         XCTAssertFalse(sunrise.includes.isEmpty)
     }
+
+    func testTheTrackmania2020EntryDecodesTheConnectContract() throws {
+        let snapshot = try HubBackend.decodeSnapshot(try fixture())
+        let title = try XCTUnwrap(snapshot.titles.first { $0.kind == .ubisoftConnect })
+        XCTAssertEqual(title.installerLabel, "Ubisoft Connect")
+        XCTAssertEqual(title.settingsLabel, "Ubisoft Connect")
+        XCTAssertEqual(title.openplanet, HubOpenplanet(enabled: true))
+        XCTAssertNotNil(title.installNotice?.destination)
+        XCTAssertNotNil(title.state.connect)
+        XCTAssertNil(title.state.directx)
+        XCTAssertNil(title.state.renderer)
+        let install = try XCTUnwrap(title.actions.first { $0.id == "install" })
+        XCTAssertTrue(install.runtimeChoice)
+        XCTAssertTrue(install.openplanetChoice)
+        let check = try XCTUnwrap(title.actions.first { $0.id == "check-download" })
+        XCTAssertEqual(check.kind, .verify)
+        XCTAssertFalse(check.openplanetChoice)
+        XCTAssertFalse(title.summary.contains { $0.label == "DirectX" || $0.label == "Renderer" })
+        XCTAssertTrue(title.summary.contains { $0.label == "Ubisoft Connect" && $0.symbol == "bag" })
+        XCTAssertTrue(title.summary.contains { $0.label == "Ubisoft Connect app" })
+    }
+
+    func testOlderTitlesKeepTheirPlainLabels() throws {
+        let snapshot = try HubBackend.decodeSnapshot(try fixture())
+        for title in snapshot.titles where title.kind != .ubisoftConnect {
+            XCTAssertEqual(title.settingsLabel, "Settings", title.id)
+            XCTAssertNil(title.installNotice, title.id)
+            XCTAssertNil(title.openplanet, title.id)
+        }
+    }
 }

@@ -83,3 +83,62 @@ LOG_MONITOR = "tmnf-mon:"
 LOG_RUN = "tmnf-run:"
 # The app wrappers' executable (CFBundleExecutable) before this release.
 WRAPPER_EXECUTABLE = "TMNF"
+
+
+class Port(typing.NamedTuple):
+    """An install of another project that a title of this hub takes over.
+
+    Paths are relative to the home folder, except `evidence`, relative to the
+    old prefix: a prefix without it is not that project's.
+    """
+
+    title: str  # the registry id the install becomes
+    root: tuple[str, ...]  # holds prefix, dxvk-cache and logs
+    support: tuple[str, ...]  # holds runtime and launcher
+    cache: tuple[str, ...]
+    app_name: str  # in /Applications or ~/Applications
+    bundle_id: str
+    app_executable: str  # Contents/MacOS/<this>, a script naming the root
+    app_root_variable: str  # `export NAME=<root>` in that script
+    evidence: str
+    dxvk_cache: str  # the game's DXVK state cache, kept beside the prefix
+
+
+# Trackmania2020-MacOS (github.com/V-Roman-V/Trackmania2020-MacOS), at its
+# default locations only (guard/relocate.py moves it).
+PORTS = (
+    Port(
+        title="tm-2020",
+        root=("Games", "TM2020"),
+        support=("Library", "Application Support", "Trackmania2020"),
+        cache=("Library", "Caches", "Trackmania2020"),
+        app_name="Trackmania 2020.app",
+        bundle_id="local.trackmania2020-macos.connect",
+        app_executable="tm2020",
+        app_root_variable="TM2020_ROOT",
+        evidence="drive_c/Program Files (x86)/Ubisoft/Ubisoft Game Launcher/UbisoftConnect.exe",
+        dxvk_cache="Trackmania.dxvk-cache",
+    ),
+)
+# What such an install leaves that may be deleted once its prefix has moved;
+# anything else is kept. Regular expressions, matched against whole names.
+PORT_LOG_FILES = r"[^/]+\.log|session\.tsv"
+PORT_DXVK_CACHE_FILES = r"[^/]+\.dxvk-cache"
+PORT_CACHE_FILES = (
+    r"UbisoftConnectInstaller\.exe(?:\.partial)?|trackmania2020-macos-[0-9.]+-runtime\.tar\.xz"
+)
+PORT_CACHE_FOLDERS = r"source-v[0-9.]+"
+# What its install.sh unpacks into source-v<version>: the top of its repository.
+PORT_SOURCE_CHILDREN = (
+    ".github", ".gitignore", "bin", "config", "docs", "install.sh", "LICENSE", "licenses",
+    "Makefile", "patches", "README.md", "tests", "tools", "VERSION",
+)  # fmt: skip
+# runtime/<version> (with bin/wine) or an unfinished runtime/<version>.partial,
+# holding only what its tools/build-runtime.sh (and so its release archive) puts there.
+PORT_RUNTIME_FOLDERS = r"[0-9]+(?:\.[0-9]+)*(?:\.partial)?"
+PORT_RUNTIME_CHILDREN = (
+    "bin", "lib", "share", "libexec", "licenses", "build-info.txt", "sources.json",
+)  # fmt: skip
+PORT_LAUNCHER_FOLDERS = r"launcher(?:\.partial)?"
+PORT_LAUNCHER_CHILDREN = ("bin", "config", "tools", "VERSION", "LICENSE")
+PORT_LAUNCHER_CONFIG = ("dxvk.conf",)

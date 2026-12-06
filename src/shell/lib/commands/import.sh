@@ -19,10 +19,11 @@
 # the overlay, the flag), which finishes an import that stopped.
 #
 # A retail title with a setup patch (title_has source-patch: Sunrise eXtreme)
-# runs a modified copy of its disc's setup whose last page does not offer to
-# start the game (trackmania_mac.install.setup_patch, written to a *.inner
+# runs a modified copy of its disc's setup, silently, whose last page does not
+# offer to start the game (trackmania_mac.install.setup_patch, written to a *.inner
 # folder in the cache and removed when the setup ends). A setup that is not the
-# one the registry pins, another printing or language, runs unchanged.
+# one the registry pins, another printing or language, runs unchanged and is
+# clicked through.
 #
 # An archive title (installer kind archive: TrackMania Original) takes the game
 # archive the player downloaded, a zip pinned by its whole-file SHA-256 and
@@ -210,8 +211,20 @@ run_retail_inno_setup() {
   stop_prefix_processes
 }
 
+# run_silent_retail_setup SETUP — the known disc setup needs no answers, so it
+# runs like a pinned download (install/game.sh): silently, into the expected folder.
+run_silent_retail_setup() {
+  local installer_log="${TRACKMANIA_MAC_PREFIX}/drive_c/trackmania-mac-install.log"
+  rm -f "$installer_log"
+  TRACKMANIA_MAC_INNO_DIR="C:\\Program Files (x86)\\${TRACKMANIA_MAC_TITLE_GAME_DIR_NAME}" \
+    run_released_installer "$1" "$TRACKMANIA_MAC_TITLE_NAME"
+  wait_inno_setup "$TRACKMANIA_MAC_INSTALLER_PID" "$installer_log" "$TRACKMANIA_MAC_TITLE_NAME"
+  stop_prefix_processes
+}
+
 # run_import_setup SETUP — runs a retail Inno Setup; for a title with a setup
-# patch, the modified copy when SETUP is the pinned one, else SETUP itself. The
+# patch, the modified copy silently when SETUP is the pinned one, else SETUP
+# itself, clicked through. The
 # subshell keeps its own EXIT trap for the copy, so the trap of a mounted disc
 # image (import_disc_image) still detaches it.
 run_import_setup() {
@@ -231,8 +244,8 @@ run_import_setup() {
     copy="$(prepare_retail_setup "$source" "$staging")" || status=$?
     case "$status" in
       0)
-        say "Running a copy of the setup whose last page does not offer to start the game."
-        run_retail_inno_setup "$copy"
+        say "Running the known disc setup silently."
+        run_silent_retail_setup "$copy"
         ;;
       3)
         say "This is not the disc setup the hub knows, so its last page may offer to start the game; leave that unticked."

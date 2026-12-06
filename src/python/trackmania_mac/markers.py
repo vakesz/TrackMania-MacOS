@@ -40,3 +40,17 @@ LOG_MONITOR = "trackmania-mac-mon:"
 LOG_RUN = "trackmania-mac-run:"
 # The app wrappers' executable (CFBundleExecutable), and so their process name.
 WRAPPER_EXECUTABLE = "TrackManiaMac"
+# The Ubisoft Connect idle helper in a runtime's libexec/ (src/c/connect-idle.c).
+CONNECT_IDLE_EXE = "trackmania-mac-connect-idle.exe"
+# In a Wine prefix: the Openplanet build installed for the current game
+# executable (JSON: version, exe_size, exe_mtime_ns, exe_sha256).
+OPENPLANET = ".trackmania-mac-openplanet"
+# In a title root: whether the player chose Openplanet at install (text on/off).
+OPENPLANET_CHOICE = ".trackmania-mac-openplanet-choice"
+# In a title root: the pid of the shell holding the lock for a Connect session.
+# The session is alive while that shell holds `<this>.lock` (operation_guard.keep).
+CONNECT_SESSION = ".trackmania-mac-connect-session"
+# In a title root: the migration copied ~/Documents folders once.
+DOCUMENTS_IMPORTED = ".trackmania-mac-documents-imported"
+# `.<name><infix>.<8 hex>`: a folder being copied into the saves folder.
+COPY_INFIX = ".trackmania-mac-copy"

@@ -25,6 +25,7 @@ from trackmania_mac.app import launcher_config
 from trackmania_mac.guard import relocate
 from trackmania_mac.guard import storage
 from trackmania_mac.guard import uninstall
+from trackmania_mac.install import connect
 from trackmania_mac.install import display_config
 from trackmania_mac.install import version as project_version
 
@@ -37,6 +38,10 @@ SCHEMA = 3
 # The actions that accept --runtime; the snapshot flags them (runtimeChoice)
 # while the runtime is missing, and `hub run` refuses --runtime for the rest.
 RUNTIME_ACTIONS = ("install", "install-platform")
+# The action that asks whether to install Openplanet, for titles that offer it
+# (openplanetChoice).
+OPENPLANET_ACTIONS = ("install",)
+DEFAULT_SETTINGS_LABEL = "Settings"
 
 
 def _actions(
@@ -66,9 +71,12 @@ def _actions(
         actions.append(
             {"id": "uninstall", "label": "Uninstall\u2026", "primary": False, "kind": "destructive"}
         )
-    # Whether the hub asks where the runtime comes from before running it.
+    # Whether the hub asks where the runtime comes from before running it, and
+    # whether to install Openplanet.
+    offers_openplanet = "openplanet" in title.components
     for item in actions:
         item["runtimeChoice"] = item["id"] in RUNTIME_ACTIONS and not items["runtime"].ready
+        item["openplanetChoice"] = offers_openplanet and item["id"] in OPENPLANET_ACTIONS
     return actions
 
 
@@ -87,6 +95,25 @@ def _base_actions(title: registry.Title, items: dict[str, state.Probe]) -> list[
 
     prefix = items["prefix"].ready
     game = items["game"].ready
+    if title.installer == registry.CONNECT_INSTALLER:
+        # Ubisoft Connect downloads and updates the game, so there is no update,
+        # import or separate apps action: Install or Repair also repairs the apps.
+        core = all(
+            items[name].ready for name in ("runtime", "prefix", "connect", "gameApp", "settingsApp")
+        )
+        actions = [
+            action(
+                "install",
+                "Install or Repair" if prefix else "Install",
+                primary=not core,
+                kind="install",
+            )
+        ]
+        # Present only while the player has Openplanet on and the game is there.
+        if "openplanet" in items:
+            actions.append(action("openplanet", "Reinstall Openplanet", kind="maintenance"))
+        actions.append(action("check-download", "Check Download Server", kind="verify"))
+        return actions
     if title.downloads:
         label = {
             "online": "Install or Repair",
@@ -271,6 +298,20 @@ def _track_pack(title: registry.Title) -> dict | None:
     return {"label": title.track_pack.label, "size": title.track_pack.size}
 
 
+def _install_notice(title: registry.Title) -> dict | None:
+    """What the hub shows once before the title's first install, or None."""
+    if not title.install_notice:
+        return None
+    return {"text": title.install_notice, "url": title.install_notice_url}
+
+
+def _openplanet(title: registry.Title, paths: hub_paths.TitlePaths) -> dict | None:
+    """The player's Openplanet choice, or None when the title does not offer it."""
+    if "openplanet" not in title.components:
+        return None
+    return {"enabled": connect.openplanet_enabled(paths.root)}
+
+
 def _includes(title: registry.Title) -> list[str]:
     """Short names of what an install adds to the base game, shown as badges by the hub."""
     components = title.components
@@ -288,6 +329,8 @@ def _includes(title: registry.Title) -> list[str]:
     if title.track_pack is not None:
         label = title.track_pack.label
         includes.append(label[:1].upper() + label[1:])
+    if "openplanet" in components:
+        includes.append("Openplanet")
     return includes
 
 
@@ -302,6 +345,8 @@ def _metadata(title: registry.Title) -> dict:
         "releaseDate": title.release_date,
         "engine": title.engine,
         "kind": title.installer,
+        "settingsLabel": title.settings_app_label or DEFAULT_SETTINGS_LABEL,
+        "installNotice": _install_notice(title),
         "notes": title.notes,
         "link": _link(title),
         "cdKeyHelp": title.cd_key_help_url,
@@ -326,6 +371,7 @@ def _empty_state(error: str) -> dict:
         "removal": None,
         "launchOptions": None,
         "appNames": None,
+        "openplanet": None,
         "actions": [],
     }
 
@@ -337,7 +383,11 @@ def title_payload(title: registry.Title, paths: hub_paths.TitlePaths | None = No
     # Fails safe: any probe error reads as inactive, which hides Stop game.
     active = state.session_active(resolved.prefix)
     removal = uninstall.preview(title, resolved)
-    options = launch_options(resolved.launcher)
+    # A Ubisoft Connect title has no launch defaults the hub sets, and its apps
+    # are not renamed (yet): window size, audio, x87, renderer and the display
+    # presets do not apply to it.
+    connect_title = title.installer == registry.CONNECT_INSTALLER
+    options = None if connect_title else launch_options(resolved.launcher)
     if options is not None:
         options.update(display_presets(title, resolved))
     return {
@@ -352,7 +402,8 @@ def title_payload(title: registry.Title, paths: hub_paths.TitlePaths | None = No
         "apps": {"game": str(resolved.app), "settings": str(resolved.settings_app)},
         "removal": removal,
         "launchOptions": options,
-        "appNames": app_names(resolved, items, options),
+        "appNames": None if connect_title else app_names(resolved, items, options),
+        "openplanet": _openplanet(title, resolved),
         "actions": _actions(title, items, active, uninstall.removable(removal)),
     }
 
@@ -378,6 +429,8 @@ def _error_placeholder(title_id: str, message: str) -> dict:
         "releaseDate": None,
         "engine": None,
         "kind": None,
+        "settingsLabel": DEFAULT_SETTINGS_LABEL,
+        "installNotice": None,
         "notes": "",
         "link": None,
         "cdKeyHelp": None,

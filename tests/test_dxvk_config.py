@@ -28,15 +28,13 @@ def sections(text: str):
 
 
 class RenderTests(unittest.TestCase):
-    def test_game_leaves_the_base_file_as_it_is(self):
-        self.assertEqual(dxvk_config.render(BASE, "game"), BASE)
-
     def test_options_are_global_and_the_sections_keep_theirs(self):
         expected = {
             "display": ["d3d9.presentInterval = 1"],
             "60": ["d3d9.presentInterval = 1", "d3d9.maxFrameRate = 60"],
             "unlimited": ["d3d9.presentInterval = 0"],
         }
+        self.assertEqual(dxvk_config.render(BASE, "game"), BASE)
         base = sections(BASE)
         for frame_rate, options in expected.items():
             with self.subTest(frame_rate):

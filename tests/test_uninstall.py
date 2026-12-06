@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
@@ -17,7 +18,7 @@ from unittest import mock
 
 from trackmania_mac.guard import operation_guard, uninstall
 from trackmania_mac.hub import registry
-from trackmania_mac.install import game_saves, modloader
+from trackmania_mac.install import game_saves, modloader, unpinned
 from hang_guard import SUBPROCESS_TIMEOUT
 
 
@@ -1356,12 +1357,18 @@ class ShellUninstallTests(unittest.TestCase):
                 ]
                 keys += ["TRACKMANIA_MAC_TITLE_OVERLAY_FILE"] if title.overlay else []
                 keys += ["TRACKMANIA_MAC_TITLE_TRACK_PACK_FILE"] if title.track_pack else []
+                files = [names[key] for key in keys]
+                if "ubisoft-connect" in title.components:
+                    # Fixed names the shell writes literally (see the test below).
+                    files.append(unpinned.CONNECT_INSTALLER_FILE)
+                    if "openplanet" in title.components:
+                        files.append(unpinned.OPENPLANET_INSTALLER_FILE)
                 script = (
                     'die() { echo "$*" >&2; exit 1; }; . "$1/src/shell/lib/titles.sh"; '
                     'shift; for name in "$@"; do _cache_download_path "$TRACKMANIA_MAC_TITLE" "$name"; done'
                 )
                 result = subprocess.run(
-                    ["/bin/bash", "-c", script, "bash", str(ROOT), *(names[key] for key in keys)],
+                    ["/bin/bash", "-c", script, "bash", str(ROOT), *files],
                     env={
                         "PATH": "/usr/bin:/bin",
                         "TRACKMANIA_MAC_PROJECT_DIR": str(ROOT),
@@ -1374,6 +1381,17 @@ class ShellUninstallTests(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stdout.splitlines(), [str(path) for path, _ in extras])
+
+    def test_the_shell_caches_unpinned_installers_under_the_python_names(self):
+        # The Connect shell passes each vendor installer's cache name literally.
+        shell = "".join(
+            (ROOT / "src/shell" / name).read_text()
+            for name in ("lib/install/connect.sh", "lib/commands/connect.sh")
+        )
+        names = set(re.findall(r'_cache_download_path "\$TRACKMANIA_MAC_TITLE" ([^)\s]+)', shell))
+        self.assertEqual(
+            names, {unpinned.CONNECT_INSTALLER_FILE, unpinned.OPENPLANET_INSTALLER_FILE}
+        )
 
 
 class PreviewTests(unittest.TestCase):

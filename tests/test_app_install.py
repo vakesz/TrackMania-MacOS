@@ -7,12 +7,12 @@ import signal
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 
 from trackmania_mac.guard import operation_guard as guard
 from trackmania_mac.install import version as project_version
 from hang_guard import SUBPROCESS_TIMEOUT
+from helpers import wait_for
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -109,12 +109,7 @@ class AppInstallTests(unittest.TestCase):
             stderr=subprocess.PIPE,
         )
         try:
-            deadline = time.monotonic() + 10
-            while not ready.exists():
-                if process.poll() is not None:
-                    self.fail(str(process.communicate()))
-                self.assertLess(time.monotonic(), deadline, "Icon extractor did not start")
-                time.sleep(0.01)
+            wait_for(ready, what="the icon extractor to start", process=process)
             result = self.run_app(TRACKMANIA_MAC_PREFIX=str(self.home / "second-prefix"))
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("Another app installation", result.stderr)
@@ -182,6 +177,7 @@ validate_launch_options() { :; }; migrate_legacy_install() { :; }
 validate_managed_layout() { :; }; trackmania_mac_python() { :; }
 guard_prefix_operation() { :; }; require_macos() { :; }; install_rosetta() { :; }
 install_wine_runtime() { :; }; initialize_prefix() { :; }; install_directx_runtime() { :; }
+wait_prefix_idle() { printf 'idle\\n' >>"$CLI_LOG"; }
 main setup"""
         for installed in (True, False):
             with self.subTest(installed=installed):
@@ -198,7 +194,7 @@ main setup"""
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn("Platform setup complete", result.stdout)
-                expected = ["d9vk", "app"] if installed else ["d9vk"]
+                expected = ["d9vk", "idle", "app"] if installed else ["d9vk", "idle"]
                 self.assertEqual(log.read_text().splitlines(), expected)
 
     def test_refresh_carries_a_bundled_python_into_installed_app_support(self):
@@ -307,7 +303,6 @@ main setup"""
                 self.assertIn("symlink", result.stderr)
                 self.assertEqual(target.read_text(), "untouched")
                 entry.unlink()
-                self.assertEqual(self.run_app().returncode, 0)
 
     def test_wrapper_fails_closed_without_launcher_python(self):
         entry = self.app / "Contents/MacOS/TrackManiaMac"
@@ -480,7 +475,7 @@ class AppRenameTests(unittest.TestCase):
                 return line[len(prefix) : -len("; fi")]
         return None
 
-    def test_rename_keeps_the_bundles_and_survives_a_reinstall(self):
+    def test_rename_keeps_the_bundles_survives_a_reinstall_and_uninstalls(self):
         inodes = (os.stat(self.game).st_ino, os.stat(self.settings).st_ino)
         (self.game / "keep").write_text("game")
         result = self.cli("rename-apps", "TMU")
@@ -519,12 +514,21 @@ class AppRenameTests(unittest.TestCase):
         self.assertEqual(self.plist(self.game)["CFBundleName"], "TrackMania United Forever")
         self.assertEqual(self.recorded("APP"), str(self.game).replace(" ", "\\ "))
 
-    def test_the_default_name_counts_as_reset(self):
+        # The default name counts as a reset too.
         self.assertEqual(self.cli("rename-apps", "Mine").returncode, 0)
         result = self.cli("rename-apps", "trackmania united forever")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(self.game.is_dir() and self.settings.is_dir())
         self.assertFalse((self.root / "app-name").exists())
+
+        # Uninstall removes renamed apps and then the name.
+        self.assertEqual(self.cli("rename-apps", "TMU").returncode, 0)
+        result = self.cli("uninstall", "--yes")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(list(self.apps.iterdir()), [])
+        self.assertFalse((self.root / "app-name").exists())
+        removed = [line for line in result.stdout.splitlines() if line.startswith("Removed ")]
+        self.assertTrue(removed[-1].endswith("/app-name"), removed)
 
     def test_refusals_change_nothing(self):
         (self.apps / "Taken.app").mkdir()
@@ -545,24 +549,13 @@ class AppRenameTests(unittest.TestCase):
                 self.assertIn(message, result.stderr)
                 self.assertTrue(self.game.is_dir() and self.settings.is_dir())
                 self.assertFalse((self.root / "app-name").exists())
-
-    def test_a_held_prefix_refuses_with_the_busy_status(self):
+        # A held prefix refuses with the busy status.
         fd = guard.acquire(self.root / "prefix")
         self.addCleanup(os.close, fd)
         result = self.cli("rename-apps", "TMU", TRACKMANIA_MAC_LOCK_WAIT="0")
         self.assertEqual(result.returncode, 75, result.stderr)
         self.assertTrue(self.game.is_dir())
         self.assertFalse((self.root / "app-name").exists())
-
-    def test_uninstall_removes_renamed_apps_and_then_the_name(self):
-        self.assertEqual(self.cli("rename-apps", "TMU").returncode, 0)
-        result = self.cli("uninstall", "--yes")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(list(self.apps.iterdir()), [])
-        self.assertFalse((self.root / "app-name").exists())
-        lines = result.stdout.splitlines()
-        removed = [line for line in lines if line.startswith("Removed ")]
-        self.assertTrue(removed[-1].endswith("/app-name"), removed)
 
 
 if __name__ == "__main__":

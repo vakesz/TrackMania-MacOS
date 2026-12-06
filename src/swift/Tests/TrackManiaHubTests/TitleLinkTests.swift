@@ -27,6 +27,5 @@ final class TitleLinkTests: XCTestCase {
         XCTAssertNotNil(notes[2])
         XCTAssertEqual(notes[2], notes[3])
         XCTAssertEqual(notes[2], notes[4])
-        XCTAssertTrue(notes[2]?.contains("pull requests") == true)
     }
 }

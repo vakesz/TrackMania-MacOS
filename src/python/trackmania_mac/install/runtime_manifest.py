@@ -29,11 +29,16 @@ EXECUTABLES = ("bin/wine", "bin/wineserver", "bin/wineboot", "bin/x87sidecar")
 REQUIRED_FILES = (
     markers.RUNTIME,
     "lib/d9vk/d3d9.dll",
+    "lib/dxvk/x32/d3d11.dll",
+    "lib/dxvk/x32/dxgi.dll",
+    "lib/dxvk/x64/d3d11.dll",
+    "lib/dxvk/x64/dxgi.dll",
     "lib/libMoltenVK.dylib",
     "config/dxvk.conf",
     "config/Default.SystemConfig.Gbx",
     "lib/wine/x86_64-windows/wineboot.exe",
     "libexec/" + markers.SESSION_EXE,
+    "libexec/" + markers.CONNECT_IDLE_EXE,
     "lib/wine/x86_64-windows/conhost.exe",
 ) + tuple(
     f"lib/wine/{arch}/{name}"

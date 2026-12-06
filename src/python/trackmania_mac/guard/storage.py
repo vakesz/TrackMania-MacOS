@@ -158,6 +158,8 @@ DOWNLOAD_LABELS = {
     "update": "{} update",
     "overlay": "{} game files",
     "track-pack": "{} community tracks",
+    "connect-installer": "Ubisoft Connect installer",
+    "openplanet": "Openplanet installer",
 }
 # How the pinned import source of a source-download title is named, by installer kind.
 SOURCE_LABELS = {

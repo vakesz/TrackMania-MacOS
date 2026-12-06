@@ -20,6 +20,13 @@ install-download, offered instead of import for a disk-image or archive title
 that pins a copy of its disc image or game archive (source-download), takes no
 flags: it runs `trackmania-mac import --download` with the track pack on, since
 it installs everything.
+Only install accepts --openplanet on|off, and only for a title that offers
+Openplanet; it sets TRACKMANIA_MAC_OPENPLANET, which is otherwise never inherited
+(omitted, install keeps the recorded choice; on for a first install).
+For a Ubisoft Connect title, `openplanet` runs `trackmania-mac openplanet`
+(install Openplanet's latest build now) and `check-download` runs
+`trackmania-mac check-download`; neither takes flags. Such a title has no
+launch defaults or app names here, so set-defaults and rename-apps refuse it.
 No action runs while files of an earlier release wait to move; `migrate` moves
 them (trackmania-mac migrate), and it and `clean` (trackmania-mac clean) are the
 only commands that are not per title.
@@ -53,14 +60,17 @@ RUNTIME_ENV = (
     "TRACKMANIA_MAC_RUNTIME_ARCHIVE",
     "TRACKMANIA_MAC_RUNTIME_SHA256",
     "TRACKMANIA_MAC_TRACK_PACK",
+    "TRACKMANIA_MAC_OPENPLANET",
 )
 TRACK_PACK_CHOICES = ("on", "off")
+OPENPLANET_CHOICES = ("on", "off")
 
 
 def _scrubbed_env(
     title_id: str,
     runtime: str | None = None,
     track_pack: str | None = None,
+    openplanet: str | None = None,
 ) -> dict[str, str]:
     # The same allowlist paths.compute ignores, so hub state and actions agree.
     env = _shared_env()
@@ -69,6 +79,8 @@ def _scrubbed_env(
         env["TRACKMANIA_MAC_RUNTIME_SOURCE"] = runtime
     if track_pack is not None:
         env["TRACKMANIA_MAC_TRACK_PACK"] = track_pack
+    if openplanet is not None:
+        env["TRACKMANIA_MAC_OPENPLANET"] = openplanet
     return env
 
 
@@ -83,9 +95,10 @@ def _exec(
     title_id: str,
     runtime: str | None = None,
     track_pack: str | None = None,
+    openplanet: str | None = None,
 ) -> typing.NoReturn:
     command = ["/bin/bash", str(script), *argv]
-    os.execve("/bin/bash", command, _scrubbed_env(title_id, runtime, track_pack))
+    os.execve("/bin/bash", command, _scrubbed_env(title_id, runtime, track_pack, openplanet))
 
 
 def _shared_env() -> dict[str, str]:
@@ -152,6 +165,7 @@ def run(
     app_name: str | None = None,
     reset_app_name: bool = False,
     track_pack: str | None = None,
+    openplanet: str | None = None,
 ) -> typing.NoReturn:
     title = registry.get(title_id)  # Registry-level validation with a precise message.
     options = {flag: value for flag, value in (launch_options or {}).items() if value is not None}
@@ -182,6 +196,13 @@ def run(
             die(f"{title.name} has no track pack.")
         if track_pack not in TRACK_PACK_CHOICES:
             die(f"Invalid --track-pack '{track_pack}': expected on or off.")
+    if openplanet is not None:
+        if action_id != "install":
+            die(f"Action {action_id} does not accept --openplanet.")
+        if "openplanet" not in title.components:
+            die(f"{title.name} does not offer Openplanet.")
+        if openplanet not in OPENPLANET_CHOICES:
+            die(f"Invalid --openplanet '{openplanet}': expected on or off.")
     if include_saves and action_id != "uninstall":
         die(f"Action {action_id} does not accept --include-saves.")
     if options and action_id != "set-defaults":
@@ -196,6 +217,11 @@ def run(
                 app_names.validate(app_name)
             except ValueError as error:
                 die(str(error))
+    connect_title = title.installer == registry.CONNECT_INSTALLER
+    if connect_title and action_id == "set-defaults":
+        die(f"{title.name} has no launch defaults here; change them in the game.")
+    if connect_title and action_id == "rename-apps":
+        die(f"Renaming the {title.name} apps is not supported yet.")
     _require_moved()
     if action_id == "set-defaults":
         _set_defaults(title, options)
@@ -210,7 +236,7 @@ def run(
 
     cli = _cli()
     if action_id == "install":
-        _exec(_install_script(), [], title_id, runtime)
+        _exec(_install_script(), [], title_id, runtime, openplanet=openplanet)
     if action_id == "install-platform":
         _exec(_install_script(), ["setup"], title_id, runtime)
     if action_id == "update":
@@ -223,6 +249,10 @@ def run(
         _exec(cli, ["import", "--download"], title_id, track_pack="on")
     if action_id == "doctor":
         _exec(cli, ["doctor"], title_id)
+    if action_id == "openplanet":
+        _exec(cli, ["openplanet"], title_id)
+    if action_id == "check-download":
+        _exec(cli, ["check-download"], title_id)
     if action_id == "diagnostics":
         _exec(cli, ["diagnostics"], title_id)
     if action_id == "stop":

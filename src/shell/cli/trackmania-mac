@@ -17,7 +17,8 @@ Commands:
   directx      Install the June 2010 DirectX runtime the game uses
   play         Start the game (with Competition Patch, for titles that use it)
   play-vanilla Start the unmodified game; forward optional game arguments
-  configure    Open the game's graphics settings launcher
+  configure    Open the game's graphics settings launcher (Ubisoft Connect for a
+               Connect title)
   d9vk         Install the bundled D9VK Direct3D 9 DLL into the prefix
   doctor       Check the installation and print useful diagnostics
   diagnostics  Write a redacted diagnostics zip to ~/Library/TrackManiaMacOS/logs
@@ -29,6 +30,9 @@ Commands:
   rename-apps  Rename the game and settings apps to NAME and "NAME Settings":
                rename-apps NAME, or --reset for the default names
   setup        Install runtime, prefix and DirectX without the game
+  openplanet   Install Openplanet's latest build now (titles that offer it)
+  check-download
+               Check whether Ubisoft's download server answers on this network
   titles       List supported TrackMania titles and their status
   hub          Native-hub backend: snapshot, run, migrate, titles, diagnostics, clean
   import       Run a retail setup, unpack a game archive or copy a Steam game folder
@@ -54,15 +58,52 @@ EOF
 . "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/lib/commands/play.sh"
 # shellcheck source=src/shell/lib/commands/maintain.sh
 . "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/lib/commands/maintain.sh"
+# shellcheck source=src/shell/lib/install/connect.sh
+. "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/lib/install/connect.sh"
+# shellcheck source=src/shell/lib/commands/connect.sh
+. "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/lib/commands/connect.sh"
 
 command="${1:-help}"
+# The Openplanet choice in the environment is install's input only (--openplanet
+# sets it). Every other command reads the recorded choice, so a stray export can
+# never make Play, openplanet or the doctor install what the player turned off.
+test "$command" = install || unset TRACKMANIA_MAC_OPENPLANET
 case "$command" in
-  install|directx|setup|update|play|play-vanilla|configure|d9vk|doctor|stop|app|defaults|rename-apps|import|uninstall|clean)
+  hub|titles|diagnostics|help|-h|--help|migrate|relink-apps|clean) ;;
+  *)
+    # Before anything else, so a refusal never migrates, locks or starts Python.
+    if title_has ubisoft-connect; then
+      refuse_for_connect "$command"
+    fi
+    ;;
+esac
+case "$command" in
+  install|directx|setup|update|play|play-vanilla|configure|d9vk|doctor|stop|app|defaults|rename-apps|import|uninstall|clean|openplanet)
     migrate_legacy_install
     ;;
 esac
 case "$command" in
-  play|play-vanilla|configure|d9vk|import)
+  play|configure)
+    validate_launch_options
+    if title_has ubisoft-connect && test "${TRACKMANIA_MAC_OPERATION_FD+x}" != x; then
+      # A running Connect session takes Play from here; nothing is locked.
+      if test "$command" = play; then connect_forward_if_running launch; else connect_forward_if_running open; fi
+    fi
+    require_owned_managed_layout
+    hold_prefix_operation "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/cli/trackmania-mac" "$@"
+    ;;
+  openplanet)
+    require_owned_managed_layout
+    hold_prefix_operation "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/cli/trackmania-mac" "$@"
+    ;;
+  connect-session)
+    # Internal: started by play_connect through `operation_guard keep`, which
+    # hands it the lock. It never takes one itself.
+    test "${TRACKMANIA_MAC_OPERATION_FD+x}" = x || die "connect-session runs only from Play."
+    title_has ubisoft-connect || die "$TRACKMANIA_MAC_TITLE_NAME does not use Ubisoft Connect."
+    hold_prefix_operation "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/cli/trackmania-mac" "$@"
+    ;;
+  play-vanilla|d9vk|import)
     validate_launch_options
     # Ownership first, so no lock file is created in a prefix this user does not own.
     require_owned_managed_layout
@@ -110,9 +151,19 @@ case "$command" in
   directx) exec "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/cli/install.sh" directx ;;
   setup) exec "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/cli/install.sh" setup ;;
   update) update_game ;;
-  play) play_game "${@:2}" ;;
+  play)
+    if title_has ubisoft-connect; then play_connect launch; else play_game "${@:2}"; fi
+    ;;
   play-vanilla) play_vanilla "${@:2}" ;;
-  configure) configure_game ;;
+  configure)
+    if title_has ubisoft-connect; then play_connect open; else configure_game; fi
+    ;;
+  openplanet) openplanet_command ;;
+  check-download)
+    title_has ubisoft-connect || die "$TRACKMANIA_MAC_TITLE_NAME does not download through Ubisoft Connect."
+    check_download_command
+    ;;
+  connect-session) connect_session "${2:-launch}" ;;
   d9vk) install_d9vk ;;
   doctor) doctor ;;
   diagnostics) hub_command diagnostics ;;

@@ -24,85 +24,73 @@ def areas(*paths: str) -> set[str]:
     return {job for job, value in pairs.items() if value == "true"}
 
 
-class CiAreaTests(unittest.TestCase):
-    def test_docs_website_and_github_forms_run_nothing(self):
-        self.assertEqual(
-            areas(
-                "website/index.html",
-                "docs/runtime.md",
-                "docs/images/hub.png",
-                "README.md",
-                ".github/SECURITY.md",
-                ".github/workflows/pages.yml",
-            ),
-            set(),
-        )
-
-    def test_no_changes_run_nothing(self):
-        self.assertEqual(areas(), set())
-
-    def test_swift_runs_only_the_swift_jobs(self):
-        self.assertEqual(areas("src/swift/Sources/TrackManiaHub/HubApp.swift"), {"swift"})
-
-    def test_python_and_shell_run_the_scripts_check(self):
-        self.assertEqual(areas("src/python/trackmania_mac/hub/run.py"), {"scripts"})
-        self.assertEqual(areas("src/shell/lib/commands/maintain.sh"), {"scripts"})
-        self.assertEqual(areas("config/titles/tmu.json"), {"scripts"})
-
-    def test_markdown_inside_code_directories_still_runs_the_check(self):
-        self.assertEqual(areas("tests/fixtures/notes.md"), {"scripts"})
-
-    def test_c_helpers_and_their_flag_sources(self):
-        for path in (
+SCRIPTS = {"scripts"}
+ALL = set(JOBS)
+CASES = (
+    # Docs, the website and the GitHub forms run nothing.
+    (set(), ("website/index.html", "docs/runtime.md", "docs/images/hub.png", "README.md")),
+    (set(), (".github/SECURITY.md", ".github/workflows/pages.yml")),
+    (set(), ()),
+    ({"swift"}, ("src/swift/Sources/TrackManiaHub/HubApp.swift",)),
+    (
+        SCRIPTS,
+        (
+            "src/python/trackmania_mac/hub/run.py",
+            "src/shell/lib/commands/maintain.sh",
+            "config/titles/tmu.json",
+            "tests/fixtures/notes.md",
+            # Other executable patches and the runtime patches.
+            "src/python/trackmania_mac/build/tmo_version_call_builder.py",
+            "config/exe-patches/tm-original/version-call.json",
+            "patches/wine/0013-wow64cpu-rosetta-far-call-return.patch",
+            "patches/dxvk-x32/0001-dxgi-copy-the-whole-adapter-description.patch",
+            "patches/dxvk-x64/0004-dxvk-fetch-descriptor-sets-in-batches.patch",
+            "patches/dxvk-x64/standin-shaders.c",
+            # Files that tests read, and unknown files.
+            "website/assets/titles/tmnf.svg",
+            ".github/ISSUE_TEMPLATE/bug_report.yml",
+            ".github/ISSUE_TEMPLATE/feature_request.yml",
+            ".gitattributes",
+            ".github/workflows/release-hub.yml",
+        ),
+    ),
+    (
+        {"scripts", "c-helpers"},
+        (
             "src/c/session.c",
+            "src/c/connect-idle.c",
             "src/python/trackmania_mac/build/runtime_builder.py",
             "src/python/trackmania_mac/session/monitor.py",
             "src/c/eswc-sse-particles/entry.s",
             "src/python/trackmania_mac/build/sse_particles_builder.py",
             "config/exe-patches/tmn-eswc/sse-particles.json",
-        ):
-            with self.subTest(path=path):
-                self.assertEqual(areas(path), {"scripts", "c-helpers"})
-
-    def test_other_executable_patches_run_only_the_scripts_check(self):
-        for path in (
-            "src/python/trackmania_mac/build/tmo_version_call_builder.py",
-            "config/exe-patches/tm-original/version-call.json",
-        ):
-            with self.subTest(path=path):
-                self.assertEqual(areas(path), {"scripts"})
-
-    def test_files_that_tests_read_run_the_scripts_check(self):
-        for path in (
-            "website/assets/titles/tmnf.svg",
-            ".github/ISSUE_TEMPLATE/bug_report.yml",
-            ".github/ISSUE_TEMPLATE/feature_request.yml",
-        ):
-            with self.subTest(path=path):
-                self.assertEqual(areas(path), {"scripts"})
-        self.assertEqual(areas("website/index.html"), set())
-
-    def test_shared_hub_fixtures_run_the_scripts_and_swift_checks(self):
-        self.assertEqual(areas("tests/fixtures/hub/snapshot.json"), {"scripts", "swift"})
-
-    def test_x87_inputs(self):
-        for path in (
+        ),
+    ),
+    ({"scripts", "swift"}, ("tests/fixtures/hub/snapshot.json",)),
+    (
+        {"scripts", "x87"},
+        (
             "tests/test_x87_patch.py",
             "patches/x87sidecar/0001-fix.patch",
             "config/sources.json",
             "uv.lock",
-        ):
-            with self.subTest(path=path):
-                self.assertEqual(areas(path), {"scripts", "x87"})
+        ),
+    ),
+    (ALL, (".github/workflows/check.yml", ".github/scripts/ci-areas.sh", "Makefile")),
+)
 
-    def test_ci_definitions_run_every_job(self):
-        for path in (".github/workflows/check.yml", ".github/scripts/ci-areas.sh", "Makefile"):
-            with self.subTest(path=path):
-                self.assertEqual(areas(path), set(JOBS))
 
-    def test_unknown_files_run_the_scripts_check(self):
-        self.assertEqual(areas(".gitattributes"), {"scripts"})
-        self.assertEqual(areas(".github/workflows/release-hub.yml"), {"scripts"})
+class CiAreaTests(unittest.TestCase):
+    def test_each_path_runs_exactly_its_jobs(self):
+        for expected, paths in CASES:
+            # Every path alone, except the empty change.
+            for path in paths or (None,):
+                with self.subTest(path=path):
+                    self.assertEqual(areas(*(path,) * bool(path)), expected)
+
+    def test_a_mixed_change_runs_the_union(self):
+        self.assertEqual(areas("website/index.html", "src/swift/Sources/A.swift"), {"swift"})
+        self.assertEqual(areas("src/c/session.c", "uv.lock"), {"scripts", "c-helpers", "x87"})
 
     def test_every_check_workflow_job_reads_an_area_output(self):
         workflow = (ROOT / ".github/workflows/check.yml").read_text()

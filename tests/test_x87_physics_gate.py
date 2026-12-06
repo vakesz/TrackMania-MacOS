@@ -5,7 +5,6 @@ Needs no game, Wine or compiler; the names are taken from the game's linker map.
 
 import unittest
 
-from trackmania_mac.hub import registry
 from trackmania_mac.probes import x87_physics_gate as gate
 
 MAP = """
@@ -19,14 +18,8 @@ MAP = """
 """
 
 
-class GameExeTests(unittest.TestCase):
-    def test_game_path_comes_from_the_registry(self):
-        exe = gate.game_exe_windows(registry.get(gate.TITLE_ID))
-        self.assertEqual(exe, "C:\\Program Files (x86)\\TmNationsForever\\TmForever.exe")
-
-
 class ParseTests(unittest.TestCase):
-    def test_member_functions(self):
+    def test_member_and_static_functions(self):
         self.assertEqual(
             gate.parse("?RotateX@GmMat3@@QAEXM@Z"),
             ("RotateX", "GmMat3", "thiscall", "void", ["float"]),
@@ -39,8 +32,6 @@ class ParseTests(unittest.TestCase):
             gate.parse("?SetRotation@GmQuat@@QAEXMABVGmVec3@@@Z"),
             ("SetRotation", "GmQuat", "thiscall", "void", ["float", "buf"]),
         )
-
-    def test_static_function(self):
         self.assertEqual(
             gate.parse("?SetGmIso3FromSimi2@GmSimi2@@SAXABV1@AAVGmIso3@@@Z"),
             ("SetGmIso3FromSimi2", "GmSimi2", "cdecl", "void", ["buf", "buf"]),

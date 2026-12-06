@@ -44,7 +44,7 @@ from trackmania_mac import legacy, markers
 from trackmania_mac.app import names
 from trackmania_mac.hub import paths as hub_paths
 from trackmania_mac.hub import registry
-from trackmania_mac.install import game_saves, modloader
+from trackmania_mac.install import game_saves, modloader, unpinned
 
 from . import managed_paths
 
@@ -203,7 +203,8 @@ def download_cache_paths(title: registry.Title, cache: Path) -> list[tuple[Path,
 
     Mirrors _cache_installer_path and _cache_download_path in
     src/shell/lib/titles.sh (parity-tested). Extra downloads always sit in
-    `games/<id>`; role is installer, update, overlay or track-pack.
+    `games/<id>`; role is installer, update, overlay, track-pack, or for a
+    Ubisoft Connect title connect-installer and openplanet.
     """
     paths: list[tuple[Path, str]] = []
     installer = installer_cache_path(title, cache)
@@ -215,6 +216,11 @@ def download_cache_paths(title: registry.Title, cache: Path) -> list[tuple[Path,
         paths.append((folder / registry.url_file_name(title.overlay.url), "overlay"))
     if title.track_pack is not None:
         paths.append((folder / registry.url_file_name(title.track_pack.url), "track-pack"))
+    if "ubisoft-connect" in title.components:
+        # Unpinned vendor installers (install/unpinned.py); fixed names, deleted after use.
+        paths.append((folder / unpinned.CONNECT_INSTALLER_FILE, "connect-installer"))
+        if "openplanet" in title.components:
+            paths.append((folder / unpinned.OPENPLANET_INSTALLER_FILE, "openplanet"))
     return paths
 
 
@@ -231,10 +237,12 @@ def shared_cache_names() -> set[str]:
 
 
 def log_names(title_id: str) -> set[str]:
-    """A title's logs (hub_paths.log_name) and their rotated backups."""
+    """A title's logs (hub_paths.log_name) and their rotated backups, including
+    the Ubisoft Connect session log of a Connect title."""
+    actions = hub_paths.LOG_ACTIONS + (hub_paths.CONNECT_LOG_ACTION,)
     return {
         hub_paths.log_name(title_id, action) + suffix
-        for action in hub_paths.LOG_ACTIONS
+        for action in actions
         for suffix in LOG_SUFFIXES
     }
 

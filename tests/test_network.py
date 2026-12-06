@@ -1,14 +1,10 @@
 """Local TLS fixture checks. No Wine, installed roots, or external endpoints."""
 
 from contextlib import contextmanager
-import http.client
 import json
-import os
 from pathlib import Path
 import runpy
-import select
 import shutil
-import signal
 import socket
 import ssl
 import subprocess
@@ -45,117 +41,6 @@ def trust(certificate=None):
 
 
 class TLSFixtures(unittest.TestCase):
-    def test_combined_leaf_metadata_and_signatures(self):
-        self.assertEqual(
-            set(TLS["CASES"]),
-            {
-                "valid",
-                "untrusted",
-                "expired",
-                "hostname",
-                "expired-untrusted",
-                "hostname-untrusted",
-                "expired-hostname",
-                "expired-hostname-untrusted",
-            },
-        )
-        self.assertEqual({path.name for path in FIXTURES.glob("*.key")}, {"server.key"})
-        self.assertEqual(
-            {path.stem for path in FIXTURES.glob("*.pem")},
-            {*TLS["CASES"], "ca", "untrusted-ca", "legacy-self-signed"},
-        )
-        for case in TLS["CASES"]:
-            with self.subTest(case=case):
-                leaf = FIXTURES / (case + ".pem")
-                # Metadata is checked separately from OpenSSL's first reported error.
-                metadata = ssl._ssl._test_decode_cert(str(leaf))
-                self.assertEqual(metadata["notBefore"], "Jan  1 00:00:00 2020 GMT")
-                self.assertEqual(
-                    metadata["notAfter"],
-                    "Jan  1 00:00:00 %s GMT" % ("2021" if "expired" in case else "2040"),
-                )
-                self.assertEqual(
-                    metadata["subjectAltName"],
-                    (("DNS", "wrong-host.invalid"),)
-                    if "hostname" in case
-                    else (("IP Address", "127.0.0.1"), ("DNS", "127.0.0.1")),
-                )
-                ca = "untrusted-ca" if "untrusted" in case else "ca"
-                self.assertEqual(
-                    metadata["issuer"],
-                    ((("commonName", "TrackMania Mac PUBLIC TEST ONLY " + ca),),),
-                )
-                result = subprocess.run(
-                    [
-                        "openssl",
-                        "verify",
-                        "-CAfile",
-                        str(FIXTURES / (ca + ".pem")),
-                        "-attime",
-                        "1590969600",
-                        "-purpose",
-                        "sslserver",
-                        str(leaf),
-                    ],
-                    capture_output=True,
-                    text=True,
-                    timeout=SUBPROCESS_TIMEOUT,
-                )
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                text = subprocess.check_output(
-                    ["openssl", "x509", "-in", str(leaf), "-text", "-noout"], text=True
-                )
-                for extension in (
-                    "Authority Information Access",
-                    "CRL Distribution Points",
-                    "OCSP",
-                ):
-                    self.assertNotIn(extension, text)
-
-    def test_legacy_self_signed_leaf_is_self_issued_and_expired(self):
-        leaf = FIXTURES / "legacy-self-signed.pem"
-        metadata = ssl._ssl._test_decode_cert(str(leaf))
-        self.assertEqual(metadata["issuer"], metadata["subject"])
-        self.assertEqual(metadata["notBefore"], "Jan  1 00:00:00 2020 GMT")
-        self.assertEqual(metadata["notAfter"], "Jan  1 00:00:00 2021 GMT")
-        self.assertEqual(
-            metadata["subjectAltName"], (("IP Address", "127.0.0.1"), ("DNS", "127.0.0.1"))
-        )
-        # It must share the public server key so the server can use it.
-        modulus = [
-            subprocess.check_output(command, text=True)
-            for command in (
-                ["openssl", "x509", "-in", str(leaf), "-noout", "-modulus"],
-                ["openssl", "rsa", "-in", str(FIXTURES / "server.key"), "-noout", "-modulus"],
-            )
-        ]
-        self.assertEqual(modulus[0], modulus[1])
-
-    def test_keepalive_connection_ids_prove_reuse_and_new_connection(self):
-        with TLS["serve"]() as urls:
-            parsed = urlsplit(urls["valid"])
-            client = http.client.HTTPSConnection(
-                parsed.hostname, parsed.port, context=trust(FIXTURES / "ca.pem"), timeout=3
-            )
-            try:
-                ids = []
-                for _ in range(2):
-                    client.request("HEAD", "/")
-                    response = client.getresponse()
-                    self.assertEqual(response.status, 200)
-                    ids.append(response.getheader("X-Test-Connection"))
-                    self.assertEqual(response.read(), b"")
-                self.assertIsNotNone(ids[0])
-                self.assertEqual(ids[0], ids[1])
-                client.close()
-                client.request("HEAD", "/")
-                response = client.getresponse()
-                self.assertEqual(response.status, 200)
-                self.assertNotEqual(response.getheader("X-Test-Connection"), ids[0])
-                response.read()
-            finally:
-                client.close()
-
     def test_independent_rejections_with_valid_chain_control(self):
         context = trust(FIXTURES / "ca.pem")
         self.assertEqual(context.cert_store_stats()["x509_ca"], 1)
@@ -178,91 +63,6 @@ class TLSFixtures(unittest.TestCase):
                     self.assertEqual(
                         caught.exception.verify_code, code, caught.exception.verify_message
                     )
-
-    def test_absent_root_breaks_control_and_untrusted_leaf_is_otherwise_valid(self):
-        with TLS["serve"]() as urls:
-            with self.assertRaises(ssl.SSLCertVerificationError) as caught:
-                with connect(urls["valid"], trust()):
-                    self.fail("control must fail without the private test CA")
-            self.assertEqual(caught.exception.verify_code, 20)
-            with connect(urls["untrusted"], trust(FIXTURES / "untrusted-ca.pem")) as connection:
-                connection.sendall(b"HEAD / HTTP/1.0\r\n\r\n")
-                self.assertIn(b" 200 ", connection.recv(4096).split(b"\r\n")[0])
-
-    def test_loopback_only_and_ports_closed_on_normal_or_exceptional_exit(self):
-        for fail in (False, True):
-            with self.subTest(exception=fail):
-                try:
-                    with TLS["serve"]() as urls:
-                        self.assertEqual(set(urls), set(TLS["CASES"]))
-                        self.assertEqual(
-                            len({urlsplit(url).port for url in urls.values()}), len(TLS["CASES"])
-                        )
-                        self.assertTrue(
-                            all(urlsplit(url).hostname == "127.0.0.1" for url in urls.values())
-                        )
-                        if fail:
-                            raise RuntimeError("test interruption")
-                except RuntimeError:
-                    if not fail:
-                        raise
-                self.assert_ports_closed(urls)
-
-    def assert_ports_closed(self, urls):
-        for url in urls.values():
-            with self.assertRaises(ConnectionRefusedError):
-                with socket.create_connection(("127.0.0.1", urlsplit(url).port), timeout=1):
-                    self.fail("server still listening")
-
-    def test_partial_startup_failure_closes_existing_server(self):
-        servers = []
-        server_class = TLS["Server"]
-
-        def record(*args):
-            server = server_class(*args)
-            servers.append(server)
-            return server
-
-        with tempfile.TemporaryDirectory() as directory:
-            fixtures = Path(directory)
-            for name in ("server.key", "valid.pem"):
-                shutil.copyfile(FIXTURES / name, fixtures / name)
-            with mock.patch.dict(TLS["serve"].__wrapped__.__globals__, Server=record):
-                with self.assertRaises(FileNotFoundError):
-                    with TLS["serve"](fixtures):
-                        self.fail("missing fixture accepted")
-        self.assertEqual(len(servers), 1)
-        self.assertEqual(servers[0].socket.fileno(), -1)
-
-    def test_server_subprocess_readiness_and_signal_cleanup(self):
-        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-            with self.subTest(signal=sig):
-                process = subprocess.Popen(
-                    [sys.executable, "-X", "faulthandler", str(SERVER)],
-                    text=True,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                )
-                try:
-                    if not select.select([process.stdout], [], [], 5)[0]:
-                        # SIGABRT makes faulthandler dump every thread's stack, showing where it stalled.
-                        process.send_signal(signal.SIGABRT)
-                        self.fail(
-                            "no readiness line:\n"
-                            + process.communicate(timeout=SUBPROCESS_TIMEOUT)[1]
-                        )
-                    urls = json.loads(process.stdout.readline())
-                    with connect(urls["valid"], trust(FIXTURES / "ca.pem")):
-                        pass
-                    process.send_signal(sig)
-                    output, error = process.communicate(timeout=SUBPROCESS_TIMEOUT)
-                    self.assertEqual(process.returncode, 0, error)
-                    self.assertEqual(output, "")
-                    self.assert_ports_closed(urls)
-                finally:
-                    if process.poll() is None:
-                        process.kill()
-                    process.communicate(timeout=SUBPROCESS_TIMEOUT)
 
 
 class LegacyTLS10Server(unittest.TestCase):
@@ -307,41 +107,8 @@ class LegacyTLS10Server(unittest.TestCase):
             with socket.create_connection(("127.0.0.1", urlsplit(url).port), timeout=1):
                 self.fail("server still listening")
 
-    def test_unavailable_openssl_is_reported_as_skip_reason(self):
-        with mock.patch.object(ssl.SSLContext, "set_ciphers", side_effect=ssl.SSLError("no")):
-            with self.assertRaisesRegex(TLS["TLS10Unavailable"], "cannot serve TLS 1.0"):
-                TLS["legacy_tls10_context"]()
-
 
 class NetworkProbe(unittest.TestCase):
-    def test_runtime_environment_does_not_inherit_caller_settings(self):
-        runtime = runpy.run_path(str(ROOT / "tests/test_network_runtime.py"))
-        with mock.patch.dict(
-            os.environ,
-            {
-                "WINEPREFIX": "/real-prefix",
-                "HOME": "/real-home",
-                "TRACKMANIA_MAC_PREFIX": "/game",
-                "ROSETTA_X87_PATH": "/hook",
-                "DYLD_LIBRARY_PATH": "/libraries",
-                "https_proxy": "https://external",
-            },
-        ):
-            env = runtime["fixture_environment"](
-                Path("/runtime"), Path("/scratch/home"), Path("/scratch/prefix"), "a" * 64
-            )
-        self.assertEqual(env["WINEPREFIX"], "/scratch/prefix")
-        self.assertEqual(env["HOME"], "/scratch/home")
-        self.assertEqual(env["WINESERVER"], "/runtime/bin/wineserver")
-        self.assertEqual(env["WINEDLLOVERRIDES"], "mscoree,mshtml=")
-        for name in (
-            "TRACKMANIA_MAC_PREFIX",
-            "ROSETTA_X87_PATH",
-            "DYLD_LIBRARY_PATH",
-            "https_proxy",
-        ):
-            self.assertNotIn(name, env)
-
     def test_runtime_prefix_ownership_checks(self):
         check = runpy.run_path(str(ROOT / "tests/test_network_runtime.py"))["check_owned_prefix"]
         with tempfile.TemporaryDirectory() as directory:

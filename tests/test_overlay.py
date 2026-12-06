@@ -93,16 +93,12 @@ class OverlayTests(unittest.TestCase):
         self.assertEqual(outside.read_bytes(), b"outside")
 
     def test_refuses_unsafe_archive_entries(self):
+        # Entry kinds, encryption and name syntax are checked in test_archives.py; these
+        # are the overlay's own rules, plus one case of each shared check.
         cases = {
             "symlink": [_info("link", kind=tarfile.SYMTYPE, link="/etc/passwd")],
-            "hardlink": [file_entry("a"), _info("b", kind=tarfile.LNKTYPE, link="a")],
-            "fifo": [_info("pipe", kind=tarfile.FIFOTYPE)],
-            "device": [_info("dev", kind=tarfile.CHRTYPE)],
             "absolute": [file_entry("/abs.txt")],
             "parent": [file_entry("../escape.txt")],
-            "nested parent": [file_entry("GameData/../../escape.txt")],
-            "backslash": [file_entry("a\\b.txt")],
-            "dot": [file_entry("./a.txt")],
             "control": [file_entry("a\nb.txt")],
             "duplicate": [file_entry("a.txt"), file_entry("a.txt")],
             "case collision": [file_entry("GameData/a.txt"), file_entry("gamedata/b.txt")],
@@ -310,10 +306,7 @@ class OverlayTests(unittest.TestCase):
         deflate = zipfile.ZIP_DEFLATED
         cases = {
             "files or folders": [(root + "link", b"/etc", stat.S_IFLNK | 0o777, deflate)],
-            "files or folders ": [(root + "fifo", b"", stat.S_IFIFO | 0o644, deflate)],
-            "files or folders  ": [(root + "x", b"", stat.S_IFDIR | 0o755, deflate)],
             "permissions": [(root + "s.exe", b"x", stat.S_IFREG | 0o4755, deflate)],
-            "Unsupported overlay compression": [(root + "b.dat", b"x", None, zipfile.ZIP_BZIP2)],
             "Python files": [(root + "skip.PY", b"x", None, deflate)],
             "outside Windows 10 patch": [("other.txt", b"x", None, deflate)],
             "Unsafe overlay path": [(root + "../x", b"x", None, deflate)],
@@ -323,17 +316,6 @@ class OverlayTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, message.strip()):
                     self.apply_zip(good + extra)
                 self.assertEqual(os.listdir(self.game), [])
-
-    def test_refuses_an_encrypted_zip_entry(self):
-        path, _ = self.zip_archive(self.zip_standard())
-        data = bytearray(path.read_bytes())
-        # Set the encryption flag of the first entry in its central directory record.
-        central = data.index(b"PK\x01\x02")
-        data[central + 8] |= 0x1
-        path.write_bytes(bytes(data))
-        digest = hashlib.sha256(bytes(data)).hexdigest()
-        with self.assertRaisesRegex(ValueError, "encrypted"):
-            overlay.apply(str(path), digest, str(self.game), EXE, (), "Windows 10 patch", ())
 
     def test_skipped_files_must_be_in_the_archive_and_never_the_last_file(self):
         with self.assertRaisesRegex(ValueError, "should skip"):

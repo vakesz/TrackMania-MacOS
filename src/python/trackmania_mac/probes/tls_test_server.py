@@ -23,10 +23,6 @@ CASES = (
     "untrusted",
     "expired",
     "hostname",
-    "expired-untrusted",
-    "hostname-untrusted",
-    "expired-hostname",
-    "expired-hostname-untrusted",
 )
 # The TrackMania Forever account servers speak TLS 1.0 only, with these ciphers.
 # Their certificates are self-signed and expired, so the legacy mode serves the

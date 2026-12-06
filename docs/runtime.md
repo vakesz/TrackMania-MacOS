@@ -21,6 +21,7 @@ order to the exact revisions in `config/sources.json`.
 | Wine 0010 | Preserve certificate rejection errors and report WinHTTP secure-failure callbacks | Loopback WinHTTP certificate and callback probe (`smoke-network.sh`) |
 | Wine 0011 | Preserve unignored certificate errors and prevent reuse under a different validation policy | Connection-reuse checks in the same probe |
 | Wine 0012 | Compile SM2/SM3 loops bounded by an int uniform to `rep i#`, with the uniform in an integer register the game sets, so the car-skin vertex shader compiles | Shader probes |
+| Wine 0019 | Start a program through an app bundle named for it, so the Dock shows that name instead of "wine" (see [Names in the Dock](#names-in-the-dock)) | 32-bit and 64-bit parent and child started through their bundles, and a bundle for a different loader ignored (`smoke-app-bundles.sh`) |
 | D9VK 0003 | Correct promoted volume-texture destination slice stride | Manual GPU volume red/green and packed-format readback probe; no automated test |
 | D9VK 0004 | Preserve the eye vector in `texm3x3vspec` | Manual GPU volume/cube reflection check; no automated test |
 | MoltenVK 0001 | Reuse the dependency sources supplied in a source release | Source archive preparation |
@@ -39,6 +40,31 @@ and a vs_2_0 loop bounded by an int uniform, the form used by the car-skin light
 loops: it looks for `rep` on the uniform's INT4 register and native's
 `{n, 0, 1, 0}` default. Known limit: Wine's FX2 PixelShader assignment emission
 still blocks full effect output, and neither the profile nor the GPU tests hide it.
+
+## Names in the Dock
+
+The Dock names a process after the `.app` folder in the path it was started
+from. It ignores `CFBundleName` and does not follow symlinks. Every Wine process
+is started from `lib/wine/x86_64-unix/wine`, so without a change the Dock calls
+Ubisoft Connect and every game "wine".
+
+Wine 0019 adds `WINE_APP_BUNDLES`, an absolute folder. When a program starts,
+Wine looks for a symlink in that folder named after the program's file name in
+lower case, such as `tmforever.exe` or `upc.exe`. If it points to `<Name>.app` in
+the same folder, Wine starts its loader as `<Name>.app/Contents/MacOS/wine`
+instead, which is a symlink to the loader, and the Dock shows `<Name>`. This
+covers the first program and every program it starts, with or without
+x87sidecar. Wine uses the bundle only if that `wine` leads to the same file as the
+loader it would have started, so a bundle left over from another runtime version
+is ignored. Anything else, including an unset or empty `WINE_APP_BUNDLES`, starts
+the loader as before.
+
+The launcher builds this folder at `<prefix>/.trackmania-mac-dock/` each time
+Play, Settings or Ubisoft Connect starts, and sets `WINE_APP_BUNDLES` to it. It
+maps the title's game executable and `TMLoader.exe` to the game's app name, the
+settings launcher to the settings app's name, and, for Ubisoft Connect titles,
+`upc.exe`, `ubisoftconnect.exe` and `ubisoftgamelauncher.exe` to "Ubisoft
+Connect". Other programs keep the name "wine".
 
 ## Numeric limits
 
@@ -492,8 +518,11 @@ registry's `source_patch` also holds the disc setup's own size and SHA-256
 the setup it found (on the mounted disc image, in the disc folder, or the `.exe`
 you chose); hashing the 531 MB setup takes a few seconds. When it matches, the
 copy goes into a `<setup name>.inner` folder in the title's cache folder (a
-disc image is mounted read-only) and runs instead, and the folder is removed
-when the setup ends, as for Nations ESWC. Another setup, from a different
+disc image is mounted read-only) and runs instead, silently (`/VERYSILENT`, which
+skips its licence page, so nothing is clicked); the folder is removed when the
+setup ends, as for Nations ESWC. The Nations ESWC setup cannot run silently: its
+licence page is a custom page from the setup's own script, which keeps Next off
+until you accept, and a silent run aborts on it. Another setup, from a different
 printing or language, runs unchanged with one line saying that its last page
 may offer to start the game: leave that unticked. Setup stops every Wine process
 in the prefix when it closes anyway. If the copy cannot be written, the import
@@ -868,6 +897,109 @@ it installs from the same Sunrise disc, and a community build without StarForce,
 pinned by hash, exists for it (the overlay above). So the hub offers only
 eXtreme. What you give up is the exact 1.4.6 version and network play with
 plain Sunrise 1.4.6 players, whose official servers are offline anyway.
+
+## Trackmania (2020)
+
+Applies to: `tm-2020`, the one title that runs Ubisoft Connect and a 64-bit game
+through DXVK's d3d11 and dxgi. Older titles keep their D3D9 path. The patches
+below come from Trackmania2020-MacOS, rebased onto this runtime's pinned Wine.
+Each has an off-switch, and `lib/common.sh` sets the switches in the environment
+of every title without the `wine_fast_paths` registry flag (all other titles), so
+those run as before. A value you set yourself wins. A smoke pass of every older
+title on this runtime is still needed.
+Each patch below has an off-switch, except 0014 and 0015, which only change
+what Ubisoft Connect does. `lib/common.sh` sets the four switches (to 1) in the
+environment of every title without the `wine_fast_paths` registry flag, which is
+every title but this one, so those titles run as before. A switch is "set to any
+value", and a value you set yourself wins. The full build, `make smoke` (which now
+includes `smoke-connect.sh`) and a play check of each older title still need a human.
+
+### Wine patches
+
+- **Wine 0013, far call return (wow64cpu).** Under Rosetta, 32-bit processes enter
+  64-bit code with a far call and return with a far return, not a far jump. A far
+  jump can leave the translator in 32-bit mode, and Connect's browser processes
+  crashed. The patch reaches every 32-bit process. `WINE_WOW64_FAR_JMP` (any value)
+  keeps the far jump. `smoke-connect.sh` runs a 32-bit Direct3D 11 probe both ways.
+- **Wine 0014, drawing on other processes' windows (win32u).** Drawing on a window
+  that another process owns goes to a local surface, and the changed pixels are sent
+  to the owner, which copies them onto the window. Without it Connect's
+  software-composited main window stayed empty. It has no switch, because a process
+  that draws on its own windows is unchanged. It costs two copies per frame.
+- **Wine 0015, WebGL on Direct3D 11 (kernelbase).** In
+  `UplayWebCore.exe --type=gpu-process`, `--use-angle=swiftshader-webgl` is replaced
+  by `--use-angle=d3d11`, so WebGL runs on DXVK. The sign-in page rejects
+  SwiftShader, and Connect ignores Chromium switches. Nothing else is affected.
+- **Wine 0016, batched Vulkan calls (winevulkan).** 64-bit programs queue Vulkan
+  calls that return nothing and send them across with the next call that returns
+  something. Each crossing costs about 390 ns under Rosetta. `make_vulkan` is
+  patched too, so regenerating the thunks keeps the change; regenerating from
+  vk.xml 1.4.363 gave no difference. `WINEVULKAN_NO_BATCH` (any value) turns it off.
+  `tests/vulkan-batch-draw.c` must give the same picture and compute result both ways.
+- **Wine 0017, counter without a system call (ntdll).** In 64-bit programs under
+  Rosetta, `QueryPerformanceCounter` reads `rdtsc` plus a per-process offset without
+  crossing to the Unix side. It checks itself against the system counter once a
+  second and never goes backwards. `WINE_QPC_NO_TSC` (any value) turns it off.
+  `tests/qpc-counter.c` must pass both ways.
+- **Wine 0018, immediate queue wait from shared memory (win32u).** A
+  `MsgWaitForMultipleObjectsEx` with no handles and no timeout is answered from the
+  queue's shared memory when nothing is pending, instead of asking wineserver, which
+  takes about 9 µs. Alertable waits and everything else still go to the server.
+  `WINE_MSGWAIT_ASK_SERVER` (any value) turns it off. `tests/message-wait.c` must
+  print the same answers both ways.
+
+### DXVK patches
+
+`d3d11.dll` and `dxgi.dll` are built from the same revision as D9VK, as two
+source components, `dxvk-x32` and `dxvk-x64`, so their patches never reach
+`d3d9.dll`.
+
+- **0001, in both components: adapter description.** The whole adapter description
+  is copied; it was cut in half. `tests/dxgi-adapter.c` checks the full name through the 32-bit
+  DLLs. `dxvk-x32`, which Connect's browser uses, has only this patch, because that
+  is the build that passed sign-in.
+- **dxvk-x64 0002: shader forms Metal rejects.** Avoids two forms: `SV_Coverage`
+  passed to a function, and a mip query on a multisampled texture.
+- **dxvk-x64 0003: stand-in vertex shaders for two geometry shaders.** Metal has no
+  geometry shaders, and two of the game's lighting passes need them. The source of
+  the stand-in bytecode is `patches/dxvk-x64/standin-shaders.c`.
+- **dxvk-x64 0004: descriptor sets in batches.** Fetches descriptor sets in batches.
+
+### DXVK settings
+
+`config/dxvk.conf` has two sections for this title. `[UplayWebCore.exe]` makes
+Connect's browser report an AMD Radeon RX 6800 XT, and turns the state cache and
+async shader compilation off: Connect's folder is not ours to write in, and async
+would skip WebGL draws during the sign-in check. `[Trackmania.exe]` keeps async on
+for the game, which sees your Mac's real graphics. See
+[About the sign-in](tm-2020.md#about-the-sign-in) for why.
+
+### Ubisoft Connect idle helper
+
+`trackmania-mac-connect-idle.exe` (in the runtime's `libexec`) minimises Connect's
+window while `Trackmania.exe` runs and restores it afterwards, without activating
+any window. It ends two minutes after Connect is gone. Connect redraws its window
+behind the game: the upstream project measured it at about 120% of a CPU core with
+the window open and 1% minimised. Play starts the helper, and a named mutex keeps a
+second copy from starting.
+
+### MoltenVK
+
+This runtime's MoltenVK is `5189f8de`. The upstream project measured on v1.4.2, so
+its frame rates may differ.
+
+### Other settings for this title
+
+Connect runs in a prefix with the OpenGL renderer, no crash dialog, and Connect's
+browser composited in software. Play does not use the x87 translator, the session
+supervisor or a virtual desktop. Connect's output goes to a log file that
+diagnostics reports leave out, because it can hold account details and download
+links. The log is `tm-2020-connect.log` in the `logs` folder of
+`~/Library/TrackManiaMacOS`, rotated like the app logs. The prefix settings are
+`HKCU\Software\Wine\Direct3D` `renderer=gl`, `HKCU\Software\Wine\WineDbg`
+`ShowCrashDialog=0`, and a native `d3d11` and `dxgi` override under
+`HKCU\Software\Wine\AppDefaults` for `UplayWebCore.exe` and the game's
+executable.
 
 ## Troubleshooting
 

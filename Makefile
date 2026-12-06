@@ -68,7 +68,6 @@ PYTEST_WORKERS ?= auto
 # CI runs each half as its own job, only when its files change
 # (.github/scripts/ci-areas.sh decides).
 check-scripts:
-	bash -n $(SHELL_SOURCES) $(EXTRA_SHELL_SOURCES)
 	@command -v shellcheck >/dev/null 2>&1 || (echo 'error: shellcheck is required (brew install shellcheck on macOS)' >&2; exit 1)
 	shellcheck $(SHELL_SOURCES) $(EXTRA_SHELL_SOURCES)
 	@command -v uv >/dev/null 2>&1 || (echo 'error: uv is required (https://docs.astral.sh/uv/)' >&2; exit 1)
@@ -84,4 +83,4 @@ check-swift:
 	swift test --package-path src/swift
 
 smoke:
-	@status=0; for probe in sync shaders x87 x87sidecar audio network tls10; do ./src/shell/tools/probes/smoke-$$probe.sh || status=1; done; exit $$status
+	@status=0; for probe in sync shaders x87 x87sidecar audio network tls10 connect app-bundles; do ./src/shell/tools/probes/smoke-$$probe.sh || status=1; done; exit $$status

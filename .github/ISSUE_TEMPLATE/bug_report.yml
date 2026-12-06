@@ -23,6 +23,7 @@ body:
         - TrackMania Nations ESWC
         - TrackMania Sunrise eXtreme
         - TrackMania Original
+        - Trackmania (2020)
         - Other
     validations:
       required: true

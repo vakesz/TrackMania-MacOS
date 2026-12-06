@@ -61,7 +61,10 @@ final class OpenAppTests: XCTestCase {
     }
 
     private func settle(_ model: HubViewModel, path: String) async {
-        for _ in 0..<1000 where model.pendingOpens.contains(path) { await Task.yield() }
+        let deadline = ContinuousClock.now + .seconds(30)
+        while model.pendingOpens.contains(path), ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
     }
 
     func testOpenReturnsWhileLaunchServicesWaitsAndWatchesAtOnce() async throws {

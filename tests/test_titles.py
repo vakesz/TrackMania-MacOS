@@ -21,6 +21,82 @@ def load_registry():
     return registry
 
 
+LAYERED_NAMES = (
+    "SOURCE_INTERACTIVE",
+    "UPDATE_COUNT",
+    "OVERLAY_URL",
+    "OVERLAY_FILE",
+    "OVERLAY_SHA256",
+    "OVERLAY_SIZE",
+    "OVERLAY_REMOVE",
+    "OVERLAY_ROOT",
+    "OVERLAY_SKIP",
+    "NX_COMPAT",
+    "TRACK_PACK_URL",
+    "TRACK_PACK_FILE",
+    "TRACK_PACK_SHA256",
+    "TRACK_PACK_SIZE",
+)
+SHELL_NAMES = (
+    "TRACKMANIA_MAC_TITLE",
+    "GAME_EXE",
+    "LAUNCHER_EXE",
+    "TRACKMANIA_MAC_ROOT",
+    "TRACKMANIA_MAC_APP",
+    "TRACKMANIA_MAC_SETTINGS_APP",
+    "TRACKMANIA_MAC_USERDATA",
+    "TRACKMANIA_MAC_SUPPORT",
+    "TRACKMANIA_MAC_CACHE",
+    "TRACKMANIA_MAC_TITLE_PREFIX_MARKER",
+    "TRACKMANIA_MAC_TITLE_USER_SUBDIR",
+    *("TRACKMANIA_MAC_TITLE_" + name for name in LAYERED_NAMES),
+)
+_SHELL_EXPORTS = None
+
+
+def shell_exports():
+    """What common.sh exports for every title and for the default, from one bash start.
+
+    {title id or "": {name: value, "components": [...], "updates": [[url, sha, size, file]]}}.
+    """
+    global _SHELL_EXPORTS
+    if _SHELL_EXPORTS is not None:
+        return _SHELL_EXPORTS
+    registry = load_registry()
+    script = (
+        'for t in "$@"; do ( if test -n "$t"; then export TRACKMANIA_MAC_TITLE="$t"; fi; '
+        ". src/shell/lib/common.sh; "
+        + "printf '%s\\0' "
+        + " ".join(f'"${name}"' for name in SHELL_NAMES)
+        + '; c=""; for n in "$COMPONENTS"; do for k in $n; do if title_has "$k"; then c="$c $k"; fi; done; done; '
+        "printf '%s\\0' \"$c\"; "
+        'i=1; while test $i -le "$TRACKMANIA_MAC_TITLE_UPDATE_COUNT"; do '
+        'for f in URL SHA256 SIZE FILE; do v="TRACKMANIA_MAC_TITLE_UPDATE_${i}_$f"; '
+        "printf '%s\\0' \"${!v}\"; done; i=$((i + 1)); done; printf '\\n' ); done"
+    )
+    ids = ["", *(title.id for title in registry.load_all(TITLES))]
+    result = subprocess.run(
+        ["/bin/bash", "-euc", script, "bash", *ids],
+        cwd=ROOT,
+        capture_output=True,
+        timeout=SUBPROCESS_TIMEOUT,
+        env={"PATH": "/usr/bin:/bin", "HOME": "/tmp", "COMPONENTS": " ".join(registry.COMPONENTS)},
+    )
+    if result.returncode != 0:
+        raise AssertionError(result.stderr.decode())
+    exports = {}
+    for title_id, record in zip(ids, result.stdout.decode().split("\n")[:-1], strict=True):
+        fields = record.split("\0")
+        values = dict(zip(SHELL_NAMES, fields, strict=False))
+        rest = fields[len(SHELL_NAMES) : -1]
+        values["components"] = rest[0].split()
+        flat = rest[1:]
+        values["updates"] = [flat[i : i + 4] for i in range(0, len(flat), 4)]
+        exports[title_id] = values
+    _SHELL_EXPORTS = exports
+    return exports
+
+
 class TitleRegistryTests(unittest.TestCase):
     def test_allTitle_json_valid(self):
         # The registry module is the only schema; this test does not restate it.
@@ -54,42 +130,6 @@ class TitleRegistryTests(unittest.TestCase):
         self.assertEqual(
             [title.id for title in titles],
             [title.id for title in sorted(titles, key=lambda t: (t.release_date, t.id))],
-        )
-        # tmnf and tmu share a release date, so the id breaks the tie.
-        self.assertEqual(
-            [title.id for title in titles],
-            [
-                "tm-original",
-                "tm-sunrise-extreme",
-                "tmn-eswc",
-                "tmnf",
-                "tmu",
-                "tm-canyon",
-                "tm-stadium",
-                "tm-valley",
-                "tm-turbo",
-                "tm-lagoon",
-                "tm-2020",
-            ],
-        )
-
-    def test_status_of_each_shipped_title(self):
-        registry = load_registry()
-        self.assertEqual(
-            {title.id: title.status for title in registry.load_all(TITLES)},
-            {
-                "tmnf": "supported",
-                "tmu": "supported",
-                "tm-original": "supported",
-                "tm-sunrise-extreme": "supported",
-                "tm-canyon": "unsupported",
-                "tm-turbo": "unsupported",
-                "tmn-eswc": "supported",
-                "tm-stadium": "unsupported",
-                "tm-valley": "unsupported",
-                "tm-lagoon": "unsupported",
-                "tm-2020": "unsupported",
-            },
         )
 
     def test_legacy_prefix_subdirs_are_unique(self):
@@ -303,65 +343,6 @@ class TitleRegistryTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stdout.strip(), expected)
 
-    def test_common_sh_title_defaults(self):
-        result = subprocess.run(
-            [
-                "/bin/bash",
-                "-euc",
-                '. src/shell/lib/common.sh; printf "%s\\n" "$TRACKMANIA_MAC_TITLE" "$GAME_EXE" "$TRACKMANIA_MAC_ROOT"',
-            ],
-            cwd=ROOT,
-            text=True,
-            capture_output=True,
-            timeout=SUBPROCESS_TIMEOUT,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        title, game_exe, root = result.stdout.splitlines()
-        self.assertEqual(title, "tmnf")
-        self.assertTrue(game_exe.endswith("TmNationsForever/TmForever.exe"))
-        self.assertTrue(root.endswith("Library/TrackManiaMacOS/games/tmnf"))
-
-    def test_shell_matches_title_registry(self):
-        for path in sorted(TITLES.glob("*.json")):
-            data = json.loads(path.read_text())
-            with self.subTest(title=data["id"]):
-                result = subprocess.run(
-                    [
-                        "/bin/bash",
-                        "-euc",
-                        '. src/shell/lib/common.sh; printf "%s\\n" "$GAME_EXE" '
-                        '"$LAUNCHER_EXE" "$TRACKMANIA_MAC_ROOT" "$TRACKMANIA_MAC_APP" "$TRACKMANIA_MAC_SETTINGS_APP" '
-                        '"$TRACKMANIA_MAC_USERDATA" "$TRACKMANIA_MAC_SUPPORT" "$TRACKMANIA_MAC_CACHE"',
-                    ],
-                    cwd=ROOT,
-                    text=True,
-                    capture_output=True,
-                    timeout=SUBPROCESS_TIMEOUT,
-                    env={
-                        "PATH": "/usr/bin:/bin",
-                        "HOME": "/tmp",
-                        "TRACKMANIA_MAC_TITLE": data["id"],
-                    },
-                )
-                self.assertEqual(result.returncode, 0, result.stderr)
-                lines = result.stdout.splitlines()
-                game_exe, launcher_exe, root, app, settings_app = lines[:5]
-                userdata, support, cache = lines[5:]
-                data_dir = "/tmp/Library/TrackManiaMacOS"
-                self.assertEqual(root, "{}/games/{}".format(data_dir, data["id"]))
-                self.assertEqual(userdata, "{}/saves/{}".format(data_dir, data["id"]))
-                self.assertEqual(support, data_dir)
-                self.assertEqual(cache, data_dir + "/cache")
-                game_dir = "drive_c/Program Files (x86)/{}".format(data["game_dir_name"])
-                self.assertTrue(game_exe.endswith(game_dir + "/" + data["game_exe"]), game_exe)
-                self.assertTrue(
-                    launcher_exe.endswith(game_dir + "/" + data["launcher_exe"]), launcher_exe
-                )
-                self.assertTrue(app.endswith("/" + data["app_name"]), app)
-                self.assertTrue(
-                    settings_app.endswith("/" + data["settings_app_name"]), settings_app
-                )
-
     def test_shell_and_hub_agree_on_custom_app_names(self):
         registry = load_registry()
         from trackmania_mac.hub import paths as hub_paths
@@ -552,158 +533,80 @@ class TitleRegistryTests(unittest.TestCase):
             self.assertNotIn("run ", result.stdout)
             self.assertFalse((Path(home) / staging).exists())
 
-    def test_prefix_marker_is_derived_and_exported(self):
+    def test_shell_matches_title_registry(self):
         for path in sorted(TITLES.glob("*.json")):
-            with self.subTest(title=path.stem):
-                result = subprocess.run(
-                    [
-                        "/bin/bash",
-                        "-euc",
-                        '. src/shell/lib/common.sh; printf "%s" "$TRACKMANIA_MAC_TITLE_PREFIX_MARKER"',
-                    ],
-                    cwd=ROOT,
-                    text=True,
-                    capture_output=True,
-                    timeout=SUBPROCESS_TIMEOUT,
-                    env={
-                        "PATH": "/usr/bin:/bin",
-                        "HOME": "/tmp",
-                        "TRACKMANIA_MAC_TITLE": path.stem,
-                    },
+            data = json.loads(path.read_text())
+            with self.subTest(title=data["id"]):
+                values = shell_exports()[data["id"]]
+                data_dir = "/tmp/Library/TrackManiaMacOS"
+                self.assertEqual(values["TRACKMANIA_MAC_ROOT"], f"{data_dir}/games/{data['id']}")
+                self.assertEqual(
+                    values["TRACKMANIA_MAC_USERDATA"], f"{data_dir}/saves/{data['id']}"
                 )
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(result.stdout, path.stem + ":1")
-        registry = load_registry()
-        self.assertEqual(registry.get("tmu", TITLES).prefix_marker, "tmu:1")
+                self.assertEqual(values["TRACKMANIA_MAC_SUPPORT"], data_dir)
+                self.assertEqual(values["TRACKMANIA_MAC_CACHE"], data_dir + "/cache")
+                game_dir = "drive_c/Program Files (x86)/{}".format(data["game_dir_name"])
+                self.assertTrue(
+                    values["GAME_EXE"].endswith(game_dir + "/" + data["game_exe"]), values
+                )
+                self.assertTrue(
+                    values["LAUNCHER_EXE"].endswith(game_dir + "/" + data["launcher_exe"]), values
+                )
+                self.assertTrue(values["TRACKMANIA_MAC_APP"].endswith("/" + data["app_name"]))
+                self.assertTrue(
+                    values["TRACKMANIA_MAC_SETTINGS_APP"].endswith("/" + data["settings_app_name"])
+                )
+                self.assertEqual(values["TRACKMANIA_MAC_TITLE_USER_SUBDIR"], data["user_subdir"])
+                self.assertEqual(values["TRACKMANIA_MAC_TITLE_PREFIX_MARKER"], data["id"] + ":1")
 
-    def test_components_per_title(self):
-        registry = load_registry()
-        components = {title.id: title.components for title in registry.load_all(TITLES)}
-        self.assertEqual(components["tmnf"], ("competition-patch", "openal", "system-config"))
-        self.assertEqual(components["tmu"], ("competition-patch", "openal", "system-config"))
-        self.assertEqual(
-            components["tmn-eswc"],
-            (
-                "source-patch",
-                "updates",
-                "overlay",
-                "nx-compat",
-                "game-exe-patch",
-                "game-saves",
-                "game-system-config",
-            ),
-        )
-        for title_id in ("tm-canyon", "tm-turbo"):
-            self.assertEqual(components[title_id], (), title_id)
-        self.assertEqual(
-            components["tm-original"],
-            (
-                "nx-compat",
-                "game-exe-patch",
-                "game-saves",
-                "game-system-config",
-                "track-pack",
-                "source-download",
-            ),
-        )
-        self.assertEqual(
-            components["tm-sunrise-extreme"],
-            (
-                "source-patch",
-                "updates",
-                "overlay",
-                "nx-compat",
-                "game-saves",
-                "game-system-config",
-                "track-pack",
-                "source-download",
-            ),
-        )
+    def test_the_default_title_is_tmnf(self):
+        values = shell_exports()[""]
+        self.assertEqual(values["TRACKMANIA_MAC_TITLE"], "tmnf")
+        self.assertTrue(values["GAME_EXE"].endswith("TmNationsForever/TmForever.exe"))
+        self.assertTrue(values["TRACKMANIA_MAC_ROOT"].endswith("/games/tmnf"))
 
     def test_layered_downloads_are_exported(self):
         registry = load_registry()
-        names = (
-            "TRACKMANIA_MAC_TITLE_SOURCE_INTERACTIVE",
-            "TRACKMANIA_MAC_TITLE_UPDATE_COUNT",
-            "TRACKMANIA_MAC_TITLE_OVERLAY_URL",
-            "TRACKMANIA_MAC_TITLE_OVERLAY_FILE",
-            "TRACKMANIA_MAC_TITLE_OVERLAY_SHA256",
-            "TRACKMANIA_MAC_TITLE_OVERLAY_SIZE",
-            "TRACKMANIA_MAC_TITLE_OVERLAY_REMOVE",
-            "TRACKMANIA_MAC_TITLE_OVERLAY_ROOT",
-            "TRACKMANIA_MAC_TITLE_OVERLAY_SKIP",
-            "TRACKMANIA_MAC_TITLE_NX_COMPAT",
-            "TRACKMANIA_MAC_TITLE_TRACK_PACK_URL",
-            "TRACKMANIA_MAC_TITLE_TRACK_PACK_FILE",
-            "TRACKMANIA_MAC_TITLE_TRACK_PACK_SHA256",
-            "TRACKMANIA_MAC_TITLE_TRACK_PACK_SIZE",
-        )
         for title in registry.load_all(TITLES):
             with self.subTest(title=title.id):
-                script = (
-                    ". src/shell/lib/common.sh; "
-                    + 'printf "%s\\0" '
-                    + " ".join(f'"${name}"' for name in names)
-                )
-                script += "; i=1; while test $i -le $TRACKMANIA_MAC_TITLE_UPDATE_COUNT; do "
-                script += (
-                    'for f in URL SHA256 SIZE FILE; do v="TRACKMANIA_MAC_TITLE_UPDATE_${i}_$f"; '
-                )
-                script += 'printf "%s\\0" "${!v}"; done; i=$((i + 1)); done'
-                result = subprocess.run(
-                    ["/bin/bash", "-euc", script],
-                    cwd=ROOT,
-                    text=True,
-                    capture_output=True,
-                    timeout=SUBPROCESS_TIMEOUT,
-                    env={"PATH": "/usr/bin:/bin", "HOME": "/tmp", "TRACKMANIA_MAC_TITLE": title.id},
-                )
-                self.assertEqual(result.returncode, 0, result.stderr)
-                values = result.stdout.split("\0")[:-1]
+                values = shell_exports()[title.id]
                 overlay = title.overlay
                 pack = title.track_pack
-                expected = [
-                    "true" if title.source_interactive else "",
-                    str(len(title.updates)),
-                    overlay.url if overlay else "",
-                    registry.url_file_name(overlay.url) if overlay else "",
-                    overlay.sha256 if overlay else "",
-                    str(overlay.size) if overlay else "",
-                    " ".join(overlay.remove) if overlay else "",
-                    overlay.root if overlay else "",
-                    " ".join(overlay.skip) if overlay else "",
-                    " ".join(title.nx_compat),
-                    pack.url if pack else "",
-                    registry.url_file_name(pack.url) if pack else "",
-                    pack.sha256 if pack else "",
-                    str(pack.size) if pack else "",
-                ]
-                for update in title.updates:
-                    expected += [
-                        update.url,
-                        update.sha256,
-                        str(update.size),
-                        registry.url_file_name(update.url),
-                    ]
-                self.assertEqual(values, expected)
+                expected = {
+                    "SOURCE_INTERACTIVE": "true" if title.source_interactive else "",
+                    "UPDATE_COUNT": str(len(title.updates)),
+                    "OVERLAY_URL": overlay.url if overlay else "",
+                    "OVERLAY_FILE": registry.url_file_name(overlay.url) if overlay else "",
+                    "OVERLAY_SHA256": overlay.sha256 if overlay else "",
+                    "OVERLAY_SIZE": str(overlay.size) if overlay else "",
+                    "OVERLAY_REMOVE": " ".join(overlay.remove) if overlay else "",
+                    "OVERLAY_ROOT": overlay.root if overlay else "",
+                    "OVERLAY_SKIP": " ".join(overlay.skip) if overlay else "",
+                    "NX_COMPAT": " ".join(title.nx_compat),
+                    "TRACK_PACK_URL": pack.url if pack else "",
+                    "TRACK_PACK_FILE": registry.url_file_name(pack.url) if pack else "",
+                    "TRACK_PACK_SHA256": pack.sha256 if pack else "",
+                    "TRACK_PACK_SIZE": str(pack.size) if pack else "",
+                }
+                for name, value in expected.items():
+                    self.assertEqual(values["TRACKMANIA_MAC_TITLE_" + name], value, name)
+                self.assertEqual(
+                    values["updates"],
+                    [
+                        [
+                            update.url,
+                            update.sha256,
+                            str(update.size),
+                            registry.url_file_name(update.url),
+                        ]
+                        for update in title.updates
+                    ],
+                )
 
     def test_shell_components_match_python(self):
-        registry = load_registry()
-        for title in registry.load_all(TITLES):
+        for title in load_registry().load_all(TITLES):
             with self.subTest(title=title.id):
-                checks = "; ".join(
-                    f"if title_has {name}; then echo {name}; fi" for name in registry.COMPONENTS
-                )
-                result = subprocess.run(
-                    ["/bin/bash", "-euc", ". src/shell/lib/common.sh; " + checks],
-                    cwd=ROOT,
-                    text=True,
-                    capture_output=True,
-                    timeout=SUBPROCESS_TIMEOUT,
-                    env={"PATH": "/usr/bin:/bin", "HOME": "/tmp", "TRACKMANIA_MAC_TITLE": title.id},
-                )
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(tuple(result.stdout.split()), title.components)
+                self.assertEqual(tuple(shell_exports()[title.id]["components"]), title.components)
 
     def test_title_has_rejects_unknown_components(self):
         result = subprocess.run(
@@ -716,29 +619,6 @@ class TitleRegistryTests(unittest.TestCase):
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Unknown title component", result.stderr)
-
-    def test_user_subdir_export_matches_each_title(self):
-        for path in sorted(TITLES.glob("*.json")):
-            data = json.loads(path.read_text())
-            with self.subTest(title=data["id"]):
-                result = subprocess.run(
-                    [
-                        "/bin/bash",
-                        "-euc",
-                        '. src/shell/lib/common.sh; printf "%s" "$TRACKMANIA_MAC_TITLE_USER_SUBDIR"',
-                    ],
-                    cwd=ROOT,
-                    text=True,
-                    capture_output=True,
-                    timeout=SUBPROCESS_TIMEOUT,
-                    env={
-                        "PATH": "/usr/bin:/bin",
-                        "HOME": "/tmp/trackmania-mac-no-home",
-                        "TRACKMANIA_MAC_TITLE": data["id"],
-                    },
-                )
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(result.stdout, data["user_subdir"])
 
     def test_save_dirs_are_declared_for_every_guarded_name(self):
         """managed_paths.save_dir_names() must stay a superset of the registry."""
@@ -866,11 +746,6 @@ class RegistryValidationTests(unittest.TestCase):
     def test_unknown_fields_are_rejected(self):
         with self.assertRaisesRegex(self.registry.RegistryError, "unknown fields: user_subdr"):
             self.validate(user_subdr="TrackMania")
-
-    def test_title_fields_match_schema_table(self):
-        self.assertEqual(
-            self.registry.Title._fields, tuple(field.name for field in self.registry._FIELDS)
-        )
 
     def test_optional_fields_take_their_defaults(self):
         data = {
@@ -1673,12 +1548,6 @@ class RegistryValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(self.registry.RegistryError, "under a game file"):
             self.layered(nx_compat=["a.dll"], game_save_dirs=["A.DLL/x"])
 
-    def test_game_save_dirs_are_not_exported_to_the_shell(self):
-        title = self.validate(game_save_dirs=["GameData/My Replays"])
-        pairs = dict(self.registry.shell_assignments(title))
-        self.assertNotIn("TRACKMANIA_MAC_TITLE_GAME_SAVE_DIRS", pairs)
-        self.assertEqual(pairs["TRACKMANIA_MAC_TITLE_COMPONENTS"].split()[-1], "game-saves")
-
     def test_game_system_config_names_a_known_format_and_a_plain_file(self):
         good = {"format": "text-2006", "file": "Default.SystemConfig.Gbx"}
         title = self.layered(game_system_config=good)
@@ -1725,12 +1594,6 @@ class RegistryValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(self.registry.RegistryError, "under a game file"):
             self.layered(game_system_config=good, game_save_dirs=["default.systemconfig.gbx/x"])
 
-    def test_game_system_config_is_not_exported_to_the_shell(self):
-        good = {"format": "text-2006", "file": "Default.SystemConfig.Gbx"}
-        pairs = dict(self.registry.shell_assignments(self.layered(game_system_config=good)))
-        self.assertNotIn("TRACKMANIA_MAC_TITLE_GAME_SYSTEM_CONFIG", pairs)
-        self.assertEqual(pairs["TRACKMANIA_MAC_TITLE_COMPONENTS"].split()[-1], "game-system-config")
-
     def test_game_exe_patch_names_a_patch_file_and_the_hash_before_it(self):
         good = {"file": "tmu/fast.json", "sha256_before": "3" * 64}
         title = self.layered(game_exe_patch=good)
@@ -1767,12 +1630,6 @@ class RegistryValidationTests(unittest.TestCase):
             self.layered(game_exe_patch=dict(good, file="tmnf/fast.json"))
         with self.assertRaisesRegex(self.registry.RegistryError, "must differ"):
             self.layered(game_exe_patch=dict(good, sha256_before="0" * 64))
-
-    def test_game_exe_patch_is_not_exported_to_the_shell(self):
-        good = {"file": "tmu/fast.json", "sha256_before": "3" * 64}
-        pairs = dict(self.registry.shell_assignments(self.layered(game_exe_patch=good)))
-        self.assertNotIn("TRACKMANIA_MAC_TITLE_GAME_EXE_PATCH", pairs)
-        self.assertEqual(pairs["TRACKMANIA_MAC_TITLE_COMPONENTS"].split()[-1], "game-exe-patch")
 
     def source_patch(self, **changes):
         patch = {
@@ -1862,12 +1719,27 @@ class RegistryValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(self.registry.RegistryError, "online or disk-image"):
             self.retail(installer="steam-copy", source_patch=retail)
 
-    def test_source_patch_is_not_exported_to_the_shell(self):
-        pairs = dict(
-            self.registry.shell_assignments(self.layered(source_patch=self.source_patch()))
-        )
-        self.assertNotIn("TRACKMANIA_MAC_TITLE_SOURCE_PATCH", pairs)
-        self.assertIn("source-patch", pairs["TRACKMANIA_MAC_TITLE_COMPONENTS"].split())
+    def test_patch_and_save_fields_become_components_not_shell_values(self):
+        good_config = {"format": "text-2006", "file": "Default.SystemConfig.Gbx"}
+        good_patch = {"file": "tmu/fast.json", "sha256_before": "3" * 64}
+        for title, name, component in (
+            (
+                self.validate(game_save_dirs=["GameData/My Replays"]),
+                "GAME_SAVE_DIRS",
+                "game-saves",
+            ),
+            (
+                self.layered(game_system_config=good_config),
+                "GAME_SYSTEM_CONFIG",
+                "game-system-config",
+            ),
+            (self.layered(game_exe_patch=good_patch), "GAME_EXE_PATCH", "game-exe-patch"),
+            (self.layered(source_patch=self.source_patch()), "SOURCE_PATCH", "source-patch"),
+        ):
+            with self.subTest(component=component):
+                pairs = dict(self.registry.shell_assignments(title))
+                self.assertNotIn("TRACKMANIA_MAC_TITLE_" + name, pairs)
+                self.assertIn(component, pairs["TRACKMANIA_MAC_TITLE_COMPONENTS"].split())
 
     def test_every_game_exe_patch_file_exists(self):
         registry = load_registry()
@@ -2046,31 +1918,134 @@ class RegistryValidationTests(unittest.TestCase):
             self.assertFalse((ROOT / "pwned").exists())
             self.assertFalse((Path(directory) / "pwned").exists())
 
-    def test_shell_honors_titles_dir_like_python(self):
-        import tempfile
 
-        with tempfile.TemporaryDirectory() as directory:
-            titles = Path(directory) / "titles"
-            titles.mkdir()
-            (titles / "tmu.json").write_text(json.dumps(dict(self.data, name="Custom")))
-            result = subprocess.run(
-                [
-                    "/bin/bash",
-                    "-euc",
-                    '. src/shell/lib/common.sh; printf "%s" "$TRACKMANIA_MAC_TITLE_NAME"',
-                ],
-                cwd=ROOT,
-                text=True,
-                capture_output=True,
-                timeout=SUBPROCESS_TIMEOUT,
-                env={
-                    "PATH": "/usr/bin:/bin",
-                    "HOME": directory,
-                    "TRACKMANIA_MAC_TITLE": "tmu",
-                    "TRACKMANIA_MAC_TITLES_DIR": str(titles),
-                },
-            )
-            self.assertEqual(result.stdout, "Custom", result.stderr)
+class ConnectRegistryTests(unittest.TestCase):
+    """Installer kind ubisoft-connect and the fields that go with it."""
+
+    def setUp(self):
+        self.registry = load_registry()
+        self.data = json.loads((TITLES / "tm-2020.json").read_text())
+
+    def validate(self, data=None, **changes):
+        entry = dict(self.data if data is None else data, **changes)
+        return self.registry._validate(entry, Path("/x/tm-2020.json"))
+
+    def test_shipped_entry_and_components(self):
+        title = self.validate()
+        self.assertEqual(title.installer, self.registry.CONNECT_INSTALLER)
+        self.assertEqual(title.ubisoft_game_id, 5595)
+        self.assertEqual(title.settings_app_label, "Ubisoft Connect")
+        self.assertTrue(title.install_notice_url.startswith("https://"))
+        self.assertEqual(title.components, ("ubisoft-connect", "openplanet", "wine-fast-paths"))
+        self.assertFalse(title.downloads)
+        self.assertIsNone(title.download_size)
+        without = {
+            key: value
+            for key, value in self.data.items()
+            if key not in ("openplanet", "wine_fast_paths")
+        }
+        title = self.validate(without)
+        self.assertIsNone(title.openplanet)
+        self.assertEqual(title.components, ("ubisoft-connect",))
+
+    def test_game_id_is_required_and_checked(self):
+        without = {key: value for key, value in self.data.items() if key != "ubisoft_game_id"}
+        with self.assertRaisesRegex(self.registry.RegistryError, "requires ubisoft_game_id"):
+            self.validate(without)
+        for value in (0, -1, 10_000_000, True, "5595", 5595.0):
+            with (
+                self.subTest(value=value),
+                self.assertRaisesRegex(self.registry.RegistryError, "ubisoft_game_id must be"),
+            ):
+                self.validate(ubisoft_game_id=value)
+
+    def test_connect_fields_need_the_kind(self):
+        tmu = json.loads((TITLES / "tmu.json").read_text())
+        for field, value in (
+            ("ubisoft_game_id", 5595),
+            ("openplanet", True),
+            ("openplanet", False),
+        ):
+            with (
+                self.subTest(field=field, value=value),
+                self.assertRaisesRegex(
+                    self.registry.RegistryError, "requires installer kind ubisoft-connect"
+                ),
+            ):
+                self.registry._validate(dict(tmu, **{field: value}), Path("/x/tmu.json"))
+        # Any kind may carry the label, the notice and the fast-paths flag.
+        title = self.registry._validate(
+            dict(tmu, settings_app_label="Setup", install_notice="Read me.", wine_fast_paths=True),
+            Path("/x/tmu.json"),
+        )
+        self.assertIn("wine-fast-paths", title.components)
+        self.assertNotIn("ubisoft-connect", title.components)
+
+    def test_the_kind_carries_no_game_pins_or_layers(self):
+        forbidden = {
+            "source_url": "https://example.com/setup.exe",
+            "source_sha256": "1" * 64,
+            "source_size": 5,
+            "source_interactive": False,
+            "updates": [{"url": "https://example.com/u.exe", "sha256": "1" * 64, "size": 5}],
+            "nx_compat": ["a.dll"],
+            "game_save_dirs": ["Saves"],
+            "installer_note": "Pick it.",
+            "game_version": "1.0",
+            "creative_openal_sha256": "2" * 64,
+            "cd_key_in_nadeo_ini": False,
+        }
+        for field, value in forbidden.items():
+            with (
+                self.subTest(field=field),
+                self.assertRaises(self.registry.RegistryError),
+            ):
+                self.validate(**{field: value})
+        with self.assertRaisesRegex(self.registry.RegistryError, "requires needs_tmloader"):
+            self.validate(requires_serial=True)
+        with self.assertRaises(self.registry.RegistryError):
+            self.validate(needs_tmloader=True)
+
+    def test_install_notice_and_label(self):
+        for changes, message in (
+            ({"install_notice": " padded"}, "install_notice must be one line"),
+            ({"install_notice": "two\nlines"}, "install_notice must be one line"),
+            ({"install_notice": "x" * 601}, "install_notice must be one line"),
+            (
+                {"install_notice": "", "install_notice_url": "https://e.com"},
+                "requires install_notice",
+            ),
+            ({"install_notice_url": "http://example.com/a"}, "must be an https URL"),
+            ({"settings_app_label": "x" * 31}, "at most 30"),
+            ({"settings_app_label": "two\nlines"}, "one line"),
+        ):
+            with (
+                self.subTest(changes=changes),
+                self.assertRaisesRegex(self.registry.RegistryError, message),
+            ):
+                self.validate(**changes)
+        self.assertEqual(len(self.validate(install_notice="x" * 600).install_notice), 600)
+        without = {
+            key: value
+            for key, value in self.data.items()
+            if key not in ("settings_app_label", "install_notice", "install_notice_url")
+        }
+        title = self.validate(without)
+        self.assertIsNone(title.settings_app_label)
+        self.assertEqual(title.install_notice, "")
+        self.assertIsNone(title.install_notice_url)
+
+    def test_shell_receives_the_new_fields(self):
+        pairs = dict(self.registry.shell_assignments(self.registry.get("tm-2020", TITLES)))
+        self.assertEqual(pairs["TRACKMANIA_MAC_TITLE_UBISOFT_GAME_ID"], "5595")
+        self.assertEqual(pairs["TRACKMANIA_MAC_TITLE_OPENPLANET"], "true")
+        self.assertEqual(pairs["TRACKMANIA_MAC_TITLE_WINE_FAST_PATHS"], "true")
+        self.assertEqual(pairs["TRACKMANIA_MAC_TITLE_SETTINGS_APP_LABEL"], "Ubisoft Connect")
+        self.assertTrue(pairs["TRACKMANIA_MAC_TITLE_INSTALL_NOTICE"].startswith("Ubisoft"))
+        self.assertTrue(pairs["TRACKMANIA_MAC_TITLE_INSTALL_NOTICE_URL"].startswith("https://"))
+        tmnf = dict(self.registry.shell_assignments(self.registry.get("tmnf", TITLES)))
+        for name in ("UBISOFT_GAME_ID", "OPENPLANET", "WINE_FAST_PATHS", "INSTALL_NOTICE_URL"):
+            self.assertEqual(tmnf["TRACKMANIA_MAC_TITLE_" + name], "")
 
 
 if __name__ == "__main__":

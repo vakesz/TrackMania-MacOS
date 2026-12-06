@@ -102,4 +102,6 @@ enum HubDefaults {
     static let selectedTitle = "selectedTitleID"
     /// The tab the Settings window shows.
     static let settingsTab = "settingsTab"
+    /// Install notices the player has read, as "<title id>:<sha256 of the text>".
+    static let acknowledgedInstallNotices = "acknowledgedInstallNotices"
 }

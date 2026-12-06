@@ -21,6 +21,15 @@ Rules that keep saves safe:
 
 Locations given in TRACKMANIA_MAC_SUPPORT or TRACKMANIA_MAC_CACHE are the user's and stay where they
 are; so does a prefix without our ownership marker.
+
+An install of another project that a title takes over (trackmania_mac.legacy.PORTS)
+moves the same way: its prefix is renamed into the title root after it gains this
+title's ownership marker. Once it has moved, its Documents and Openplanet folders
+are carried into the saves folder, and that project's app, runtime, launcher,
+downloads and logs are deleted file by file, only where they hold exactly what
+it leaves (see _finish_port); anything else is kept and listed, and ~/Games is
+left in place. A problem with such an install keeps it where it is and never
+blocks the move of anything else.
 """
 
 from __future__ import annotations
@@ -28,6 +37,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import plistlib
+import re
 import shutil
 import stat
 import subprocess
@@ -35,9 +46,10 @@ import sys
 import typing
 from pathlib import Path
 
-from trackmania_mac import legacy
+from trackmania_mac import legacy, markers
 from trackmania_mac.hub import paths as hub_paths
 from trackmania_mac.hub import registry
+from trackmania_mac.install import connect
 
 from . import managed_paths
 from . import operation_guard
@@ -57,7 +69,9 @@ LEGACY_APP_LOCK = ".app-install.lock"
 NOTHING_TO_MOVE = 3
 BUSY = "A game or another TrackMania task is running. Quit it, then try again."
 
-KINDS = ("prefix", "saves", "leftover", "support", "cache", "logs")
+KINDS = ("prefix", "saves", "leftover", "support", "cache", "logs", "port-prefix")
+# Moves whose folder is a Wine prefix: locked, never moved while Wine is active.
+PREFIX_KINDS = ("prefix", "port-prefix")
 
 Identity = tuple[int, int]
 
@@ -71,7 +85,7 @@ class Busy(Blocked):
 
 
 class Move(typing.NamedTuple):
-    kind: str  # prefix, saves, leftover, support, cache, logs
+    kind: str  # one of KINDS
     source: Path  # resolved: the folder renamed
     target: Path
     nominal: Path  # the default spelling earlier releases recorded
@@ -99,6 +113,8 @@ class Plan(typing.NamedTuple):
     support: tuple[Path, Path] | None
     cache: tuple[Path, Path] | None
     logs: tuple[Path, Path] | None
+    # (title id, whether the move writes the title's ownership marker first)
+    ports: list[tuple[str, bool]] = []
 
 
 def _identity(path: Path) -> Identity:
@@ -186,6 +202,7 @@ class _Planner:
         self.support: tuple[Path, Path] | None = None
         self.cache: tuple[Path, Path] | None = None
         self.logs: tuple[Path, Path] | None = None
+        self.ports: list[tuple[str, bool]] = []
 
     def add(self, kind: str, source: Path, target: Path, nominal: Path, title=None) -> None:
         """One whole-folder rename; the target must be free (or an empty folder)."""
@@ -213,7 +230,7 @@ class _Planner:
         # The target must not lie inside what moves (a link loop through HOME).
         if (info.st_dev, info.st_ino) in uninstall._chain(target.parent):
             raise Blocked(f"{target} lies inside {source}")
-        if self.deep and kind in ("prefix", "saves", "leftover"):
+        if self.deep and kind in ("prefix", "saves", "leftover", "port-prefix"):
             inside = uninstall.mounted_inside(source)
             if inside is not None:
                 raise Blocked(f"{source} contains a mounted volume at {inside}; unmount it first")
@@ -287,6 +304,48 @@ class _Planner:
                 continue
             self.add("leftover", root / name, target, nominal / name, title.id)
 
+    def port(self, port: legacy.Port) -> None:
+        """Another project's prefix at its default place, when this title can take it over.
+
+        Anything that keeps it from moving keeps it where it is (and listed),
+        never blocks the move: that project's app keeps working with it.
+        """
+        nominal = self.home.joinpath(*port.root, "prefix")
+        _check_text(nominal)
+        try:
+            info = os.lstat(nominal)
+        except FileNotFoundError:
+            return
+        if not stat.S_ISDIR(info.st_mode):
+            return
+        for relative in ("system.reg", port.evidence):
+            evidence = nominal / relative
+            if evidence.is_symlink() or not evidence.is_file():
+                return
+        try:
+            title = registry.get(port.title)
+            text = managed_paths.read_marker(nominal, "PREFIX")
+        except (OSError, ValueError, registry.RegistryError) as error:
+            self.kept.append(f"{nominal} (kept: {error})")
+            return
+        if text is not None and text.strip() != title.prefix_marker:
+            self.kept.append(f"{nominal} (kept: it carries another ownership marker)")
+            return
+        target = hub_paths.title_root(title.id, self.home) / "prefix"
+        if os.path.lexists(target) and not _empty_dir(target):
+            self.kept.append(
+                f"{nominal} (kept: {target} already exists; the hub uses that one, and "
+                f"{port.app_name} keeps using this one)"
+            )
+            return
+        try:
+            self.add("port-prefix", nominal, target, nominal, title.id)
+        except Blocked as error:
+            self.kept.append(f"{nominal} (kept: {error})")
+            return
+        self.prefixes.append(nominal)
+        self.ports.append((title.id, text is None))
+
     def shared(self) -> None:
         if not self.environ.get("TRACKMANIA_MAC_SUPPORT"):
             nominal = self.home.joinpath(*legacy.SUPPORT_DIR)
@@ -335,6 +394,8 @@ def plan(
             planner.shared()
         except Blocked as error:
             planner.blocked.append(str(error))
+        for port in legacy.PORTS:
+            planner.port(port)
         targets: dict[str, Move] = {}
         for move in planner.moves:
             other = targets.setdefault(str(move.target).casefold(), move)
@@ -354,6 +415,7 @@ def plan(
         planner.support,
         planner.cache,
         planner.logs,
+        planner.ports,
     )
 
 
@@ -373,6 +435,8 @@ def _journal_text(value: object, what: str) -> Path:
 
 def _expected_target(home: Path, kind: str, title: str | None, target: Path) -> bool:
     """Whether TARGET is a place this module itself would move a KIND folder to."""
+    if kind == "port-prefix":
+        return title in _port_titles() and target == hub_paths.title_root(title, home) / "prefix"
     titles = {item.id for item in registry.load_all() if item.legacy_prefix_subdir}
     if kind in ("prefix", "saves", "leftover"):
         if title is None or title not in titles:
@@ -395,6 +459,10 @@ def _expected_target(home: Path, kind: str, title: str | None, target: Path) -> 
         )
     base = hub_paths.default_cache(home) if kind == "cache" else hub_paths.log_dir(home)
     return target == base or target.parent == base
+
+
+def _port_titles() -> dict[str, legacy.Port]:
+    return {port.title: port for port in legacy.PORTS}
 
 
 def _read_journal(path: Path, home: Path | None = None) -> dict:
@@ -423,6 +491,10 @@ def _read_journal(path: Path, home: Path | None = None) -> dict:
                 raise ValueError("bad title")
             if not _expected_target(home, item["kind"], title, Path(item["target"])):
                 raise ValueError("unexpected target {}".format(item["target"]))
+            if item["kind"] == "port-prefix":
+                nominal = home.joinpath(*_port_titles()[str(title)].root, "prefix")
+                if item["source"] != str(nominal) or item["nominal"] != str(nominal):
+                    raise ValueError("unexpected source {}".format(item["source"]))
             identity = item.get("identity")
             if not (
                 isinstance(identity, list)
@@ -442,6 +514,17 @@ def _read_journal(path: Path, home: Path | None = None) -> dict:
             if not (isinstance(pair, list) and len(pair) == 2) or pair[0] not in old_roots:
                 raise ValueError("bad roots")
             _journal_text(pair[1], "roots")
+        ports = data.get("ports", [])
+        moved = {item["title"] for item in data["moves"] if item["kind"] == "port-prefix"}
+        if not isinstance(ports, list):
+            raise ValueError("bad ports")
+        for entry in ports:
+            if not (
+                isinstance(entry, dict)
+                and entry.get("title") in moved
+                and isinstance(entry.get("marker"), bool)
+            ):
+                raise ValueError("bad ports")
         for key in ("support", "cache", "logs"):
             if key in data and data[key] is not None:
                 if not (isinstance(data[key], list) and len(data[key]) == 2):
@@ -484,7 +567,7 @@ def legacy_paths(home: Path, result: Plan) -> list[str]:
     """The old folders that still hold something to move, for the hub."""
     found: list[str] = []
     for move in result.moves:
-        if move.kind in ("prefix", "saves", "leftover"):
+        if move.kind in ("prefix", "saves", "leftover", "port-prefix"):
             entry = str(move.nominal.parent)
         elif move.kind == "support":
             entry = str(home.joinpath(*legacy.SUPPORT_DIR))
@@ -494,6 +577,12 @@ def legacy_paths(home: Path, result: Plan) -> list[str]:
             )
         if entry not in found:
             found.append(entry)
+        if move.kind == "port-prefix":
+            port = _port_titles()[str(move.title)]
+            for parts in (port.support, port.cache):
+                folder = home.joinpath(*parts)
+                if os.path.lexists(folder) and str(folder) not in found:
+                    found.append(str(folder))
     return found
 
 
@@ -821,6 +910,311 @@ def _relink(
             )
 
 
+def _mark_ports(todo: typing.Sequence[Move], journal: dict, marked: list[Path]) -> None:
+    """Give each port prefix still to move its title's ownership marker, before it moves.
+
+    The prefix is then ours at every instant after its rename, and a resumed move
+    finds it valid. Markers written here are added to MARKED (a rollback removes them).
+    """
+    wanted = {entry["title"] for entry in journal.get("ports", ()) if entry["marker"]}
+    for move in todo:
+        if move.kind != "port-prefix" or move.title is None or move.title not in wanted:
+            continue
+        if managed_paths.read_marker(move.source, "PREFIX") is not None:
+            continue
+        path = move.source / markers.PREFIX
+        with open(path, "x", encoding="utf-8") as stream:
+            stream.write(registry.get(move.title).prefix_marker + "\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        marked.append(path)
+
+
+def _unmark(marked: typing.Sequence[Path]) -> None:
+    """Remove the markers _mark_ports wrote, once their prefixes are back where they were."""
+    for path in marked:
+        try:
+            if not path.is_symlink() and path.is_file():
+                path.unlink()
+        except OSError:
+            pass
+
+
+def _port_app_dirs(home: Path) -> tuple[Path, ...]:
+    """Where a port's app may be: the folders its project wrote it to."""
+    return (Path("/Applications"), home / "Applications")
+
+
+def _owned_entry(path: Path, directory: bool) -> bool:
+    info = os.lstat(path)
+    kind = stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode)
+    return kind and info.st_uid == os.getuid()
+
+
+def _only(folder: Path, names: typing.Iterable[str]) -> bool:
+    allowed = set(names) | {".DS_Store"}
+    return all(name in allowed for name in os.listdir(folder))
+
+
+def _app_root(script: Path, variable: str) -> str | None:
+    """The value the app's script exports as VARIABLE (bash printf %q, unescaped)."""
+    pattern = re.compile(rf"(?:^|\s){re.escape(variable)}=((?:\\.|[^\s\\'\"$])+)(?:\s|$)")
+    for line in script.read_text(encoding="utf-8", errors="replace").splitlines():
+        if line.startswith("export "):
+            match = pattern.search(line)
+            if match:
+                return re.sub(r"\\(.)", r"\1", match.group(1))
+    return None
+
+
+def _port_app_problem(app: Path, port: legacy.Port, home: Path) -> str | None:
+    """None when APP is exactly the app PORT's project writes for this home folder."""
+    if app.is_symlink():
+        return "a link"
+    if not _owned_entry(app, directory=True):
+        return "not an app this install made, or owned by another user"
+    contents = app / "Contents"
+    info = contents / "Info.plist"
+    macos = contents / "MacOS"
+    resources = contents / "Resources"
+    script = macos / port.app_executable
+    try:
+        shape = (
+            _only(app, ["Contents"])
+            and _owned_entry(contents, directory=True)
+            and _only(contents, ["Info.plist", "MacOS", "Resources"])
+            and _owned_entry(info, directory=False)
+            and _owned_entry(macos, directory=True)
+            and _only(macos, [port.app_executable])
+            and _owned_entry(script, directory=False)
+            and (
+                not os.path.lexists(resources)
+                or (
+                    _owned_entry(resources, directory=True)
+                    and _only(resources, ["AppIcon.icns"])
+                    and all(
+                        _owned_entry(resources / name, directory=False)
+                        for name in os.listdir(resources)
+                    )
+                )
+            )
+        )
+    except OSError:
+        shape = False
+    if not shape:
+        return "it holds more than that install's app"
+    try:
+        with info.open("rb") as stream:
+            data = plistlib.load(stream)
+        root = _app_root(script, port.app_root_variable)
+    except (OSError, ValueError, plistlib.InvalidFileException):
+        return "its files cannot be read"
+    if not isinstance(data, dict) or (
+        data.get("CFBundleIdentifier"),
+        data.get("CFBundleExecutable"),
+    ) != (port.bundle_id, port.app_executable):
+        return "belongs to another app"
+    if root != str(home.joinpath(*port.root)):
+        return "it uses another folder than the one moved"
+    return None
+
+
+def _delete(kind: str, path: Path, kept: list[str], report: typing.Callable[[str], None]) -> None:
+    """Delete PATH through the uninstall's checked removal; a failure keeps it, listed."""
+    try:
+        uninstall.remove([uninstall._remove(kind, path)], report)
+    except (OSError, ValueError, RuntimeError) as error:
+        kept.append(f"{path} (kept: {error})")
+
+
+def _delete_expected(
+    folder: Path,
+    files: str,
+    kept: list[str],
+    report: typing.Callable[[str], None],
+    folders: str | None = None,
+    check: typing.Callable[[Path], bool] | None = None,
+) -> None:
+    """Delete each regular file of FOLDER whose name matches FILES, and each folder
+    matching FOLDERS that passes CHECK. Nothing else is touched."""
+    if folder.is_symlink() or not folder.is_dir():
+        return
+    for name in sorted(os.listdir(folder)):
+        path = folder / name
+        try:
+            if re.fullmatch(files, name) and _owned_entry(path, directory=False):
+                _delete("leftover", path, kept, report)
+            elif (
+                folders is not None
+                and re.fullmatch(folders, name)
+                and _owned_entry(path, directory=True)
+                and (check is None or check(path))
+            ):
+                _delete("leftover", path, kept, report)
+        except OSError as error:
+            kept.append(f"{path} (kept: {error.strerror or error})")
+
+
+def _prune(folder: Path, kept: list[str]) -> None:
+    """Remove FOLDER when only disposable files are left; else list what is left."""
+    if folder.is_symlink() or not folder.is_dir():
+        return
+    try:
+        left = [name for name in sorted(os.listdir(folder)) if name not in DISPOSABLE]
+        if left:
+            kept.extend(
+                f"{folder / name} (kept: not something this hub can remove)" for name in left
+            )
+            return
+        _remove_if_empty(folder, kept)
+    except OSError as error:
+        kept.append(f"{folder} (kept: {error.strerror or error})")
+
+
+def _runtime_folder(path: Path) -> bool:
+    """A runtime the port's project built or unpacked: only its top-level names, and
+    bin/wine unless it is an unfinished `.partial`."""
+    if not _only(path, legacy.PORT_RUNTIME_CHILDREN):
+        return False
+    wine = path / "bin" / "wine"
+    return path.name.endswith(".partial") or (wine.is_file() and not wine.is_symlink())
+
+
+def _source_folder(path: Path) -> bool:
+    """A copy of the port's repository its installer unpacked into the cache."""
+    return _only(path, legacy.PORT_SOURCE_CHILDREN)
+
+
+def _launcher_folder(port: legacy.Port) -> typing.Callable[[Path], bool]:
+    def check(path: Path) -> bool:
+        if not _only(path, legacy.PORT_LAUNCHER_CHILDREN):
+            return False
+        config = path / "config"
+        if os.path.lexists(config) and (
+            config.is_symlink()
+            or not config.is_dir()
+            or not _only(config, legacy.PORT_LAUNCHER_CONFIG)
+        ):
+            return False
+        script = path / "bin" / port.app_executable
+        return path.name.endswith(".partial") or (script.is_file() and not script.is_symlink())
+
+    return check
+
+
+def _check_profile_user(prefix: Path, report: typing.Callable[[str], None]) -> None:
+    """Warn when Connect's data is under another Windows user than the one Wine uses now."""
+    note = connect.profile_user_note(prefix)
+    if note:
+        report(note)
+
+
+def _finish_port(
+    home: Path,
+    port: legacy.Port,
+    prefix: Path,
+    kept: list[str],
+    report: typing.Callable[[str], None],
+) -> None:
+    """After a port's prefix moved: carry its saves over, then delete what its project left.
+
+    Only what that project writes is deleted, and a folder only when every top-level
+    name in it is one the project puts there: runtime/<version> (with bin/wine) and
+    runtime/<version>.partial hold only its runtime's names, launcher and
+    launcher.partial only its launcher's (config/ only its dxvk.conf), and the
+    cache's source-v<version> only its repository's. ~/Games itself is never removed.
+
+    Best effort: each step that fails is reported and the next one still runs.
+    Every step can run again, for a move resumed after a crash.
+    """
+    userdata = hub_paths.default_userdata(port.title, home)
+    root = hub_paths.title_root(port.title, home)
+    old_root = home.joinpath(*port.root)
+
+    def step(what: str, action: typing.Callable[[], None]) -> None:
+        try:
+            action()
+        except (OSError, ValueError, RuntimeError, shutil.Error) as error:
+            detail = error.strerror if isinstance(error, OSError) and error.strerror else error
+            report(f"warning: could not {what} ({detail})")
+
+    def profile() -> None:
+        userdata.mkdir(parents=True, exist_ok=True)
+        for path in managed_paths.adopt_port_profile(prefix, userdata, home, title=port.title):
+            report(f"Updated {path}")
+
+    def documents() -> None:
+        connect.import_documents(home, userdata, root, report)
+        if os.path.lexists(root / markers.DOCUMENTS_IMPORTED):
+            return
+        for name in connect.DOCUMENTS_FOLDERS:
+            if not os.path.lexists(userdata / name):
+                report(
+                    f"warning: copy {home / 'Documents' / name} to {userdata / name} yourself in "
+                    "Finder, if you have it; the game uses that folder from now on"
+                )
+
+    def dxvk_cache() -> None:
+        source = old_root / "dxvk-cache" / port.dxvk_cache
+        target = prefix / port.dxvk_cache
+        if source.is_symlink() or not source.is_file() or os.path.lexists(target):
+            return
+        managed_paths.rename_exclusive(source, target)
+        report(f"Moved {source} to {target}")
+
+    def apps() -> None:
+        for folder in _port_app_dirs(home):
+            app = folder / port.app_name
+            if not os.path.lexists(app):
+                continue
+            problem = _port_app_problem(app, port, home)
+            if problem is None:
+                _delete("leftover", app, kept, report)
+            else:
+                kept.append(f"{app} (kept: {problem})")
+
+    def leftovers() -> None:
+        for name, pattern in (
+            ("dxvk-cache", legacy.PORT_DXVK_CACHE_FILES),
+            ("logs", legacy.PORT_LOG_FILES),
+        ):
+            _delete_expected(old_root / name, pattern, kept, report)
+            _prune(old_root / name, kept)
+        _prune(old_root, kept)
+        support = home.joinpath(*port.support)
+        if not support.is_symlink() and support.is_dir():
+            _delete_expected(
+                support / "runtime",
+                r"(?!)",
+                kept,
+                report,
+                legacy.PORT_RUNTIME_FOLDERS,
+                _runtime_folder,
+            )
+            _prune(support / "runtime", kept)
+            _delete_expected(
+                support, r"(?!)", kept, report, legacy.PORT_LAUNCHER_FOLDERS, _launcher_folder(port)
+            )
+            _prune(support, kept)
+        cache = home.joinpath(*port.cache)
+        _delete_expected(
+            cache, legacy.PORT_CACHE_FILES, kept, report, legacy.PORT_CACHE_FOLDERS, _source_folder
+        )
+        _prune(cache, kept)
+        # The folder above the old root (~/Games) stays even when empty: it is the user's.
+
+    step("relink the profile folders in " + str(prefix), profile)
+    step("check the Windows user of " + str(prefix), lambda: _check_profile_user(prefix, report))
+    step(
+        "link Openplanet's folder",
+        lambda: connect.link_openplanet_folder(prefix, userdata, report),
+    )
+    step("copy the Documents folders", documents)
+    step("move the DXVK state cache", dxvk_cache)
+    step("remove " + port.app_name, apps)
+    step("remove the old files", leftovers)
+
+
 def migrate(
     home: Path | None = None,
     environ: typing.Mapping[str, str] | None = None,
@@ -847,7 +1241,7 @@ def migrate(
         prefixes = [
             move.source if state == "todo" else move.target
             for move, state in zip(moves, states, strict=False)
-            if move.kind == "prefix"
+            if move.kind in PREFIX_KINDS
         ]
         todo = [move for move, state in zip(moves, states, strict=False) if state == "todo"]
         report(f"Finishing an unfinished move into {hub_paths.data_dir(home)}")
@@ -873,13 +1267,19 @@ def migrate(
         ):
             if pair and any(move.kind == key for move in moves):
                 journal[key] = [str(pair[0]), str(pair[1])]
+        if result.ports:
+            journal["ports"] = [
+                {"title": title, "marker": marker} for title, marker in result.ports
+            ]
     fds = _locks(prefixes, home)
     try:
         if not resuming:
             _write_journal(journal_path, journal)
         done: list[Move] = []
         created: list[Path] = []
+        marked: list[Path] = []
         try:
+            _mark_ports(todo, journal, marked)
             for move in todo:
                 _move(move, created)
                 done.append(move)
@@ -892,6 +1292,8 @@ def migrate(
                     f"The move stopped again ({error}). Open the hub again to finish it."
                 ) from error
             failures = _rollback(done)
+            if not failures:
+                _unmark(marked)
             if failures:
                 raise OSError(
                     "The move stopped ({}) and some folders could not be moved back ({}). "
@@ -911,19 +1313,24 @@ def migrate(
         # Every folder has moved: from here on nothing may leave the move pending.
         # A failure is reported and the record removed, so the hub never loops.
         for move in moves:
-            if move.kind == "prefix":
+            if move.kind in PREFIX_KINDS:
                 try:
                     for link in managed_paths.remap_links(move.target, _link_mapping(moves)):
                         report(f"Updated {link}")
                     # This release's marker names beside the earlier ones, which stay
                     # for the launcher of that release until the next Update.
-                    managed_paths.adopt_prefix_markers(move.target, title=move.title)
+                    if move.kind == "prefix":
+                        managed_paths.adopt_prefix_markers(move.target, title=move.title)
                 except (OSError, ValueError, RuntimeError) as error:
                     report(
                         f"warning: could not update the links in {move.target} ({error}). The game may not find "
                         "its saves until they point at the new saves folder; write a diagnostics "
                         "report from the hub and report it."
                     )
+        for move in moves:
+            if move.kind == "port-prefix":
+                assert move.title is not None
+                _finish_port(home, _port_titles()[move.title], move.target, kept, report)
         _relink(home, relink, moves, journal, fds[0], report)
         _remove_build_workspace(home, journal, report)
         _cleanup(home, journal, kept)

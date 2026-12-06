@@ -31,16 +31,18 @@ install_rosetta() {
 . "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/lib/install/openal.sh"
 # shellcheck source=src/shell/lib/apps/icons.sh
 . "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/lib/apps/icons.sh"
+# shellcheck source=src/shell/lib/install/connect.sh
+. "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/lib/install/connect.sh"
 
 usage() {
-  say 'Usage: install.sh [--runtime=auto|download|build] [directx|setup]'
+  say 'Usage: install.sh [--runtime=auto|download|build] [--openplanet=on|off] [directx|setup]'
 }
 
 # Titles that join an existing copy are set up with setup and import; install
 # only downloads. Refuse before any runtime or prefix work.
 reject_import_only_title() {
   case "$TRACKMANIA_MAC_TITLE_INSTALLER" in
-    online|online-retail|online-trial) ;;
+    online|online-retail|online-trial|ubisoft-connect) ;;
     *)
       die "Title $TRACKMANIA_MAC_TITLE joins an existing copy:
 run the shared platform setup, then use the hub's import action.
@@ -51,7 +53,7 @@ run the shared platform setup, then use the hub's import action.
 }
 
 main() {
-  local runtime_flag=0
+  local runtime_flag=0 openplanet_flag=0
   # The flag wins over TRACKMANIA_MAC_RUNTIME_SOURCE. It reaches the guarded re-exec through the environment.
   while test "$#" -gt 0; do
     case "$1" in
@@ -67,17 +69,40 @@ main() {
         fi
         shift
         ;;
+      --openplanet=*|--openplanet)
+        test "$openplanet_flag" = 0 || die "Give --openplanet only once."
+        openplanet_flag=1
+        if test "$1" = --openplanet; then
+          test "$#" -ge 2 || die "--openplanet needs on or off."
+          TRACKMANIA_MAC_OPENPLANET="$2"
+          shift
+        else
+          TRACKMANIA_MAC_OPENPLANET="${1#--openplanet=}"
+        fi
+        shift
+        ;;
       *) break ;;
     esac
   done
   export TRACKMANIA_MAC_RUNTIME_SOURCE="${TRACKMANIA_MAC_RUNTIME_SOURCE-auto}"
   validate_runtime_source
+  # Omitted: install keeps the recorded choice (on for a first install).
+  if test -n "${TRACKMANIA_MAC_OPENPLANET:-}"; then
+    title_has openplanet || die "$TRACKMANIA_MAC_TITLE_NAME does not offer Openplanet."
+    case "$TRACKMANIA_MAC_OPENPLANET" in
+      on|off) export TRACKMANIA_MAC_OPENPLANET ;;
+      *) die "--openplanet needs on or off." ;;
+    esac
+  fi
   case "${1:-}" in
     ''|directx|setup) test "$#" -le 1 || { usage >&2; die "Too many arguments."; } ;;
     -h|--help) usage; return ;;
     *) die "Unknown installation command: $1" ;;
   esac
   if test "${1:-}" != setup && test "${1:-}" != directx; then reject_import_only_title; fi
+  if title_has ubisoft-connect && test -n "${1:-}"; then
+    die "$TRACKMANIA_MAC_TITLE_NAME is installed with install alone; it brings its own DirectX."
+  fi
   validate_launch_options
   migrate_legacy_install
   validate_managed_layout || die "Unsafe installation layout."
@@ -90,6 +115,16 @@ main() {
   export TRACKMANIA_MAC_D9VK_DLL="${TRACKMANIA_MAC_RUNTIME}/lib/d9vk/d3d9.dll"
   export TRACKMANIA_MAC_SIDECAR="${TRACKMANIA_MAC_RUNTIME}/bin/x87sidecar"
   initialize_prefix
+
+  if title_has ubisoft-connect; then
+    install_ubisoft_connect
+    apply_openplanet_choice
+    ensure_title_icon || warn "Could not extract the game icon for the hub."
+    "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/cli/trackmania-mac" app
+    "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/cli/trackmania-mac" doctor
+    say "Open Ubisoft Connect from the hub, sign in and install Trackmania. Play then starts it."
+    return
+  fi
 
   if test "${1:-}" = "directx"; then
     install_directx_runtime
@@ -113,6 +148,7 @@ main() {
   fi
 
   "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/cli/trackmania-mac" d9vk
+  wait_prefix_idle
   if test "${1:-}" = "setup"; then
     # The prefix now holds this runtime's D9VK, so apps installed by an earlier
     # release, which still use that release's runtime, could no longer start

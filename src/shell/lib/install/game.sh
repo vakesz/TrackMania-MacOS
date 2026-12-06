@@ -70,6 +70,26 @@ _kill_prefix_server() {
   without_operation_lock env WINEPREFIX="$TRACKMANIA_MAC_PREFIX" "$server_bin" -k || true
 }
 
+# wait_prefix_idle [SECONDS] — wait for the prefix's Wine server to exit after
+# the last Wine command, so an operation started right after this one (the hub's
+# import after platform setup) does not find Wine still active. After SECONDS
+# (default 60) the prefix's Wine processes are stopped instead.
+wait_prefix_idle() {
+  local seconds="${1:-60}" server_bin pid ticks=0
+  server_bin="$(wineserver_binary "$(wine_binary)")" || die "Cannot locate wineserver."
+  without_operation_lock env WINEPREFIX="$TRACKMANIA_MAC_PREFIX" "$server_bin" -w &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    if test "$ticks" -ge $((seconds * 10)); then
+      stop_prefix_processes
+      break
+    fi
+    sleep 0.1
+    ticks=$((ticks + 1))
+  done
+  wait "$pid" 2>/dev/null || true
+}
+
 # stop_prefix_wine PID — shut down this prefix's wineserver, then stop the
 # installer tree below PID (still running, not yet reaped) and the Wine
 # processes left behind.

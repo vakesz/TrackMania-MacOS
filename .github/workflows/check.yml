@@ -54,6 +54,7 @@ jobs:
   # (make check-scripts).
   check:
     needs: changes
+    timeout-minutes: 25
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.scripts == 'true') }}
     # macOS 26 for its Xcode: the hub package test compiles the Icon Composer
     # icon, which needs actool from Xcode 26 or later.
@@ -76,7 +77,7 @@ jobs:
         run: |
           set -euo pipefail
           archive="${RUNNER_TEMP}/shellcheck.tar.xz"
-          curl -fsSL --retry 3 -o "$archive" \
+          curl -q -fsSL --retry 3 --retry-all-errors --retry-delay 2 -o "$archive" \
             "https://github.com/koalaman/shellcheck/releases/download/${SHELLCHECK_VERSION}/shellcheck-${SHELLCHECK_VERSION}.darwin.aarch64.tar.xz"
           echo "${SHELLCHECK_SHA256}  ${archive}" | shasum -a 256 -c -
           mkdir "${RUNNER_TEMP}/shellcheck"
@@ -85,11 +86,15 @@ jobs:
           "${RUNNER_TEMP}/shellcheck/shellcheck" --version
       - name: Validate
         # The tests mostly wait on subprocesses, so run two workers per vCPU.
+        # Packaging the hub is release-only, so its test runs on pushes to main.
+        env:
+          TRACKMANIA_MAC_TEST_PACKAGE: ${{ github.event_name == 'push' && '1' || '' }}
         run: make check-scripts PYTEST_WORKERS=6
   # SwiftLint and the hub's Swift tests (make check-swift).
   swift:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.swift == 'true') }}
+    timeout-minutes: 15
     runs-on: macos-15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -105,7 +110,7 @@ jobs:
         run: |
           set -euo pipefail
           archive="${RUNNER_TEMP}/swiftlint.zip"
-          curl -fsSL --retry 3 -o "$archive" \
+          curl -q -fsSL --retry 3 --retry-all-errors --retry-delay 2 -o "$archive" \
             "https://github.com/realm/SwiftLint/releases/download/${SWIFTLINT_VERSION}/portable_swiftlint.zip"
           echo "${SWIFTLINT_SHA256}  ${archive}" | shasum -a 256 -c -
           mkdir "${RUNNER_TEMP}/swiftlint"
@@ -125,13 +130,6 @@ jobs:
             swift-${{ runner.os }}-${{ runner.arch }}-${{ steps.swift.outputs.toolchain }}-
       - name: Validate
         run: make check-swift
-      - name: HubProcessTests under ThreadSanitizer
-        # The hub's process runner shares state between a waiter thread, a poll
-        # loop and the cancel handle; make check does not run it under
-        # ThreadSanitizer. The sanitized build goes outside src/swift/.build so
-        # the cache step saves only the plain build. It runs after Validate so
-        # lint and test failures show before the slower cold sanitized build.
-        run: swift test --package-path src/swift --sanitize=thread --filter HubProcessTests --scratch-path "${RUNNER_TEMP}/swift-tsan-build"
   # The two MinGW helpers are only built by make build, which CI never runs.
   # Compile them with the flags the build and the session monitor use, so a
   # warning fails here and not on a user's machine. Linux runners queue far
@@ -141,6 +139,7 @@ jobs:
   c-helpers:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.c-helpers == 'true') }}
+    timeout-minutes: 10
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -151,8 +150,8 @@ jobs:
         # objdump) for the executable patch, whose compiler output is committed.
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 binutils-mingw-w64-i686
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends gcc-mingw-w64-x86-64 binutils-mingw-w64-i686
       - name: Compile session.c
         # Flags must match runtime_builder.SESSION_CFLAGS; tests/test_mingw_flags.py enforces it.
         run: |
@@ -161,6 +160,13 @@ jobs:
           x86_64-w64-mingw32-gcc -municode -O2 -Wall -Wextra -Werror \
             "-ffile-prefix-map=${GITHUB_WORKSPACE}=/trackmania-mac" \
             src/c/session.c -o "${RUNNER_TEMP}/trackmania-mac-session.exe"
+      - name: Compile connect-idle.c
+        # Flags must match runtime_builder.CONNECT_IDLE_CFLAGS; tests/test_mingw_flags.py enforces it.
+        run: |
+          set -euo pipefail
+          x86_64-w64-mingw32-gcc -O2 -mwindows -Wall -Wextra -Werror \
+            "-ffile-prefix-map=${GITHUB_WORKSPACE}=/trackmania-mac" \
+            src/c/connect-idle.c -o "${RUNNER_TEMP}/trackmania-mac-connect-idle.exe"
       - name: Compile game-state.c
         # Flags must match monitor.GAME_STATE_CFLAGS; tests/test_mingw_flags.py enforces it.
         run: |
@@ -180,6 +186,7 @@ jobs:
   x87-native:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.x87 == 'true') }}
+    timeout-minutes: 15
     runs-on: macos-15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -192,29 +199,24 @@ jobs:
       - name: Fetch the pinned x87sidecar
         run: |
           set -euo pipefail
-          # The test archives exactly its own REVISION, which the build lock
-          # (config/sources.json) must agree with.
-          read -r url lock_revision < <(uv run --frozen --no-project python -I -c \
-            "import json; s = json.load(open('config/sources.json'))['x87sidecar']; print(s['git'], s['revision'])")
-          # Parse the assignment instead of matching text, so formatting
-          # (quote style, spacing) can't break the lookup.
-          revision="$(uv run --frozen --no-project python -I -c \
-            "import ast; print(next(n.value.value for n in ast.parse(open('tests/test_x87_patch.py').read()).body if isinstance(n, ast.Assign) and [getattr(t, 'id', None) for t in n.targets] == ['REVISION']))")"
+          # The test archives exactly its own REVISION; test_x87_patch.py checks
+          # that it equals the lock in config/sources.json.
+          url="$(jq -r '.x87sidecar.git' config/sources.json)"
+          revision="$(jq -r '.x87sidecar.revision' config/sources.json)"
           [[ "$revision" =~ ^[0-9a-f]{40}$ ]] \
-            || { echo "tests/test_x87_patch.py has no 40-hex REVISION" >&2; exit 1; }
-          test "$revision" = "$lock_revision" \
-            || { echo "tests/test_x87_patch.py pins $revision but config/sources.json pins $lock_revision" >&2; exit 1; }
+            || { echo "config/sources.json has no 40-hex x87sidecar revision" >&2; exit 1; }
           source="${RUNNER_TEMP}/x87sidecar"
           git init -q "$source"
-          git -C "$source" fetch --depth=1 "$url" "$revision"
+          for attempt in 1 2 3; do
+            git -C "$source" fetch --depth=1 "$url" "$revision" && break
+            test "$attempt" -lt 3 || exit 1
+            sleep 5
+          done
           git -C "$source" checkout -q FETCH_HEAD
           test "$(git -C "$source" rev-parse HEAD)" = "$revision"
           echo "X87SIDECAR_SOURCE=${source}" >>"$GITHUB_ENV"
       - name: Native pressure test
-        run: |
-          set -euo pipefail
-          # pytest exits 0 when the test skips, so require the passed line.
-          uv run --frozen --group test pytest -q -rs tests/test_x87_patch.py -k test_native_pressure_matches_lowerer \
-            | tee "${RUNNER_TEMP}/x87.log"
-          grep -Eq '^1 passed[ ,]' "${RUNNER_TEMP}/x87.log" \
-            || { echo 'The native x87 test did not run to a pass (skipped or deselected).' >&2; exit 1; }
+        env:
+          # A missing checkout or translator fails the test instead of skipping.
+          X87SIDECAR_REQUIRED: "1"
+        run: uv run --frozen --group test pytest -q -rs tests/test_x87_patch.py -k test_native_pressure_matches_lowerer

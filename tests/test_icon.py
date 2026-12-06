@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from trackmania_mac.app import icon
+from hang_guard import SUBPROCESS_TIMEOUT
 
 ROOT = Path(__file__).resolve().parents[1]
 RAW, RVA = 0x200, 0x1000
@@ -130,6 +131,20 @@ class IconResources(unittest.TestCase):
                 struct.pack_into(fmt, data, offset, value)
                 icon.best_images(data)
 
+    def test_a_png_image_with_a_wrong_group_size_is_used_at_its_real_size(self):
+        # Trackmania (2020)'s icon group records a wrong size for its PNG entry.
+        png = b"\x89PNG\r\n\x1a\nwide"
+        data = executable()
+        data[RAW + 336 : RAW + 336 + len(png)] = png
+        struct.pack_into("<II", data, RAW + 256, RVA + 336, len(png))
+        ico = icon.best_images(data)[256]
+        self.assertEqual(struct.unpack_from("<I", ico, 14)[0], len(png))
+        self.assertEqual(ico[22:], png)
+        # Any other image with a wrong size is still refused.
+        data[RAW + 336] = 0
+        with self.assertRaisesRegex(ValueError, "does not match its group"):
+            icon.best_images(data)
+
     def test_missing_and_nonsquare_images_are_skipped(self):
         data = executable()
         # Remove the small group; make the rich group's 16px entries unusable.
@@ -138,7 +153,7 @@ class IconResources(unittest.TestCase):
         data[RAW + 437] = 32
         self.assertEqual(set(icon.best_images(data)), {256})
 
-    def test_cli_failure_allows_callers_generic_icon_fallback(self):
+    def test_cli_failures_exit_cleanly_so_callers_use_the_generic_icon(self):
         no_icons = executable()
         struct.pack_into("<I", no_icons, RAW + 16, 1)
         struct.pack_into("<I", no_icons, RAW + 24, 2)
@@ -160,15 +175,13 @@ class IconResources(unittest.TestCase):
                         capture_output=True,
                         text=True,
                         check=False,
+                        timeout=SUBPROCESS_TIMEOUT,
                     )
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn(message, result.stderr)
                     self.assertNotIn("Traceback", result.stderr)
                     self.assertFalse(output.exists())
-
-    def test_unsupported_image_conversion_exits_cleanly(self):
-        with tempfile.TemporaryDirectory() as work:
-            exe, output = Path(work) / "game.exe", Path(work) / "App.icns"
+            # A conversion tool that fails exits cleanly too.
             exe.write_bytes(executable())
             with (
                 patch.object(sys, "argv", ["icon.py", str(exe), str(output)]),

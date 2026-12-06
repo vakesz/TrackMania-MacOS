@@ -304,7 +304,7 @@ class TargetTests(unittest.TestCase):
             display_config.target(registry.get("tm-sunrise-extreme"), "/g", "/s").format,
             "text-2006",
         )
-        self.assertIsNone(display_config.target(registry.get("tm-2020"), "/g", "/s"))
+        self.assertIsNone(display_config.target(registry.get("tm-turbo"), "/g", "/s"))
 
     def test_editable_reads_only_the_header(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -363,7 +363,7 @@ class CommandLineTests(unittest.TestCase):
 
     def test_a_title_without_a_known_file_and_a_missing_file_succeed(self):
         with tempfile.TemporaryDirectory() as base:
-            status, out, _, size = self.run_main("tm-2020", base, base, "native")
+            status, out, _, size = self.run_main("tm-turbo", base, base, "native")
             self.assertEqual(status, 0)
             self.assertIn("keeps its own resolution", out)
             size.assert_not_called()

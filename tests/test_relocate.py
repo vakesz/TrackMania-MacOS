@@ -12,6 +12,8 @@ import hashlib
 import json
 import os
 import plistlib
+import pwd
+import shutil as shutil_module
 import stat
 import subprocess
 import sys
@@ -24,6 +26,7 @@ from trackmania_mac import legacy, markers
 from trackmania_mac.guard import managed_paths, operation_guard, relocate, uninstall
 from trackmania_mac.hub import paths as hub_paths
 from trackmania_mac.hub import registry, state
+from trackmania_mac.install import connect as connect_module
 
 ROOT = Path(__file__).resolve().parents[1]
 CLI = ROOT / "src/shell/cli/trackmania-mac"
@@ -1173,7 +1176,24 @@ class ShellRelinkTests(Base):
         self.assertIn("uses another launcher", result.stderr)
 
 
-class InjectedSettingsTests(ShellRelinkTests):
+class RelinkVariant:
+    """Mixin for ShellRelinkTests variants: only what depends on the home spelling or the launcher layout runs again.
+
+    A variant inherits every ShellRelinkTests case; this mixin comes first. The ones set to None below do
+    not read the home folder's spelling, the old locale or the LAYOUT: a launcher
+    that points elsewhere, the two interrupted-relink orders and the marker
+    conversion behave the same in every variant, so the base class covers them.
+    What stays is the recorded config (quoted by the old locale, named by the
+    layout) and the renamed wrappers (paths with spaces and non-ASCII names).
+    """
+
+    test_a_wrapper_using_another_launcher_is_left_alone = None  # type: ignore[assignment]
+    test_an_interrupted_marker_conversion_leaves_the_app_ours = None  # type: ignore[assignment]
+    test_stopped_before_the_plist_is_replaced_the_old_executable_still_runs = None  # type: ignore[assignment]
+    test_stopped_before_the_old_executable_is_removed_the_new_one_runs = None  # type: ignore[assignment]
+
+
+class InjectedSettingsTests(RelinkVariant, ShellRelinkTests):
     def test_a_setting_line_carrying_a_command_is_never_run(self):
         config = self.legacy.support / "launchers/tmnf/config/installation.sh"
         marker = self.home / "injected"
@@ -1189,20 +1209,454 @@ class InjectedSettingsTests(ShellRelinkTests):
         self.assertIn("not in the expected form", result.stderr)
 
     test_launcher_config_and_wrappers_follow_the_move = None  # type: ignore[assignment]
-    test_a_wrapper_using_another_launcher_is_left_alone = None  # type: ignore[assignment]
-    test_an_interrupted_marker_conversion_leaves_the_app_ours = None  # type: ignore[assignment]
-    test_stopped_before_the_plist_is_replaced_the_old_executable_still_runs = None  # type: ignore[assignment]
-    test_stopped_before_the_old_executable_is_removed_the_new_one_runs = None  # type: ignore[assignment]
+    test_renamed_wrappers_are_relinked_at_their_names = None  # type: ignore[assignment]
 
 
-class NonAsciiHomeRelinkTests(ShellRelinkTests):
+class NonAsciiHomeRelinkTests(RelinkVariant, ShellRelinkTests):
     """A home folder name outside ASCII, with settings quoted as $'...' by a C locale."""
 
     HOME_NAME = "zo\u00eb caf\u00e9"
     OLD_LOCALE = "C"
 
 
-class NewLayoutRelinkTests(ShellRelinkTests):
+class NewLayoutRelinkTests(RelinkVariant, ShellRelinkTests):
     """A launcher that already carries this release's package and CLI."""
 
     LAYOUT = ("trackmania_mac", CLI.name, "TRACKMANIA_MAC_")
+
+
+class Upstream:
+    """A HOME with a Trackmania2020-MacOS install at its default places (bin/tm2020)."""
+
+    def __init__(self, home: Path):
+        self.home = home
+        self.root = home / "Games/TM2020"
+        self.prefix = self.root / "prefix"
+        self.support = home / "Library/Application Support/Trackmania2020"
+        self.cache = home / "Library/Caches/Trackmania2020"
+        self.applications = home / "SystemApplications"
+        self.app = self.applications / "Trackmania 2020.app"
+        self.user = pwd.getpwuid(os.getuid()).pw_name
+        self.profile = self.prefix / "drive_c/users" / self.user
+        self.data = home / "Library/TrackManiaMacOS"
+        self.new_prefix = self.data / "games/tm-2020/prefix"
+        self.saves = self.data / "saves/tm-2020"
+
+    def install(self, app=True):
+        connect_dir = self.prefix / "drive_c/Program Files (x86)/Ubisoft/Ubisoft Game Launcher"
+        connect_dir.mkdir(parents=True)
+        (connect_dir / "UbisoftConnect.exe").write_bytes(b"MZ connect")
+        (self.prefix / "system.reg").write_text("WINE REGISTRY Version 2\n")
+        (self.prefix / "user.reg").write_text("WINE REGISTRY Version 2\n")
+        dosdevices = self.prefix / "dosdevices"
+        dosdevices.mkdir()
+        (dosdevices / "c:").symlink_to("../drive_c")
+        (dosdevices / "z:").symlink_to("/")
+        sign_in = self.profile / "AppData/Local/Ubisoft Game Launcher/settings.yml"
+        sign_in.parent.mkdir(parents=True)
+        sign_in.write_text("signed in\n")
+        # Wine links the profile's folders to the account's own.
+        for name, host in (
+            ("Documents", "Documents"),
+            ("Desktop", "Desktop"),
+            ("Downloads", "Downloads"),
+            ("Music", "Music"),
+            ("Pictures", "Pictures"),
+            ("Videos", "Movies"),
+        ):
+            (self.home / host).mkdir(exist_ok=True)
+            (self.profile / name).symlink_to(self.home / host, target_is_directory=True)
+        (self.root / "dxvk-cache").mkdir()
+        (self.root / "dxvk-cache/Trackmania.dxvk-cache").write_bytes(b"state")
+        (self.root / "dxvk-cache/UplayWebCore.dxvk-cache").write_bytes(b"state")
+        (self.root / "logs").mkdir()
+        for name in ("install.log", "connect.log", "start.log", "session.tsv"):
+            (self.root / "logs" / name).write_text("log\n")
+        # What its tools/build-runtime.sh installs (and its release archive holds).
+        runtime = self.support / "runtime/0.3.0"
+        for folder in ("bin", "lib/wine", "lib/dxvk/x64", "share/wine", "libexec", "licenses"):
+            (runtime / folder).mkdir(parents=True)
+        (runtime / "bin/wine").write_text("wine")
+        (runtime / "build-info.txt").write_text("Trackmania2020-MacOS runtime 0.3.0\n")
+        (runtime / "sources.json").write_text("{}")
+        (self.support / "runtime/0.4.0.partial/bin").mkdir(parents=True)
+        (self.support / "launcher/bin").mkdir(parents=True)
+        (self.support / "launcher/bin/tm2020").write_text("#!/bin/bash\n")
+        (self.support / "launcher/config").mkdir()
+        (self.support / "launcher/config/dxvk.conf").write_text("dxgi.customVendorId = 1002\n")
+        (self.support / "launcher/VERSION").write_text("0.3.0\n")
+        self.cache.mkdir(parents=True)
+        # Left by its install.sh run from GitHub when the run was cut short.
+        (self.cache / "source-v0.3.0/bin").mkdir(parents=True)
+        (self.cache / "source-v0.3.0/install.sh").write_text("#!/bin/bash\n")
+        (self.cache / "UbisoftConnectInstaller.exe").write_bytes(b"MZ")
+        (self.cache / "trackmania2020-macos-0.3.0-runtime.tar.xz").write_bytes(b"xz")
+        documents = self.home / "Documents"
+        (documents / "Trackmania/Replays").mkdir(parents=True)
+        (documents / "Trackmania/Replays/race.Replay.Gbx").write_bytes(os.urandom(64))
+        (documents / "Trackmania/Config").mkdir()
+        (documents / "Trackmania/Config/User.Profile.Gbx").write_text("profile")
+        if app:
+            self.write_app(self.app)
+
+    def write_app(self, app, identifier="local.trackmania2020-macos.connect", root=None):
+        (app / "Contents/MacOS").mkdir(parents=True)
+        (app / "Contents/Resources").mkdir()
+        (app / "Contents/Resources/AppIcon.icns").write_bytes(b"icns")
+        with (app / "Contents/Info.plist").open("wb") as stream:
+            plistlib.dump(
+                {"CFBundleExecutable": "tm2020", "CFBundleIdentifier": identifier}, stream
+            )
+        root = self.root if root is None else root
+        script = app / "Contents/MacOS/tm2020"
+        script.write_text(
+            "#!/bin/bash\n"
+            f"export TM2020_ROOT={quoted(root)} TM2020_SUPPORT={quoted(self.support)}\n"
+            f"tm2020={quoted(self.support / 'launcher/bin/tm2020')}\n"
+        )
+        script.chmod(0o755)
+
+
+class PortTests(Base):
+    """A Trackmania2020-MacOS install becomes the hub's Trackmania (2020)."""
+
+    def setUp(self):
+        super().setUp()
+        self.port = Upstream(self.home)
+        self.port.install()
+        apps = mock.patch.object(
+            relocate,
+            "_port_app_dirs",
+            lambda home: (self.port.applications, home / "Applications"),
+        )
+        apps.start()
+        self.addCleanup(apps.stop)
+        self.prefix_identity = relocate._identity(self.port.prefix)
+        self.sign_in = (self.port.profile / "AppData").relative_to(self.port.prefix)
+
+    def assert_moved(self):
+        port = self.port
+        self.assertEqual(relocate._identity(port.new_prefix), self.prefix_identity)
+        self.assertFalse(os.path.lexists(port.prefix))
+        self.assertEqual((port.new_prefix / markers.PREFIX).read_text(), "tm-2020:1\n")
+        self.assertTrue(
+            (port.new_prefix / self.sign_in / "Local/Ubisoft Game Launcher/settings.yml").is_file()
+        )
+        self.assertFalse(os.path.lexists(port.data / relocate.JOURNAL))
+
+    def test_it_waits_to_move(self):
+        status = relocate.status(self.home)
+        self.assertEqual(status["state"], "pending")
+        self.assertEqual(
+            status["from"], [str(self.port.root), str(self.port.support), str(self.port.cache)]
+        )
+
+    def test_a_full_move(self):
+        port = self.port
+        documents = fingerprint(self.home / "Documents/Trackmania")
+        self.assertEqual(self.migrate(), 1)
+        self.assert_moved()
+        profile = port.new_prefix / "drive_c/users" / port.user
+        self.assertEqual(os.readlink(profile / "Documents"), str(port.saves))
+        for name in ("Desktop", "Downloads", "Music", "Pictures", "Videos"):
+            self.assertFalse((profile / name).is_symlink(), name)
+            self.assertEqual(list((profile / name).iterdir()), [], name)
+        # Copied, never moved: the original stays exactly as it was.
+        self.assertEqual(fingerprint(self.home / "Documents/Trackmania"), documents)
+        self.assertEqual(
+            {name: value[0] for name, value in fingerprint(port.saves / "Trackmania").items()},
+            {name: value[0] for name, value in documents.items()},
+        )
+        self.assertTrue((port.data / "games/tm-2020" / markers.DOCUMENTS_IMPORTED).is_file())
+        self.assertEqual(
+            os.readlink(profile / "OpenplanetNext"), str(port.saves / "OpenplanetNext")
+        )
+        self.assertEqual((port.new_prefix / "Trackmania.dxvk-cache").read_bytes(), b"state")
+        for gone in (port.app, port.root, port.support, port.cache):
+            self.assertFalse(os.path.lexists(gone), gone)
+        # ~/Games is the user's folder: it stays, even empty.
+        self.assertEqual(list((self.home / "Games").iterdir()), [])
+        self.assertEqual(relocate.status(self.home)["state"], "none")
+        self.assertFalse(any(line.startswith("Kept") for line in self.messages), self.messages)
+        self.assertFalse(any("warning" in line for line in self.messages), self.messages)
+
+    def test_unexpected_files_are_kept_and_listed(self):
+        port = self.port
+        strays = [
+            port.root / "notes.txt",
+            port.root / "logs/crash.dmp",
+            port.root / "dxvk-cache/readme.txt",
+            port.support / "runtime/custom/wine",
+            port.support / "launcher/extra.sh",
+            port.cache / "Trackmania.iso",
+            port.app / "Contents/Resources/Other.icns",
+        ]
+        for path in strays:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("mine")
+        self.migrate()
+        self.assert_moved()
+        for path in strays:
+            self.assertTrue(path.is_file(), path)
+        kept = "\n".join(line for line in self.messages if line.startswith("Kept"))
+        for path in (
+            *strays[:3],
+            port.support / "runtime/custom",
+            port.support / "launcher",
+            port.cache / "Trackmania.iso",
+            port.app,
+        ):
+            self.assertIn(f"Kept {path} (", kept)
+        # What was expected beside them is gone all the same.
+        self.assertFalse(os.path.lexists(port.root / "logs/connect.log"))
+        self.assertFalse(os.path.lexists(port.support / "runtime/0.3.0"))
+        self.assertFalse(os.path.lexists(port.cache / "UbisoftConnectInstaller.exe"))
+        self.assertTrue((port.app / "Contents/MacOS/tm2020").is_file())
+
+    def test_folders_with_names_its_project_never_writes_are_kept_whole(self):
+        port = self.port
+        strays = {
+            # A runtime folder with bin/wine but something else beside it.
+            port.support / "runtime/0.3.0/notes.txt": port.support / "runtime/0.3.0",
+            # An unfinished runtime holding something no runtime has.
+            port.support / "runtime/0.4.0.partial/Documents/mine.txt": (
+                port.support / "runtime/0.4.0.partial"
+            ),
+            # The launcher's config folder with more than the upstream file.
+            port.support / "launcher/config/secrets.txt": port.support / "launcher",
+            port.support / "launcher.partial/config/other.conf": port.support / "launcher.partial",
+            # A source-v folder that is not a copy of the repository.
+            port.cache / "source-v0.3.0/photos/me.jpg": port.cache / "source-v0.3.0",
+        }
+        for path in strays:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("mine")
+        self.migrate()
+        self.assert_moved()
+        kept = "\n".join(line for line in self.messages if line.startswith("Kept"))
+        for path, folder in strays.items():
+            self.assertTrue(path.is_file(), path)
+            self.assertIn(f"Kept {folder} (", kept)
+        self.assertTrue((port.support / "launcher/bin/tm2020").is_file())
+        self.assertTrue((port.support / "runtime/0.3.0/bin/wine").is_file())
+        self.assertTrue((self.home / "Games").is_dir())
+
+    def test_a_launcher_whose_config_is_a_link_is_kept(self):
+        port = self.port
+        outside = self.home / "Elsewhere"
+        outside.mkdir()
+        (outside / "dxvk.conf").write_text("mine")
+        (port.support / "launcher/config/dxvk.conf").unlink()
+        (port.support / "launcher/config").rmdir()
+        (port.support / "launcher/config").symlink_to(outside, target_is_directory=True)
+        self.migrate()
+        self.assert_moved()
+        self.assertTrue((port.support / "launcher/bin/tm2020").is_file())
+        self.assertEqual((outside / "dxvk.conf").read_text(), "mine")
+
+    def test_an_app_of_another_install_stays(self):
+        port = self.port
+        import shutil
+
+        for identifier, root in (
+            ("com.example.other", None),
+            ("local.trackmania2020-macos.connect", self.home / "Elsewhere/TM2020"),
+        ):
+            with self.subTest(identifier=identifier, root=root):
+                shutil.rmtree(port.app)
+                port.write_app(port.app, identifier, root)
+                if os.path.lexists(port.new_prefix):
+                    self.assertEqual(relocate.status(self.home)["state"], "none")
+                else:
+                    self.migrate()
+                self.assertTrue((port.app / "Contents/Info.plist").is_file())
+                self.assertTrue(any(str(port.app) in line for line in self.messages))
+        # The app in ~/Applications is found as well.
+        home_app = self.home / "Applications/Trackmania 2020.app"
+        port.write_app(home_app)
+        relocate._finish_port(self.home, legacy.PORTS[0], port.new_prefix, [], self.messages.append)
+        self.assertFalse(os.path.lexists(home_app))
+
+    def test_it_stays_when_the_hub_already_has_an_install(self):
+        (self.port.new_prefix / "drive_c").mkdir(parents=True)
+        picture = tree(self.home)
+        self.assertEqual(relocate.status(self.home)["state"], "none")
+        self.assertEqual(self.migrate(), 0)
+        self.assertEqual(tree(self.home), picture)
+        kept = relocate.plan(self.home, os.environ).kept
+        self.assertTrue(any("already exists" in line for line in kept), kept)
+
+    def test_it_stays_without_its_evidence_or_with_another_marker(self):
+        connect = self.port.prefix / connect_module.CONNECT_DIR / "UbisoftConnect.exe"
+        connect.unlink()
+        self.assertEqual(relocate.status(self.home)["state"], "none")
+        connect.write_bytes(b"MZ")
+        (self.port.prefix / markers.PREFIX).write_text("tmnf:1\n")
+        self.assertEqual(relocate.status(self.home)["state"], "none")
+        self.assertEqual(self.migrate(), 0)
+        self.assertTrue(self.port.prefix.is_dir())
+        kept = relocate.plan(self.home, os.environ).kept
+        self.assertTrue(any("another ownership marker" in line for line in kept), kept)
+
+    def test_our_own_marker_is_accepted_and_kept(self):
+        (self.port.prefix / markers.PREFIX).write_text("tm-2020:1\n")
+        self.migrate()
+        self.assert_moved()
+
+    def test_another_volume_keeps_it_without_blocking_anything(self):
+        real = relocate._device
+
+        def device(path):
+            return real(path) + (1 if str(path).startswith(str(self.port.data)) else 0)
+
+        with mock.patch.object(relocate, "_device", device):
+            plan = relocate.plan(self.home, os.environ)
+        self.assertEqual(plan.blocked, [])
+        self.assertNotIn("port-prefix", {move.kind for move in plan.moves})
+        self.assertTrue(any("different disk" in line for line in plan.kept))
+
+    def test_a_running_connect(self):
+        with mock.patch.object(
+            operation_guard, "check_inactive", side_effect=operation_guard.Busy("Wine is active")
+        ):
+            picture = tree(self.home)
+            with self.assertRaisesRegex(relocate.Busy, "running"):
+                self.migrate()
+            self.assertEqual(tree(self.home), picture)
+            status = relocate.status(self.home)
+        self.assertEqual((status["state"], status["reason"]), ("blocked", relocate.BUSY))
+
+    def test_a_failure_puts_it_back_without_the_marker(self):
+        before = {name: tree(self.port.prefix.parent / name) for name in ("prefix", "logs")}
+        with mock.patch.object(relocate, "_move", side_effect=OSError(5, "injected failure")):
+            with self.assertRaisesRegex(OSError, "put back"):
+                self.migrate()
+        for name, picture in before.items():
+            self.assertEqual(tree(self.port.prefix.parent / name), picture, name)
+        self.assertEqual(relocate._identity(self.port.prefix), self.prefix_identity)
+        self.assertFalse(os.path.lexists(self.port.prefix / markers.PREFIX))
+        self.assertFalse(os.path.lexists(self.port.data / relocate.JOURNAL))
+        self.assertFalse(os.path.lexists(self.port.data / "games"))
+        self.assertTrue(self.port.app.is_dir())
+
+    def test_a_crash_resumes_to_the_new_layout(self):
+        for crash in ("before", "after"):
+            with self.subTest(crash=crash):
+                if crash == "before":
+                    patch = mock.patch.object(relocate, "_move", side_effect=Crash())
+                else:
+                    patch = mock.patch.object(relocate, "_finish_port", side_effect=Crash())
+                with patch, mock.patch.object(relocate, "_rollback", side_effect=Crash()):
+                    with self.assertRaises(Crash):
+                        self.migrate()
+                self.assertTrue((self.port.data / relocate.JOURNAL).is_file())
+                # The marker is written before the rename, so the prefix is ours either way.
+                prefix = self.port.prefix if crash == "before" else self.port.new_prefix
+                self.assertEqual((prefix / markers.PREFIX).read_text(), "tm-2020:1\n")
+                status = relocate.status(self.home)
+                self.assertEqual((status["state"], status["partial"]), ("pending", True))
+                self.migrate()
+                self.assert_moved()
+                self.assertFalse(os.path.lexists(self.port.root))
+                self.reset()
+
+    def reset(self):
+        import shutil
+
+        for child in list(self.home.iterdir()):
+            shutil.rmtree(child)
+        self.port.install()
+        self.prefix_identity = relocate._identity(self.port.prefix)
+
+    def test_a_tampered_record_is_refused(self):
+        with (
+            mock.patch.object(relocate, "_move", side_effect=Crash()),
+            mock.patch.object(relocate, "_rollback", side_effect=Crash()),
+        ):
+            with self.assertRaises(Crash):
+                self.migrate()
+        path = self.port.data / relocate.JOURNAL
+        original = path.read_text()
+        for name, change in {
+            "target": lambda item, data: item.update(
+                target=str(self.port.data / "games/tmnf/prefix")
+            ),
+            "source": lambda item, data: item.update(source=str(self.home / "Documents")),
+            "title": lambda item, data: item.update(title="tmnf"),
+            "ports": lambda item, data: data.update(ports=[{"title": "tmnf", "marker": True}]),
+        }.items():
+            with self.subTest(name=name):
+                data = json.loads(original)
+                change(data["moves"][0], data)
+                path.write_text(json.dumps(data))
+                with self.assertRaisesRegex(relocate.Blocked, "cannot be used"):
+                    self.migrate()
+                self.assertTrue(self.port.prefix.is_dir())
+
+    def test_connect_data_under_another_windows_user_is_reported(self):
+        other = self.port.prefix / "drive_c/users/someone"
+        self.port.profile.rename(other)
+        self.migrate()
+        self.assertTrue(
+            any(
+                "Windows user someone; you may have to sign in again" in line
+                for line in self.messages
+            ),
+            self.messages,
+        )
+        self.assertTrue((self.port.new_prefix / "drive_c/users/someone").is_dir())
+
+    def test_a_failed_documents_copy_says_what_to_copy(self):
+        with mock.patch.object(shutil_module, "copytree", side_effect=OSError(13, "denied")):
+            self.migrate()
+        self.assert_moved()
+        expected = (
+            f"warning: copy {self.home / 'Documents/Trackmania'} to "
+            f"{self.port.saves / 'Trackmania'} yourself"
+        )
+        self.assertTrue(any(line.startswith(expected) for line in self.messages), self.messages)
+        self.assertTrue((self.home / "Documents/Trackmania/Config/User.Profile.Gbx").is_file())
+
+    def test_it_moves_together_with_an_earlier_release(self):
+        self.legacy.install("tmnf")
+        self.legacy.shared()
+        self.migrate()
+        self.assert_moved()
+        self.assertTrue((self.port.data / "saves/tmnf").is_dir())
+        self.assertFalse(os.path.lexists(self.home / "Games"))
+
+    def test_the_snapshot_lists_it_and_changes_nothing(self):
+        picture = tree(self.home)
+        payload = SnapshotReadOnlyTests.snapshot(self)  # type: ignore[arg-type]
+        self.assertEqual(tree(self.home), picture)
+        self.assertEqual(payload["migration"]["state"], "pending")
+        self.assertIn(str(self.port.root), payload["migration"]["from"])
+
+
+class AdoptPortProfileTests(Base):
+    def test_only_links_to_the_account_folders_change(self):
+        port = Upstream(self.home)
+        port.install(app=False)
+        (port.prefix / markers.PREFIX).write_text("tm-2020:1\n")
+        elsewhere = self.home / "Elsewhere"
+        elsewhere.mkdir()
+        (port.profile / "Music").unlink()
+        (port.profile / "Music").symlink_to(elsewhere)
+        (port.profile / "Pictures").unlink()
+        (port.profile / "Pictures").mkdir()
+        (port.profile / "Pictures/photo.png").write_bytes(b"png")
+        changed = managed_paths.adopt_port_profile(
+            port.prefix, port.saves, self.home, title="tm-2020"
+        )
+        names = sorted(path.name for path in changed)
+        self.assertEqual(names, ["Desktop", "Documents", "Downloads", "Videos"])
+        self.assertEqual(os.readlink(port.profile / "Music"), str(elsewhere))
+        self.assertTrue((port.profile / "Pictures/photo.png").is_file())
+        # The host folders themselves are never touched.
+        self.assertTrue((self.home / "Documents/Trackmania").is_dir())
+        self.assertEqual(
+            managed_paths.adopt_port_profile(port.prefix, port.saves, self.home, title="tm-2020"),
+            [],
+        )
+        with self.assertRaises(ValueError):
+            managed_paths.adopt_port_profile(port.prefix, port.saves, self.home, title="tmnf")

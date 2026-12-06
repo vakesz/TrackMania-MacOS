@@ -235,6 +235,13 @@ case "${1:-}" in
     trackmania_mac_load_title "$TRACKMANIA_MAC_TITLE" \
       || die "Invalid title registry entry: ${TRACKMANIA_MAC_TITLES_DIR}/${TRACKMANIA_MAC_TITLE}.json"
     : "${TRACKMANIA_MAC_ROOT:=${TRACKMANIA_MAC_DATA_DIR}/games/${TRACKMANIA_MAC_TITLE}}"
+    # The runtime's Wine fast paths (patches/wine 0013, 0016-0018) are tuned for
+    # titles with the wine-fast-paths component; every other title runs with them
+    # switched off. A value already in the environment wins.
+    if ! title_has wine-fast-paths; then
+      export WINEVULKAN_NO_BATCH="${WINEVULKAN_NO_BATCH-1}" WINE_QPC_NO_TSC="${WINE_QPC_NO_TSC-1}" \
+        WINE_MSGWAIT_ASK_SERVER="${WINE_MSGWAIT_ASK_SERVER-1}" WINE_WOW64_FAR_JMP="${WINE_WOW64_FAR_JMP-1}"
+    fi
     ;;
 esac
 
@@ -666,6 +673,36 @@ wine_binary() {
   fi
 }
 
+# dock_bundles_dir — where prepare_dock_bundles builds the Dock-name bundles.
+# Inside the prefix, so it belongs to the title and uninstall removes it with it.
+dock_bundles_dir() {
+  printf '%s\n' "${TRACKMANIA_MAC_PREFIX}/.trackmania-mac-dock"
+}
+
+# prepare_dock_bundles WINE_BIN — rebuild the folder the patched Wine reads
+# (WINE_APP_BUNDLES) to show the title's app names in the Dock instead of "wine",
+# and export it. Only cosmetic: any failure unsets it and warns. Call it with the
+# prefix owned and the layout checked (the folder is written inside the prefix).
+prepare_dock_bundles() {
+  local wine_bin="$1" loader dir game settings
+  local loader_exe=()
+  unset WINE_APP_BUNDLES
+  loader="$(dirname "$(dirname "$wine_bin")")/lib/wine/x86_64-unix/wine"
+  test -f "$loader" || return 0
+  dir="$(dock_bundles_dir)"
+  game="$(basename "$TRACKMANIA_MAC_APP" .app)"
+  settings="$(basename "$TRACKMANIA_MAC_SETTINGS_APP" .app)"
+  if title_has competition-patch; then
+    loader_exe=(--loader-exe "${TMLOADER_EXE_REL##*/}")
+  fi
+  if TRACKMANIA_MAC_TITLES_DIR="$TRACKMANIA_MAC_TITLES_DIR" trackmania_mac_python -m trackmania_mac.session.dock_bundles build \
+    "$TRACKMANIA_MAC_TITLE" "$dir" "$loader" "$game" "$settings" ${loader_exe[@]+"${loader_exe[@]}"}; then
+    export WINE_APP_BUNDLES="$dir"
+  else
+    warn "Could not set up the Dock names; the Dock shows wine."
+  fi
+}
+
 session_helper() {
   local wine_bin="$1" helper
   helper="$(dirname "$(dirname "$wine_bin")")/libexec/trackmania-mac-session.exe"
@@ -709,6 +746,18 @@ wineboot_binary() {
     printf '%s\n' "$sibling"
   else
     return 1
+  fi
+}
+
+# title_game_dir — the game folder: where Ubisoft Connect installed the game for
+# a Connect title (install/connect.py game-dir, which the hub reads too; fails
+# with its message when that is outside the prefix), else GAME_DIR.
+title_game_dir() {
+  if title_has ubisoft-connect; then
+    trackmania_mac_python -m trackmania_mac.install.connect game-dir "$TRACKMANIA_MAC_PREFIX" \
+      "$TRACKMANIA_MAC_TITLE_UBISOFT_GAME_ID" "$TRACKMANIA_MAC_TITLE_GAME_DIR_NAME"
+  else
+    printf '%s\n' "$GAME_DIR"
   fi
 }
 
@@ -796,6 +845,18 @@ without_operation_lock() (
     eval "exec ${TRACKMANIA_MAC_OPERATION_FD}>&-"
   fi
   unset TRACKMANIA_MAC_OPERATION_FD
+  # A Connect session keeper also holds its log's lock (operation_guard keep)...
+  if test "${TRACKMANIA_MAC_LOG_LOCK_FD+x}" = x; then
+    case "$TRACKMANIA_MAC_LOG_LOCK_FD" in ''|*[!0-9]*) die "Invalid log lock descriptor." ;; esac
+    eval "exec ${TRACKMANIA_MAC_LOG_LOCK_FD}>&-"
+  fi
+  unset TRACKMANIA_MAC_LOG_LOCK_FD
+  # ... and the session record's lock, which marks the session alive.
+  if test "${TRACKMANIA_MAC_SESSION_LOCK_FD+x}" = x; then
+    case "$TRACKMANIA_MAC_SESSION_LOCK_FD" in ''|*[!0-9]*) die "Invalid session lock descriptor." ;; esac
+    eval "exec ${TRACKMANIA_MAC_SESSION_LOCK_FD}>&-"
+  fi
+  unset TRACKMANIA_MAC_SESSION_LOCK_FD
   # No exec here: "$@" may be a shell function (exec only replaces external
   # commands). The descriptor above is already closed in this subshell.
   "$@"

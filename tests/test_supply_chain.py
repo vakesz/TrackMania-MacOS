@@ -11,7 +11,9 @@ SOURCES = [
     and p.suffix not in (".pyc", ".png", ".svg")
 ]
 SHELL_CURL = re.compile(r"(?<![\w./-])curl\s+(?![\s]|-q\s)")
-PYTHON_CURL = re.compile(r"""['"]curl['"]\s*,\s*(?!\s|['"]-q['"])""")
+# A Python command list starts with "curl", "/usr/bin/curl" or a CURL constant.
+PYTHON_CURL_START = r"""(?:['"](?:/usr/bin/)?curl['"]|\bCURL)\s*,"""
+PYTHON_CURL = re.compile(PYTHON_CURL_START + r"""\s*(?!\s|['"]-q['"])""")
 
 
 class CurlIgnoresUserConfig(unittest.TestCase):
@@ -29,7 +31,7 @@ class CurlIgnoresUserConfig(unittest.TestCase):
                 if line.lstrip().startswith("#"):
                     continue
                 if path.suffix == ".py":
-                    invocations += len(re.findall(r"""['"]curl['"]\s*,""", line))
+                    invocations += len(re.findall(PYTHON_CURL_START, line))
                     bad = PYTHON_CURL.search(line)
                 else:
                     invocations += len(re.findall(r"(?<![\w./-])curl\s+-", line))
@@ -38,6 +40,89 @@ class CurlIgnoresUserConfig(unittest.TestCase):
                     offenders.append(f"{path.relative_to(ROOT)}:{number}: {line.strip()}")
         self.assertGreaterEqual(invocations, 3)
         self.assertEqual(offenders, [])
+
+
+class UnpinnedDownloads(unittest.TestCase):
+    """Labelled exception to pinning: Ubisoft Connect's and Openplanet's installers.
+
+    The vendors publish only their latest build, so no hash can be pinned. Trust is
+    https plus the host allow-list plus, where the vendor signs (Ubisoft), an
+    Authenticode signature from the expected publisher chained to a pinned root.
+    Openplanet's installer is not signed: https and the allow-list alone.
+    """
+
+    def setUp(self):
+        import sys
+
+        sys.path.insert(0, str(ROOT / "src/python"))
+        from trackmania_mac.install import authenticode, connect, unpinned
+
+        self.authenticode, self.connect, self.unpinned = authenticode, connect, unpinned
+
+    def test_only_the_two_vendor_installers_are_unpinned(self):
+        unpinned = self.unpinned
+        self.assertEqual(set(unpinned.SOURCES), {"ubisoft-connect", "openplanet"})
+        self.assertEqual(
+            unpinned.ALLOWED_HOSTS, {"static3.cdn.ubi.com", "cdn.openplanet.dev", "openplanet.dev"}
+        )
+        # Each download may come from its own host only.
+        self.assertEqual(
+            {kind: (source.host, source.version_host) for kind, source in unpinned.SOURCES.items()},
+            {
+                "ubisoft-connect": ("static3.cdn.ubi.com", None),
+                "openplanet": ("cdn.openplanet.dev", "openplanet.dev"),
+            },
+        )
+        self.assertEqual(
+            unpinned.SOURCES["ubisoft-connect"].publishers, {"UBISOFT ENTERTAINMENT INC."}
+        )
+        # The labelled exception: Openplanet's installer carries no signature.
+        self.assertIsNone(unpinned.SOURCES["openplanet"].publishers)
+        for source in unpinned.SOURCES.values():
+            for url in filter(None, (source.url, source.version_page)):
+                with self.subTest(url=url):
+                    self.assertTrue(url.startswith("https://"))
+                    self.assertIn(url.split("/")[2], (source.host, source.version_host))
+        # openplanet.dev serves only the version page, which is parsed, never run.
+        self.assertTrue(
+            unpinned.SOURCES["openplanet"].url.startswith("https://cdn.openplanet.dev/")
+        )
+
+    def test_the_python_downloads_run_the_system_curl(self):
+        # By absolute path: a curl earlier in PATH is never run.
+        self.assertEqual(self.unpinned.CURL, "/usr/bin/curl")
+        self.assertEqual(self.connect.CURL, "/usr/bin/curl")
+        for module in (self.unpinned, self.connect):
+            text = Path(module.__file__).read_text()
+            with self.subTest(module=module.__name__):
+                self.assertNotRegex(text, r"""['"]curl['"]\s*,""")
+                self.assertRegex(text, r"""\[\s*CURL\s*,\s*['"]-q['"]""")
+
+    def test_only_the_connect_flows_fetch_unpinned_files(self):
+        allowed = {
+            "src/shell/lib/install/connect.sh",
+            "src/shell/lib/commands/connect.sh",
+            "src/python/trackmania_mac/install/unpinned.py",
+        }
+        users = {
+            str(path.relative_to(ROOT))
+            for path in SOURCES
+            if path.suffix in (".sh", ".py", "")
+            and re.search(r"fetch_unpinned|unpinned\.fetch|unpinned fetch", path.read_text())
+        }
+        self.assertLessEqual(users, allowed)
+        self.assertIn("src/shell/lib/install/connect.sh", users)
+
+    def test_the_download_check_is_the_only_plain_http_address(self):
+        text = (ROOT / "src/python/trackmania_mac/install/connect.py").read_text()
+        self.assertEqual(re.findall(r"http://[^\s\"']+", text), [self.connect.DOWNLOAD_CHECK_URL])
+        # Only the headers are kept; the body is never saved or run.
+        self.assertIn("--max-filesize", text)
+
+    def test_the_pinned_root_is_shipped_with_the_launcher(self):
+        payload = (ROOT / "src/shell/lib/apps/payload.sh").read_text()
+        self.assertIn("config/trust/", payload)
+        self.assertTrue(self.authenticode.DEFAULT_ROOT.is_file())
 
 
 WORKFLOW = ROOT / ".github/workflows/release-hub.yml"

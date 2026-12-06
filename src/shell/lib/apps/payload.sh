@@ -39,6 +39,9 @@ stage_launcher_payload() {
     "${destination}/config/"
   mkdir -p "${destination}/config/titles"
   cp "${project}/config/titles/"*.json "${destination}/config/titles/"
+  # Pinned root certificates for downloads checked with install/authenticode.py.
+  mkdir -p "${destination}/config/trust"
+  cp "${project}/config/trust/"*.cer "${destination}/config/trust/"
   # Patches for game executables (registry game_exe_patch), applied by install:
   # regular files only, never through a symlink.
   for patch in "${project}/config/exe-patches/"*/*.json; do

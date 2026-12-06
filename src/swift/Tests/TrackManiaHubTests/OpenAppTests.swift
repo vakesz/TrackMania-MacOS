@@ -144,11 +144,12 @@ final class OpenAppTests: XCTestCase {
     // MARK: The game's launcher (`hub run TITLE launcher`)
 
     /// Lets each launcher open finish when the test says so, with an optional error.
+    @MainActor
     private final class LauncherGate {
         private(set) var calls: [String] = []
         private var continuation: CheckedContinuation<Void, Error>?
 
-        @MainActor func open(_ titleID: String) async throws {
+        func open(_ titleID: String) async throws {
             calls.append(titleID)
             try await withCheckedThrowingContinuation { continuation = $0 }
         }

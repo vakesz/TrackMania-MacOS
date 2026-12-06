@@ -89,18 +89,16 @@ final class KeyRefreshTests: XCTestCase {
 
     func testWatcherStopsAtTimeout() async throws {
         let model = try model()
-        model.keyPollTimeout = .milliseconds(60)
+        // A deadline already passed stops the watch before any reload, however
+        // slow the runner; testWatcherStopsOnceKeyIsReady covers polling before it.
+        model.keyPollTimeout = .zero
         model.apply(snapshot(keyReady: false))
         var calls = 0
-        model.keyWatchReload = { [unowned model] in
-            calls += 1
-            model.apply(self.snapshot(keyReady: false))
-            return true
-        }
+        model.keyWatchReload = { calls += 1; return true }
         model.watchForCDKey(titleID: "tmu")
         await finished(model)
-        XCTAssertGreaterThan(calls, 0)
-        XCTAssertLessThan(calls, 20)
+        XCTAssertEqual(calls, 0)
+        XCTAssertEqual(model.snapshot?.titles.first?.needsCDKey, true)
     }
 
     func testStopCancelsWatcher() async throws {

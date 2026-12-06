@@ -26,7 +26,7 @@ Runtime (patched Wine + D9VK + DXVK d3d11/dxgi + MoltenVK + x87sidecar) and nati
 ## Invariants enforced by tests/CI
 
 - `pyproject.toml` version == `trackmania-mac` version in `uv.lock` (run `uv lock` after bumping).
-- `REVISION` in `tests/test_x87_patch.py` == x87sidecar revision in `config/sources.json` (only CI catches this).
+- `REVISION` in `tests/test_x87_patch.py` == x87sidecar revision in `config/sources.json`.
 - MinGW flags in `.github/workflows/check.yml` must match `runtime_builder.SESSION_CFLAGS` and `monitor.GAME_STATE_CFLAGS` (`tests/test_mingw_flags.py`).
 - `website/assets/titles/<id>.svg` is byte-identical to `assets/titles/<id>.svg`, and both issue forms list every supported title (`tests/test_title_assets.py`, `tests/test_issue_templates.py`).
 - Every `curl` under `src/` must pass `-q` as its first argument (`tests/test_supply_chain.py`).

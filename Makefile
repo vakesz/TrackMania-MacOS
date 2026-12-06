@@ -68,7 +68,6 @@ PYTEST_WORKERS ?= auto
 # CI runs each half as its own job, only when its files change
 # (.github/scripts/ci-areas.sh decides).
 check-scripts:
-	bash -n $(SHELL_SOURCES) $(EXTRA_SHELL_SOURCES)
 	@command -v shellcheck >/dev/null 2>&1 || (echo 'error: shellcheck is required (brew install shellcheck on macOS)' >&2; exit 1)
 	shellcheck $(SHELL_SOURCES) $(EXTRA_SHELL_SOURCES)
 	@command -v uv >/dev/null 2>&1 || (echo 'error: uv is required (https://docs.astral.sh/uv/)' >&2; exit 1)

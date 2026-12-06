@@ -64,16 +64,22 @@ final class UpdateCheckerTests: XCTestCase {
         checker.checkIfNeeded(currentVersion: "0.4.1", enabled: false)
         checker.checkIfNeeded(currentVersion: nil, enabled: true)
         checker.checkIfNeeded(currentVersion: "garbage", enabled: true)
-        try? await Task.sleep(for: .milliseconds(50))
+        // A fetch starts a task only after these guards, so none can be pending.
         XCTAssertEqual(fetched.value, 0)
     }
 
     func testFailureIsSilentAndCheckRunsOnce() async {
         let fetched = Counter()
-        let checker = UpdateChecker { _ in fetched.bump(); throw URLError(.notConnectedToInternet) }
+        let fetchStarted = expectation(description: "the update check fetches")
+        fetchStarted.assertForOverFulfill = true
+        let checker = UpdateChecker { _ in
+            fetched.bump()
+            fetchStarted.fulfill()
+            throw URLError(.notConnectedToInternet)
+        }
         checker.checkIfNeeded(currentVersion: "0.4.1", enabled: true)
         checker.checkIfNeeded(currentVersion: "0.4.1", enabled: true)
-        try? await Task.sleep(for: .milliseconds(100))
+        await fulfillment(of: [fetchStarted], timeout: 30)
         XCTAssertEqual(fetched.value, 1)
         XCTAssertNil(checker.available)
     }

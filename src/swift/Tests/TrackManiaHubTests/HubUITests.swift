@@ -280,6 +280,78 @@ final class HubUITests: XCTestCase {
     }
 }
 
+// Status, sidebar and detail-layout rules.
+extension HubUITests {
+    func testActivityStatusIsASeparatePhraseFromTheActionName() {
+        XCTAssertEqual(ActivityCard.statusText(for: nil), "Working…")
+        XCTAssertEqual(ActivityCard.statusText(for: nil, stage: "Downloading"), "Downloading")
+        XCTAssertEqual(ActivityCard.statusText(for: .succeeded), "Finished")
+        XCTAssertEqual(ActivityCard.statusText(for: .failed("Disk full")), "Failed: Disk full")
+        XCTAssertEqual(ActivityCard.statusText(for: .cancelled), "Cancelled")
+    }
+
+    func testSidebarNotYetSupportedSection() {
+        let planned = HubTitle(id: "p", name: "P", status: .unsupported)
+        let unknown = HubTitle(id: "u", name: "U", status: .unknown("future"))
+        let provisional = HubTitle(id: "v", name: "V", status: .provisional)
+        let supported = HubTitle(id: "s", name: "S", status: .supported)
+        let installedUnsupported = HubTitle(id: "i", name: "I", status: .unsupported,
+                                            state: HubInstallationState(game: true))
+        let sections = [planned, provisional, unknown, supported, installedUnsupported].sidebarSections
+        XCTAssertEqual(sections.installed.map(\.id), ["i"])
+        XCTAssertEqual(sections.available.map(\.id), ["v", "s"])
+        XCTAssertEqual(sections.unsupported.map(\.id), ["p", "u"])
+    }
+
+    func testSupportChipRuleAndAccessibilityLabel() {
+        let planned = HubTitle(id: "p", name: "P", status: .unsupported)
+        let provisional = HubTitle(id: "v", name: "V", status: .provisional)
+        let supported = HubTitle(id: "s", name: "S", status: .supported)
+        XCTAssertTrue(TitleListRow.showsChip(for: planned, allowed: true))
+        XCTAssertFalse(TitleListRow.showsChip(for: planned, allowed: false))
+        XCTAssertTrue(TitleListRow.showsChip(for: provisional, allowed: true))
+        XCTAssertFalse(TitleListRow.showsChip(for: supported, allowed: true))
+        let row = TitleListRow(title: planned, showsSupportChip: false)
+        XCTAssertTrue(row.accessibilityLabel.contains(planned.supportLabel))
+    }
+
+    func testUnsupportedTitlesLeadWithTheirNotes() {
+        XCTAssertFalse(HubTitle(id: "x", name: "X", status: .supported).showsNotesFirst)
+        XCTAssertFalse(HubTitle(id: "x", name: "X", status: .provisional).showsNotesFirst)
+        XCTAssertTrue(HubTitle(id: "x", name: "X", status: .unsupported).showsNotesFirst)
+        XCTAssertTrue(HubTitle(id: "x", name: "X", status: .unknown("beta")).showsNotesFirst)
+    }
+
+    func testSetupStartsCollapsedOnlyWhenInstalledAndComplete() {
+        XCTAssertFalse(HubTitle(id: "x", name: "X").setupStartsCollapsed)
+        // Installed, but other steps are missing: the checklist stays open.
+        var state = HubInstallationState(game: true, gameApp: true, settingsApp: true)
+        XCTAssertFalse(HubTitle(id: "x", name: "X", state: state).setupStartsCollapsed)
+        state.runtime = HubProbe(ready: true)
+        state.prefix = HubProbe(ready: true)
+        state.directx = HubProbe(ready: true)
+        state.renderer = HubProbe(ready: true)
+        XCTAssertTrue(HubTitle(id: "x", name: "X", state: state).setupStartsCollapsed)
+        state.cdKey = HubProbe(ready: false, note: "CD key required")
+        XCTAssertFalse(HubTitle(id: "x", name: "X", state: state).setupStartsCollapsed)
+    }
+
+    func testSetupSummaryNamesEveryStepOnlyWhenAllAreReady() {
+        XCTAssertEqual(SetupChecklistCard.summary(ready: 7, total: 7), "All 7 steps ready")
+        XCTAssertEqual(SetupChecklistCard.summary(ready: 3, total: 7), "3 of 7 ready")
+        XCTAssertEqual(SetupChecklistCard.summary(ready: 0, total: 0), "0 of 0 ready")
+    }
+
+    func testHeaderStatusLineJoinsSupportAndAvailability() {
+        XCTAssertEqual(HubTitle(id: "x", name: "X").statusLine, "Supported · Not installed")
+        let state = HubInstallationState(game: true, gameApp: true, settingsApp: true)
+        XCTAssertEqual(HubTitle(id: "x", name: "X", status: .provisional, state: state).statusLine,
+                       "Provisional · Ready to play")
+        XCTAssertEqual(HubTitle(id: "x", name: "X", status: .unsupported, error: "Broken").statusLine,
+                       "Unsupported · Needs attention")
+    }
+}
+
 extension HubInstallationState {
     init(game: Bool = false, gameApp: Bool = false, settingsApp: Bool = false) {
         self.init()

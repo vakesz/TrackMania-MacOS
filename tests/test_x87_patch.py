@@ -8,6 +8,7 @@ Set X87SIDECAR_BUILD_PROOF=1 to also CMake-build a pristine patched sidecar
 and run the standalone translator matrix. This never starts Wine.
 """
 
+import json
 import os
 import platform
 from pathlib import Path
@@ -259,22 +260,33 @@ int main() {
 
 
 class X87PatchTests(unittest.TestCase):
+    def test_revision_matches_sources_json(self):
+        locked = json.loads((ROOT / "config/sources.json").read_text())["x87sidecar"]["revision"]
+        self.assertRegex(REVISION, r"^[0-9a-f]{40}$")
+        self.assertEqual(REVISION, locked)
+
+    def skip_or_fail(self, reason):
+        # CI sets X87SIDECAR_REQUIRED so a missing prerequisite fails, not skips.
+        if os.environ.get("X87SIDECAR_REQUIRED") == "1":
+            self.fail(reason)
+        self.skipTest(reason)
+
     def test_native_pressure_matches_lowerer(self):
         source = Path(
             os.environ.get("X87SIDECAR_SOURCE", ROOT / ".build/release/sources/x87sidecar")
         )
         compiler = shutil.which("clang++")
         if sys.platform != "darwin" or platform.machine() != "arm64" or compiler is None:
-            self.skipTest("requires native arm64 macOS and clang++")
+            self.skip_or_fail("requires native arm64 macOS and clang++")
         if not (source / ".git").exists():
-            self.skipTest("requires the pinned x87sidecar git checkout")
+            self.skip_or_fail("requires the pinned x87sidecar git checkout")
         # A source prepared before a pin bump lacks the new revision until the next build.
         pinned = subprocess.run(
             ["git", "-C", str(source), "cat-file", "-e", REVISION + "^{commit}"],
             capture_output=True,
         )
         if pinned.returncode != 0:
-            self.skipTest(f"{source} does not contain the pinned revision {REVISION}")
+            self.skip_or_fail(f"{source} does not contain the pinned revision {REVISION}")
 
         with tempfile.TemporaryDirectory(prefix="x87-patch-test-") as directory:
             work = Path(directory)

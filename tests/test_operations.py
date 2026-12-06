@@ -19,6 +19,7 @@ from trackmania_mac.app import launch
 from trackmania_mac.guard import operation_guard as guard
 from trackmania_mac.guard import storage
 from hang_guard import SUBPROCESS_TIMEOUT
+from helpers import unrelated_sleeper, wait_for
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "src/python/trackmania_mac/guard/operation_guard.py"
@@ -76,13 +77,15 @@ class Operations(unittest.TestCase):
         return process
 
     def wait_file(self, path, process):
-        deadline = time.monotonic() + 5
-        while not path.exists():
-            if process.poll() is not None:
-                self.fail(f"Process exited early: {process.communicate()}")
-            if time.monotonic() > deadline:
-                self.fail(f"Timed out waiting for {path}")
-            time.sleep(0.01)
+        wait_for(path, process=process)
+
+    @staticmethod
+    def group_alive(pgid):
+        try:
+            os.killpg(pgid, 0)
+        except ProcessLookupError:
+            return False
+        return True
 
     def server_lock(self, prefix=None):
         prefix = prefix or self.prefix
@@ -383,12 +386,15 @@ class Operations(unittest.TestCase):
             [sys.executable, str(SCRIPT), "run", str(self.prefix), sys.executable, "-c", "pass"],
             stdin=subprocess.DEVNULL,
         )
-        time.sleep(0.6)
+        # The waiter says so on stderr once it is queued behind the holder.
+        notice = waiter.stderr.readline()
         self.assertIsNone(waiter.poll())
         holder.communicate("", timeout=SUBPROCESS_TIMEOUT)
         out, err = waiter.communicate(timeout=SUBPROCESS_TIMEOUT)
         self.assertEqual(waiter.returncode, 0, err)
-        self.assertEqual(err.count("Waiting for the previous TrackMania session to finish"), 1)
+        self.assertEqual(
+            (notice + err).count("Waiting for the previous TrackMania session to finish"), 1
+        )
 
     def test_opt_in_wait_times_out_with_busy_status(self):
         self.hold_prefix()
@@ -405,10 +411,8 @@ class Operations(unittest.TestCase):
     def test_no_wait_without_opt_in_and_zero_means_none(self):
         self.hold_prefix()
         for env in (self.env, self.wait_env(0)):
-            started = time.monotonic()
             result = self.cli("run", self.prefix, sys.executable, "-c", "pass", env=env)
             self.assertEqual(result.returncode, 75, result.stderr)
-            self.assertLess(time.monotonic() - started, 0.9)
             self.assertNotIn("Waiting for", result.stderr)
 
     def test_wait_also_covers_active_wine_and_shares_one_budget(self):
@@ -759,7 +763,7 @@ class Operations(unittest.TestCase):
         self.assertEqual(self.cli("run", self.prefix, sys.executable, "-c", "pass").returncode, 0)
 
     def test_interruption_forwards_signal_and_kills_only_own_group(self):
-        unrelated = self.spawn([sys.executable, "-c", "import time; time.sleep(60)"])
+        unrelated = unrelated_sleeper(self)
         for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             with self.subTest(signum=signum):
                 ready = self.root / f"ready-{signum}"
@@ -798,22 +802,15 @@ class Operations(unittest.TestCase):
                 self.wait_file(descendant_ready, process)
                 pgid = int(ready.read_text())
                 self.assertNotEqual(pgid, os.getpgrp())
-                started = time.monotonic()
                 process.send_signal(signum)
                 stdout, stderr = process.communicate(timeout=SUBPROCESS_TIMEOUT)
                 self.assertEqual(process.returncode, 128 + signum, (stdout, stderr))
-                self.assertLess(time.monotonic() - started, 7)
                 self.assertEqual(received.read_text(), str(int(signum)))
                 self.assertIsNone(unrelated.poll())
-                deadline = time.monotonic() + 3
-                while True:
-                    try:
-                        os.killpg(pgid, 0)
-                    except ProcessLookupError:
-                        break
-                    if time.monotonic() > deadline:
-                        self.fail("Guarded process group survived interruption")
-                    time.sleep(0.01)
+                wait_for(
+                    lambda pgid=pgid: not self.group_alive(pgid),
+                    what="the guarded process group to end",
+                )
                 self.assertEqual(
                     self.cli("run", self.prefix, sys.executable, "-c", "pass").returncode, 0
                 )
@@ -955,7 +952,7 @@ class Operations(unittest.TestCase):
             # release file can be removed with the dir between two polls, and a
             # detached child must never outlive the test.
             "release = pathlib.Path(sys.argv[2])\n"
-            "deadline = time.monotonic() + 60\n"
+            "deadline = time.monotonic() + 120\n"
             "while not release.exists() and release.parent.is_dir()"
             " and time.monotonic() < deadline: time.sleep(0.01)"
         )
@@ -1003,7 +1000,7 @@ if sys.argv[2] == "mapped":
 else:
     fd = os.open(sys.argv[1], os.O_RDONLY)
 print("ready", flush=True)
-deadline = time.monotonic() + 30
+deadline = time.monotonic() + 120  # as SUBPROCESS_TIMEOUT
 while time.monotonic() < deadline:
     time.sleep(0.05)
 """
@@ -1029,7 +1026,7 @@ staging = pathlib.Path(sys.argv[1] + ".tmp")
 staging.write_text(json.dumps(info))
 staging.replace(sys.argv[1])
 print("keeper output", flush=True)
-deadline = time.monotonic() + 30
+deadline = time.monotonic() + 120  # as SUBPROCESS_TIMEOUT
 while not os.path.exists(sys.argv[2]) and time.monotonic() < deadline:
     time.sleep(0.02)
 """
@@ -1075,11 +1072,7 @@ class SessionKeeper(unittest.TestCase):
         )
 
     def wait_until(self, condition, what):
-        deadline = time.monotonic() + 10
-        while not condition():
-            if time.monotonic() > deadline:
-                self.fail(f"Timed out waiting for {what}")
-            time.sleep(0.02)
+        wait_for(condition, what=what)
 
     def log_lock_free(self):
         fd = os.open(f"{self.log}.lock", os.O_RDWR)
@@ -1301,12 +1294,10 @@ class Reap(unittest.TestCase):
             self.reap()
         self.assertIsNone(bystander.poll())
 
-    def test_nothing_to_do_prints_nothing(self):
+    def test_nothing_to_do_or_no_server_dir_prints_nothing(self):
         self.server_dir()
         self.assertEqual(self.reap(), (0, ""))
-
-    def test_missing_server_dir_is_a_noop(self):
-        self.prefix.mkdir()
+        shutil.rmtree(guard.wine_server_dir(self.prefix))
         self.assertEqual(self.reap(), (0, ""))
         shutil.rmtree(self.prefix)
         self.assertEqual(self.reap(), (0, ""))

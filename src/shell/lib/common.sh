@@ -59,10 +59,10 @@ for _trackmania_mac_name in "${TRACKMANIA_MAC_LOCATION_SETTINGS[@]}"; do
 done
 unset _trackmania_mac_name
 readonly TRACKMANIA_MAC_EXPLICIT_PATHS
-# App paths given the same way. They turn off the title's app-name file
-# (trackmania_mac.app.names) and so renaming the apps (rename-apps).
+# The Game app path given the same way. It turns off the title's app-name file
+# (trackmania_mac.app.names) and so renaming the app (rename-apps).
 TRACKMANIA_MAC_EXPLICIT_APPS=""
-if test -n "${TRACKMANIA_MAC_APP+x}" || test -n "${TRACKMANIA_MAC_SETTINGS_APP+x}"; then
+if test -n "${TRACKMANIA_MAC_APP+x}"; then
   TRACKMANIA_MAC_EXPLICIT_APPS=1
 fi
 readonly TRACKMANIA_MAC_EXPLICIT_APPS
@@ -217,7 +217,6 @@ case "${1:-}" in
     TRACKMANIA_MAC_TITLE_LAUNCHER_EXE=""
     TRACKMANIA_MAC_TITLE_USER_SUBDIR=""
     TRACKMANIA_MAC_TITLE_APP_NAME=""
-    TRACKMANIA_MAC_TITLE_SETTINGS_APP_NAME=""
     DIRECTX_VERSION="" DIRECTX_URL="" DIRECTX_SHA256=""
     TMLOADER_URL="" TMLOADER_BUNDLE_VERSION="" TMLOADER_SHA256="" TMLOADER_EXE_SHA256=""
     TMCOMP_VERSION="" TMCOMP_URL="" TMCOMP_SHA256="" TMCOMP_DLL_SHA256=""
@@ -267,10 +266,10 @@ if test -w /Applications; then
 else
   : "${TRACKMANIA_MAC_APPS_DIR:=${HOME}/Applications}"
 fi
-# The title's app-name file in its root renames both apps; only Python reads it,
+# The title's app-name file in its root renames the Game app; only Python reads it,
 # and only when it exists and no app path was given (src/python/trackmania_mac/app/names.py,
 # which hub/paths.py uses as well).
-_trackmania_mac_app_file="" _trackmania_mac_settings_app_file=""
+_trackmania_mac_app_file=""
 if test -z "$TRACKMANIA_MAC_EXPLICIT_APPS" && test -n "$TRACKMANIA_MAC_TITLE_APP_NAME" \
   && { test -e "${TRACKMANIA_MAC_ROOT}/app-name" || test -L "${TRACKMANIA_MAC_ROOT}/app-name"; }; then
   _trackmania_mac_app_names="$(TRACKMANIA_MAC_TITLE="$TRACKMANIA_MAC_TITLE" TRACKMANIA_MAC_TITLES_DIR="$TRACKMANIA_MAC_TITLES_DIR" \
@@ -280,8 +279,7 @@ if test -z "$TRACKMANIA_MAC_EXPLICIT_APPS" && test -n "$TRACKMANIA_MAC_TITLE_APP
   unset _trackmania_mac_app_names
 fi
 : "${TRACKMANIA_MAC_APP:=${TRACKMANIA_MAC_APPS_DIR}/${_trackmania_mac_app_file:-$TRACKMANIA_MAC_TITLE_APP_NAME}}"
-: "${TRACKMANIA_MAC_SETTINGS_APP:=$(dirname "$TRACKMANIA_MAC_APP")/${_trackmania_mac_settings_app_file:-$TRACKMANIA_MAC_TITLE_SETTINGS_APP_NAME}}"
-unset _trackmania_mac_app_file _trackmania_mac_settings_app_file
+unset _trackmania_mac_app_file
 : "${TRACKMANIA_MAC_LAUNCHER:=${TRACKMANIA_MAC_SUPPORT}/launchers/${TRACKMANIA_MAC_TITLE}}"
 # "fullscreen" (the default) launches the game directly so it uses its own
 # display mode, set in TrackMania Settings. A WxH value instead runs it inside
@@ -515,7 +513,7 @@ d9vk_prefix_runtime() {
 d9vk_mismatch_message() {
   local fix
   if version_newer "$1" "$RUNTIME_VERSION"; then
-    fix="Open the TrackMania Mac hub and repair the Game and Settings apps."
+    fix="Open the TrackMania Mac hub and repair the Game app."
   else
     fix="Open the TrackMania Mac hub and set up the shared platform again."
   fi
@@ -680,23 +678,24 @@ dock_bundles_dir() {
 }
 
 # prepare_dock_bundles WINE_BIN — rebuild the folder the patched Wine reads
-# (WINE_APP_BUNDLES) to show the title's app names in the Dock instead of "wine",
-# and export it. Only cosmetic: any failure unsets it and warns. Call it with the
-# prefix owned and the layout checked (the folder is written inside the prefix).
+# (WINE_APP_BUNDLES) to show the title's names in the Dock instead of "wine", and
+# export it: the game shows the Game app's name, the game's own launcher
+# "<that name> Launcher" (trackmania_mac.session.dock_bundles). Only cosmetic:
+# any failure unsets it and warns. Call it with the prefix owned and the layout
+# checked (the folder is written inside the prefix).
 prepare_dock_bundles() {
-  local wine_bin="$1" loader dir game settings
+  local wine_bin="$1" loader dir game
   local loader_exe=()
   unset WINE_APP_BUNDLES
   loader="$(dirname "$(dirname "$wine_bin")")/lib/wine/x86_64-unix/wine"
   test -f "$loader" || return 0
   dir="$(dock_bundles_dir)"
   game="$(basename "$TRACKMANIA_MAC_APP" .app)"
-  settings="$(basename "$TRACKMANIA_MAC_SETTINGS_APP" .app)"
   if title_has competition-patch; then
     loader_exe=(--loader-exe "${TMLOADER_EXE_REL##*/}")
   fi
   if TRACKMANIA_MAC_TITLES_DIR="$TRACKMANIA_MAC_TITLES_DIR" trackmania_mac_python -m trackmania_mac.session.dock_bundles build \
-    "$TRACKMANIA_MAC_TITLE" "$dir" "$loader" "$game" "$settings" ${loader_exe[@]+"${loader_exe[@]}"}; then
+    "$TRACKMANIA_MAC_TITLE" "$dir" "$loader" "$game" ${loader_exe[@]+"${loader_exe[@]}"}; then
     export WINE_APP_BUNDLES="$dir"
   else
     warn "Could not set up the Dock names; the Dock shows wine."

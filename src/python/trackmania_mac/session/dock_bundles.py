@@ -8,14 +8,15 @@ and that path resolves to the loader Wine would start anyway.
 
 `build` makes that folder: one bundle per display name, whose `wine` links to
 the runtime's loader, and one link per executable. Only the launchers' own
-names are used: the title's game and settings app names (which follow
-`app-name`) and Ubisoft Connect's executables. It is rebuilt on every start,
+names are used: the title's Game app name (which follows `app-name`), that
+name followed by " Launcher" for the game's own launcher, and Ubisoft
+Connect's executables. It is rebuilt on every start,
 so renames and runtime changes apply; a failure only costs the Dock name.
 Each bundle is an LSUIElement app, so Wine still gives the process the
 program's own icon and menu when its first window appears.
 
     python -m trackmania_mac.session.dock_bundles build TITLE_ID DIR LOADER \\
-        GAME_NAME SETTINGS_NAME [--loader-exe NAME]
+        GAME_NAME [--loader-exe NAME]
 """
 
 from __future__ import annotations
@@ -35,6 +36,9 @@ from trackmania_mac.hub import registry
 # Ubisoft Connect's own programs, which the registry does not list.
 CONNECT_EXES = ("upc.exe", "ubisoftconnect.exe", "ubisoftgamelauncher.exe")
 CONNECT_NAME = "Ubisoft Connect"
+# The game's own launcher (launcher_exe) shows as "<Game app name> Launcher",
+# so it never shares a Dock bundle with the game.
+LAUNCHER_SUFFIX = " Launcher"
 MAX_BYTES = 100
 _UNPRINTABLE = frozenset(("Cc", "Cf", "Zl", "Zp"))
 
@@ -68,16 +72,15 @@ def _exe_key(name: str) -> str | None:
 def mapping_for(
     title: registry.Title,
     game_name: str,
-    settings_name: str,
     loader_exe: str | None = None,
 ) -> dict[str, str]:
-    """{executable: display name} for TITLE, with the names already chosen."""
+    """{executable: display name} for TITLE, given its Game app's name."""
     result: dict[str, str] = {}
     if "ubisoft-connect" in title.components:
         for exe in CONNECT_EXES:
             result[exe] = CONNECT_NAME
     for exe, name in (
-        (title.launcher_exe, settings_name),
+        (title.launcher_exe, display_name(game_name) + LAUNCHER_SUFFIX),
         (loader_exe or "", game_name),
         (title.game_exe, game_name),
     ):
@@ -141,14 +144,11 @@ def main(argv: list[str] | None = None) -> int:
     one.add_argument("directory", type=Path)
     one.add_argument("loader", type=Path)
     one.add_argument("game_name")
-    one.add_argument("settings_name")
     one.add_argument("--loader-exe")
     arguments = parser.parse_args(sys.argv[1:] if argv is None else argv)
     try:
         title = registry.get(arguments.title)
-        mapping = mapping_for(
-            title, arguments.game_name, arguments.settings_name, arguments.loader_exe
-        )
+        mapping = mapping_for(title, arguments.game_name, arguments.loader_exe)
         build(arguments.directory, title.id, arguments.loader, mapping)
     except (OSError, registry.RegistryError) as error:
         print(f"error: {error}", file=sys.stderr)

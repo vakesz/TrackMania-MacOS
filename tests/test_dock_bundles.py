@@ -29,18 +29,19 @@ class DockBundlesTests(unittest.TestCase):
         self.directory = self.tmp / "prefix/.trackmania-mac-dock"
         self.directory.parent.mkdir()
 
-    def build(self, title_id, game="Game", settings="Game Settings", loader_exe=None):
-        mapping = dock_bundles.mapping_for(TITLES[title_id], game, settings, loader_exe)
+    def build(self, title_id, game="Game", loader_exe=None):
+        mapping = dock_bundles.mapping_for(TITLES[title_id], game, loader_exe)
         dock_bundles.build(self.directory, title_id, self.loader, mapping)
         return mapping
 
     def test_layout_and_link_targets(self):
         title = TITLES["tmnf"]
-        self.build("tmnf", "Nations", "Nations Settings")
+        self.build("tmnf", "Nations")
         game = self.directory / title.game_exe.lower()
         launcher = self.directory / title.launcher_exe.lower()
         self.assertEqual(os.readlink(game), "Nations.app")
-        self.assertEqual(os.readlink(launcher), "Nations Settings.app")
+        # The game's own launcher has a Dock bundle of its own.
+        self.assertEqual(os.readlink(launcher), "Nations Launcher.app")
         wine = self.directory / "Nations.app/Contents/MacOS/wine"
         self.assertEqual(os.readlink(wine), str(self.loader))
         with (self.directory / "Nations.app/Contents/Info.plist").open("rb") as stream:
@@ -51,22 +52,26 @@ class DockBundlesTests(unittest.TestCase):
         self.assertIs(info["LSUIElement"], True)
         self.assertEqual(info["CFBundleIdentifier"], "local.trackmania-mac.tmnf.dock.nations")
 
-    def test_names_follow_the_apps_names(self):
-        self.build("tmnf", "My Game (1)", "My Game (1) Settings")
+    def test_names_follow_the_game_apps_name(self):
+        self.build("tmnf", "My Game (1)")
         names = sorted(path.name for path in self.directory.iterdir() if path.suffix == ".app")
-        self.assertEqual(names, ["My Game (1) Settings.app", "My Game (1).app"])
+        self.assertEqual(names, ["My Game (1) Launcher.app", "My Game (1).app"])
 
     def test_connect_title_maps_connect_and_game(self):
         title = TITLES["tm-2020"]
-        self.build("tm-2020", "Trackmania (2020)", "Ubisoft Connect")
+        self.build("tm-2020", "Trackmania (2020)")
         for exe in ("upc.exe", "ubisoftconnect.exe", "ubisoftgamelauncher.exe"):
             self.assertEqual(os.readlink(self.directory / exe), "Ubisoft Connect.app")
         self.assertEqual(
             os.readlink(self.directory / title.game_exe.lower()), "Trackmania (2020).app"
         )
+        self.assertEqual(
+            os.readlink(self.directory / title.launcher_exe.lower()),
+            "Trackmania (2020) Launcher.app",
+        )
 
     def test_competition_patch_loader_shows_the_game_name(self):
-        self.build("tmnf", "Nations", "Nations Settings", loader_exe="TMLoader.exe")
+        self.build("tmnf", "Nations", loader_exe="TMLoader.exe")
         self.assertEqual(os.readlink(self.directory / "tmloader.exe"), "Nations.app")
 
     def test_no_loader_entry_without_the_option(self):
@@ -105,9 +110,9 @@ class DockBundlesTests(unittest.TestCase):
         )
 
     def test_rebuild_replaces_stale_entries(self):
-        self.build("tmnf", "Old", "Old Settings")
+        self.build("tmnf", "Old")
         (self.directory / "stale.exe").symlink_to("Old.app")
-        self.build("tmnf", "New", "New Settings")
+        self.build("tmnf", "New")
         names = sorted(path.name for path in self.directory.iterdir())
         self.assertNotIn("stale.exe", names)
         self.assertNotIn("Old.app", names)
@@ -129,7 +134,6 @@ class DockBundlesTests(unittest.TestCase):
                 str(self.directory),
                 str(loader),
                 "Trackmania (2020)",
-                "Ubisoft Connect",
             ],
             env={**os.environ, "PYTHONPATH": str(ROOT / "src/python")},
             capture_output=True,

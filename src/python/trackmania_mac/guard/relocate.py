@@ -637,13 +637,13 @@ def status(home: Path | None = None, environ: typing.Mapping[str, str] | None = 
 # What the CLI says when the move did not finish, by status()["partial"]; the hub
 # shows the same two cases from the same field.
 NOT_MOVED = (
-    "Your files were not moved, so this command did not run. Your Game and Settings apps in "
+    "Your files were not moved, so this command did not run. Your TrackMania apps in "
     "Applications keep working with your files where they are. Fix the problem above, then run "
     "the command again or open the hub."
 )
 PARTLY_MOVED = (
-    "Part of the move has already happened, so this command did not run, and your Game and "
-    "Settings apps may not work until the move finishes. Fix the problem above, then run the "
+    "Part of the move has already happened, so this command did not run, and your "
+    "TrackMania apps may not work until the move finishes. Fix the problem above, then run the "
     "command again or open the hub to finish it."
 )
 

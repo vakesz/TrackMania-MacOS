@@ -1757,13 +1757,13 @@ raise SystemExit(int(os.environ.get('BOOT_EXIT', '0')))
         alias = self.home / "apps-alias"
         alias.symlink_to(apps, target_is_directory=True)
         app = apps / "Game.app"
-        for settings in (str(app) + "/", str(alias / "Game.app"), str(app / "Settings.app")):
-            with self.subTest(settings=settings):
+        for launcher in (str(app) + "/", str(alias / "Game.app"), str(app / "launcher")):
+            with self.subTest(launcher=launcher):
                 result = self.shell(
                     "./src/shell/cli/trackmania-mac app",
                     TRACKMANIA_MAC_APP=str(app),
-                    TRACKMANIA_MAC_SETTINGS_APP=settings,
+                    TRACKMANIA_MAC_LAUNCHER=launcher,
                 )
                 self.assertNotEqual(result.returncode, 0)
+                self.assertIn("non-overlapping", result.stderr)
                 self.assertFalse(app.exists())
-                self.assertFalse((self.home / "support/launcher").exists())

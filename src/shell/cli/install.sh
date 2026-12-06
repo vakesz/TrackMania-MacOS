@@ -154,7 +154,7 @@ main() {
     # release, which still use that release's runtime, could no longer start
     # the game. Install them again from this release.
     if managed_launcher_present; then
-      say "Updating the Game and Settings apps to runtime $RUNTIME_VERSION."
+      say "Updating the Game app to runtime $RUNTIME_VERSION."
       "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/cli/trackmania-mac" app
     fi
     say "Platform setup complete (runtime, prefix, DirectX, D9VK)."

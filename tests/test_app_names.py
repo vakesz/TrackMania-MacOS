@@ -141,10 +141,7 @@ class NameFileTests(unittest.TestCase):
         result = self.export()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(
-            result.stdout,
-            "_trackmania_mac_app_file={}\n_trackmania_mac_settings_app_file={}\n".format(
-                shlex.quote("It's mine.app"), shlex.quote("It's mine Settings.app")
-            ),
+            result.stdout, "_trackmania_mac_app_file={}\n".format(shlex.quote("It's mine.app"))
         )
         (self.root / "app-name").write_text("bad/name\n")
         result = self.export()
@@ -171,34 +168,29 @@ class RenameTests(unittest.TestCase):
         self.root.mkdir(parents=True)
         self.apps = self.home / "Applications"
         self.game = make_app(self.apps / self.title.app_name, self.title.bundle_id_game)
-        self.settings = make_app(
-            self.apps / self.title.settings_app_name, self.title.bundle_id_settings
-        )
 
-    def rename(self, name, game=None, settings=None):
-        return app_rename.rename(
-            str(self.root), str(game or self.game), str(settings or self.settings), name
-        )
+    def rename(self, name, game=None):
+        return app_rename.rename(str(self.root), str(game or self.game), name)
 
     def listing(self):
         return sorted(path.name for path in self.apps.iterdir())
 
-    def test_rename_moves_both_apps_and_records_the_name(self):
-        inodes = (os.stat(self.game).st_ino, os.stat(self.settings).st_ino)
+    def test_rename_moves_the_app_and_records_the_name(self):
+        inode = os.stat(self.game).st_ino
         result = self.rename("TMU")
-        self.assertEqual(result, (self.apps / "TMU.app", self.apps / "TMU Settings.app", True))
-        self.assertEqual(self.listing(), ["TMU Settings.app", "TMU.app"])
-        self.assertEqual((os.stat(result.game).st_ino, os.stat(result.settings).st_ino), inodes)
+        self.assertEqual(result, (self.apps / "TMU.app", True))
+        self.assertEqual(self.listing(), ["TMU.app"])
+        self.assertEqual(os.stat(result.game).st_ino, inode)
         self.assertEqual((self.root / "app-name").read_text(), "TMU\n")
-        self.assertEqual(self.rename("TMU", result.game, result.settings).changed, False)
-        result = self.rename(None, result.game, result.settings)
-        self.assertEqual((result.game, result.settings), (self.game, self.settings))
+        self.assertEqual(self.rename("TMU", result.game).changed, False)
+        result = self.rename(None, result.game)
+        self.assertEqual(result.game, self.game)
         self.assertFalse((self.root / "app-name").exists())
 
     def test_the_default_name_is_a_reset(self):
         result = self.rename("TMU")
-        result = self.rename("TRACKMANIA UNITED FOREVER", result.game, result.settings)
-        self.assertEqual((result.game, result.settings), (self.game, self.settings))
+        result = self.rename("TRACKMANIA UNITED FOREVER", result.game)
+        self.assertEqual(result.game, self.game)
         self.assertFalse((self.root / "app-name").exists())
 
     def test_a_change_of_case_renames_in_place(self):
@@ -207,54 +199,37 @@ class RenameTests(unittest.TestCase):
         if not (self.apps / "PROBE").exists():
             self.skipTest("case-sensitive volume")
         result = self.rename("TMU")
-        result = self.rename("tmu", result.game, result.settings)
+        result = self.rename("tmu", result.game)
         self.assertEqual(result.changed, True)
         probe.unlink()
-        self.assertEqual(self.listing(), ["tmu Settings.app", "tmu.app"])
+        self.assertEqual(self.listing(), ["tmu.app"])
         self.assertEqual((self.root / "app-name").read_text(), "tmu\n")
 
     def test_a_target_that_exists_is_refused(self):
-        (self.apps / "Taken Settings.app").mkdir()
+        (self.apps / "Taken.app").mkdir()
         with self.assertRaisesRegex(ValueError, "already exists"):
             self.rename("Taken")
-        self.assertEqual(
-            self.listing(), sorted([self.game.name, self.settings.name, "Taken Settings.app"])
-        )
+        self.assertEqual(self.listing(), sorted([self.game.name, "Taken.app"]))
         self.assertFalse((self.root / "app-name").exists())
 
     def test_another_titles_names_are_refused(self):
-        # TrackMania Settings.app is Nations Forever's Settings app.
         with self.assertRaisesRegex(ValueError, "TrackMania Nations Forever uses the name"):
-            self.rename("TrackMania")
+            self.rename("TrackMania Nations Forever")
         other = hub_paths.title_root("tmnf")
         other.mkdir(parents=True)
         (other / "app-name").write_text("Café\n")
-        for name in ("CAFÉ", "café"):
+        for name in ("CAFÉ", "café"):
             with self.subTest(name=name):
                 with self.assertRaisesRegex(ValueError, "uses the name"):
                     self.rename(name)
-        self.assertEqual(self.listing(), sorted([self.game.name, self.settings.name]))
+        self.assertEqual(self.listing(), [self.game.name])
 
-    def test_a_failed_second_move_puts_the_first_back(self):
-        real = app_rename._move
-
-        def failing(source, target):
-            if target.name == "TMU Settings.app":
-                raise OSError("disk full")
-            real(source, target)
-
-        with mock.patch.object(app_rename, "_move", side_effect=failing):
-            with self.assertRaisesRegex(OSError, "disk full"):
-                self.rename("TMU")
-        self.assertEqual(self.listing(), sorted([self.game.name, self.settings.name]))
-        self.assertFalse((self.root / "app-name").exists())
-
-    def test_a_failed_name_write_puts_both_apps_back(self):
+    def test_a_failed_name_write_puts_the_app_back(self):
         inode = os.stat(self.game).st_ino
         with mock.patch.object(app_rename, "_write_name", side_effect=OSError("read-only")):
             with self.assertRaisesRegex(OSError, "read-only"):
                 self.rename("TMU")
-        self.assertEqual(self.listing(), sorted([self.game.name, self.settings.name]))
+        self.assertEqual(self.listing(), [self.game.name])
         self.assertEqual(os.stat(self.game).st_ino, inode)
         self.assertFalse((self.root / "app-name").exists())
 
@@ -273,11 +248,7 @@ class RenameTests(unittest.TestCase):
         ):
             with self.subTest(folder=folder.name):
                 with self.assertRaisesRegex(ValueError, message):
-                    self.rename(
-                        "TMU",
-                        game=folder / self.title.app_name,
-                        settings=folder / self.title.settings_app_name,
-                    )
+                    self.rename("TMU", game=folder / self.title.app_name)
         with self.assertRaisesRegex(ValueError, "does not end in"):
             self.rename("TMU", game=self.apps / "Other.app")
         with self.assertRaisesRegex(ValueError, "not installed"):
@@ -295,12 +266,14 @@ class RenameTests(unittest.TestCase):
                 timeout=SUBPROCESS_TIMEOUT,
             )
 
-        paths = (str(self.root), str(self.game), str(self.settings))
+        paths = (str(self.root), str(self.game))
         result = run(*paths, "--name=-My game")
         self.assertEqual(result.returncode, 0, result.stderr)
         game = self.apps / "-My game.app"
-        self.assertIn(f"_trackmania_mac_renamed_app={shlex.quote(str(game))}\n", result.stdout)
-        self.assertIn("_trackmania_mac_renamed=1\n", result.stdout)
+        self.assertEqual(
+            result.stdout,
+            f"_trackmania_mac_renamed_app={shlex.quote(str(game))}\n_trackmania_mac_renamed=1\n",
+        )
         result = run(*paths, "--name=X")
         self.assertEqual(result.returncode, 1)
         self.assertTrue(result.stderr.startswith("error: "), result.stderr)

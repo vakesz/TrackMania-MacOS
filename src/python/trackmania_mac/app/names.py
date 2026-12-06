@@ -1,9 +1,10 @@
 """The names of a title's installed apps.
 
-A title's Game and Settings apps take their names from the registry
-(`app_name`, `settings_app_name`) unless its root (`games/<id>` in the data
-folder) holds an `app-name` file. That file is one line, a base name B, and
-the apps are then `B.app` and `B Settings.app`. This module is the only place
+A title's Game app takes its name from the registry (`app_name`) unless its
+root (`games/<id>` in the data folder) holds an `app-name` file. That file is
+one line, a base name B, and the app is then `B.app`. Earlier releases also
+installed a Settings app, `legacy_settings_app_name` or `B Settings.app`;
+`legacy_settings` names it so the cleanup can find it. This module is the only place
 that reads or checks the file; the shell takes the effective names from
 `python -m trackmania_mac.app.names export ROOT`, and `guard.app_rename`
 changes them.
@@ -26,7 +27,8 @@ from trackmania_mac.hub import registry
 
 FILE = "app-name"
 MAX_CHARACTERS = 64
-# "<name> Settings.app" must stay under the 255-byte file name limit.
+# "<name> Settings.app" (an earlier release's Settings app) must stay under the
+# 255-byte file name limit.
 MAX_BYTES = 200
 MAX_FILE_BYTES = 1024
 SETTINGS_SUFFIX = " Settings"
@@ -36,7 +38,7 @@ _UNPRINTABLE = frozenset(("Cc", "Cf", "Zl", "Zp"))
 
 class Names(typing.NamedTuple):
     game: str  # the Game app's file name, "<base>.app"
-    settings: str  # the Settings app's file name
+    legacy_settings: str | None  # the file name an earlier release's Settings app has
     base: str  # the Game app's name without ".app"
     custom: bool  # an app-name file sets the names
     problem: str | None  # why a present app-name file is ignored
@@ -73,7 +75,7 @@ def default_base(title: registry.Title) -> str:
 
 
 def file_names(base: str) -> tuple[str, str]:
-    """(Game, Settings) file names for a custom BASE."""
+    """(Game, earlier release's Settings) file names for a custom BASE."""
     return f"{base}.app", f"{base}{SETTINGS_SUFFIX}.app"
 
 
@@ -104,7 +106,7 @@ def read(root: str | Path) -> str | None:
 
 
 def defaults(title: registry.Title) -> Names:
-    return Names(title.app_name, title.settings_app_name, default_base(title), False, None)
+    return Names(title.app_name, title.legacy_settings_app_name, default_base(title), False, None)
 
 
 def effective(title: registry.Title, root: str | Path) -> Names:
@@ -117,7 +119,8 @@ def effective(title: registry.Title, root: str | Path) -> Names:
     if base is None:
         return defaults(title)
     game, settings = file_names(base)
-    return Names(game, settings, base, True, None)
+    # A title that never had a Settings app has nothing to clean up.
+    return Names(game, settings if title.legacy_settings_app_name else None, base, True, None)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -138,7 +141,6 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
     print(f"_trackmania_mac_app_file={shlex.quote(names.game)}")
-    print(f"_trackmania_mac_settings_app_file={shlex.quote(names.settings)}")
     return 0
 
 

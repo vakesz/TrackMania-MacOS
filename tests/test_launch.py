@@ -344,5 +344,47 @@ class AppLaunch(unittest.TestCase):
         self.assertNotIn(b"survived\n", self.log.read_bytes())
 
 
+class LaunchAlert(unittest.TestCase):
+    """--alert shows the app wrappers' alert when a launch fails (`hub run TITLE launcher`)."""
+
+    def outcome(self, status, alert=True):
+        arguments = (["--alert"] if alert else []) + ["/launcher", "configure", "/tmp/x.log"]
+        with (
+            mock.patch.object(launch, "run", return_value=status),
+            mock.patch.object(launch.subprocess, "run") as shown,
+        ):
+            self.assertEqual(launch.main(arguments), status)
+        return shown
+
+    def script(self, shown):
+        command = shown.call_args.args[0]
+        self.assertEqual(command[:2], ["/usr/bin/osascript", "-e"])
+        return command[2]
+
+    def test_busy_and_failed_launches_show_their_alert(self):
+        self.assertIn(launch.ALERT_BUSY, self.script(self.outcome(75)))
+        self.assertIn(launch.ALERT_FAILED, self.script(self.outcome(1)))
+
+    def test_no_alert_on_success_or_without_the_flag(self):
+        self.outcome(0).assert_not_called()
+        self.outcome(1, alert=False).assert_not_called()
+
+    def test_a_refused_launch_alerts_too(self):
+        with (
+            mock.patch.object(launch, "run", side_effect=ValueError("Another launch")),
+            mock.patch.object(launch.subprocess, "run") as shown,
+            mock.patch("sys.stderr"),
+        ):
+            self.assertEqual(launch.main(["--alert", "/l", "configure", "/tmp/x.log"]), 1)
+        self.assertIn(launch.ALERT_FAILED, self.script(shown))
+
+    def test_the_texts_match_the_wrappers(self):
+        wrappers = (
+            Path(__file__).resolve().parents[1] / "src/shell/lib/apps/wrappers.sh"
+        ).read_text()
+        for text in (launch.ALERT_TITLE, launch.ALERT_BUSY, launch.ALERT_FAILED):
+            self.assertIn(text, wrappers)
+
+
 if __name__ == "__main__":
     unittest.main()

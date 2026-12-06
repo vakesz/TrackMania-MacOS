@@ -17,10 +17,11 @@ final class KeyRefreshTests: XCTestCase {
     private func snapshot(keyReady: Bool?, titleID: String = "tmu") -> HubSnapshot {
         var state = HubInstallationState()
         state.game = HubProbe(ready: true)
-        state.settingsApp = HubProbe(ready: true)
+        state.gameApp = HubProbe(ready: true)
         if let keyReady { state.cdKey = HubProbe(ready: keyReady) }
-        return HubSnapshot(schema: 3, titles: [HubTitle(id: titleID, name: "U", requiresSerial: true, state: state)],
-                           error: nil)
+        let title = HubTitle(id: titleID, name: "U", launcher: HubLauncher(label: "Open Launcher"),
+                             requiresSerial: true, state: state)
+        return HubSnapshot(schema: 3, titles: [title], error: nil)
     }
 
     private func finished(_ model: HubViewModel) async {

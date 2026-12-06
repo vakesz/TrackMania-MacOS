@@ -10,6 +10,7 @@ import tempfile
 import unittest
 
 from trackmania_mac.guard import operation_guard as guard
+from trackmania_mac.hub import registry
 from trackmania_mac.install import version as project_version
 from hang_guard import SUBPROCESS_TIMEOUT
 from helpers import wait_for
@@ -34,7 +35,8 @@ class AppInstallTests(unittest.TestCase):
         self.prefix = self.home / "prefix"
         self.launcher = self.home / "launcher"
         self.app = self.home / "apps/Game.app"
-        self.settings = self.home / "apps/Settings.app"
+        # Where an earlier release put Nations Forever's Settings app: beside the Game app.
+        self.settings = self.home / "apps/TrackMania Settings.app"
         self.env = dict(
             HOME=str(self.home),
             PATH=str(tools) + ":" + os.environ["PATH"],
@@ -47,7 +49,6 @@ class AppInstallTests(unittest.TestCase):
             TRACKMANIA_MAC_USERDATA=str(self.home / "userdata"),
             TRACKMANIA_MAC_LAUNCHER=str(self.launcher),
             TRACKMANIA_MAC_APP=str(self.app),
-            TRACKMANIA_MAC_SETTINGS_APP=str(self.settings),
             TRACKMANIA_MAC_APPS_DIR=str(self.home / "apps"),
             TRACKMANIA_MAC_X87="off",
         )
@@ -58,7 +59,6 @@ class AppInstallTests(unittest.TestCase):
         result = self.run_app()
         self.assertEqual(result.returncode, 0, result.stderr)
         (self.app / "keep").write_text("old game content")
-        (self.settings / "keep").write_text("old settings content")
         self.before = self.snapshot()
 
     def run_app(self, **overrides):
@@ -73,7 +73,7 @@ class AppInstallTests(unittest.TestCase):
     def snapshot(self):
         return {
             str(path.relative_to(self.home)): path.read_bytes()
-            for root in (self.app, self.settings, self.launcher)
+            for root in (self.app, self.launcher)
             for path in root.rglob("*")
             if path.is_file()
         }
@@ -126,7 +126,6 @@ class AppInstallTests(unittest.TestCase):
             result = self.run_app(TRACKMANIA_MAC_PREFIX=str(self.home / "second-prefix"))
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual((self.app / "keep").read_text(), "old game content")
-            self.assertEqual((self.settings / "keep").read_text(), "old settings content")
         finally:
             if process.poll() is None:
                 process.send_signal(signal.SIGTERM)
@@ -136,13 +135,55 @@ class AppInstallTests(unittest.TestCase):
         for overrides in (
             {"TRACKMANIA_MAC_APP": str(self.launcher / "Game.app")},
             {"TRACKMANIA_MAC_LAUNCHER": str(self.app / "support")},
-            {"TRACKMANIA_MAC_SETTINGS_APP": str(self.app)},
             {guard.APP_TOKEN: "999999"},
         ):
             with self.subTest(overrides=overrides):
                 result = self.run_app(**overrides)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(self.snapshot(), self.before)
+
+    def earlier_settings_app(self, identifier="local.trackmania-mac.settings", marker=True):
+        """The Settings app an earlier release installed beside the Game app."""
+        contents = self.settings / "Contents"
+        (contents / "MacOS").mkdir(parents=True)
+        (contents / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": identifier}))
+        (contents / "MacOS/TrackManiaMac").write_text("#!/bin/bash\n")
+        (contents / "MacOS/TrackManiaMac").chmod(0o755)
+        if marker:
+            (contents / ".trackmania-mac-app").touch()
+        return self.settings
+
+    def test_only_the_game_app_is_installed(self):
+        self.assertEqual(sorted(path.name for path in self.app.parent.iterdir()), ["Game.app"])
+        config = (self.launcher / "config/installation.sh").read_text()
+        self.assertIn("TRACKMANIA_MAC_APP=", config)
+        self.assertNotIn("SETTINGS_APP", config)
+
+    def test_an_earlier_releases_settings_app_is_removed(self):
+        titles = registry.load_all(Path(__file__).resolve().parents[1] / "config/titles")
+        nations = {title.id: title for title in titles}
+        # Both the identifier of the last release and the one before the rename.
+        for identifier in nations["tmnf"].legacy_bundle_ids_settings:
+            with self.subTest(identifier=identifier):
+                self.earlier_settings_app(identifier)
+                result = self.run_app()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertFalse(os.path.lexists(self.settings))
+                self.assertIn(f"Removed {self.settings}", result.stdout)
+                self.assertTrue(self.app.is_dir())
+
+    def test_anything_else_at_the_settings_apps_path_is_kept(self):
+        for identifier, marker in (
+            ("com.example.other", True),
+            ("local.trackmania-mac.settings", False),
+        ):
+            with self.subTest(identifier=identifier, marker=marker):
+                self.earlier_settings_app(identifier, marker)
+                result = self.run_app()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue(self.settings.is_dir())
+                self.assertIn(f"Left {self.settings} in place", result.stderr)
+                shutil.rmtree(self.settings)
 
     def test_sourced_install_app_returns_and_uses_current_project(self):
         (self.project / "pyproject.toml").write_text('[project]\nversion = "fixture-current"\n')
@@ -217,7 +258,6 @@ main setup"""
             TRACKMANIA_MAC_TITLE=title,
             TRACKMANIA_MAC_PREFIX=str(self.home / f"{title}-prefix"),
             TRACKMANIA_MAC_APP=str(self.home / f"apps/{title}-Game.app"),
-            TRACKMANIA_MAC_SETTINGS_APP=str(self.home / f"apps/{title}-Settings.app"),
         )
         env.update(extra)
         return env
@@ -366,16 +406,15 @@ main setup"""
             'else b"icns-extracted")\n'
         )
 
-    def test_game_icon_is_extracted_lazily_and_copied_into_both_apps(self):
+    def test_game_icon_is_extracted_lazily_and_copied_into_the_app(self):
         self.stub_icon_tool()
         cache = self.home / "support/icons/tmnf.icns"
         self.assertFalse(cache.exists())
         self.assertEqual(self.run_app().returncode, 0)
         self.assertEqual(cache.read_bytes(), b"icns-extracted")
-        for app in (self.app, self.settings):
-            self.assertEqual(
-                (app / "Contents/Resources/AppIcon.icns").read_bytes(), b"icns-extracted"
-            )
+        self.assertEqual(
+            (self.app / "Contents/Resources/AppIcon.icns").read_bytes(), b"icns-extracted"
+        )
         self.assertFalse(list(cache.parent.glob(".extract.*")))
 
     def test_bundled_artwork_is_the_fallback_until_a_game_icon_exists(self):
@@ -409,10 +448,9 @@ main setup"""
         cache.parent.mkdir(parents=True, exist_ok=True)
         cache.write_bytes(b"icns-stale")
         self.assertEqual(self.run_app().returncode, 0)
-        for app in (self.app, self.settings):
-            self.assertEqual(
-                (app / "Contents/Resources/AppIcon.icns").read_bytes(), b"icns-converted"
-            )
+        self.assertEqual(
+            (self.app / "Contents/Resources/AppIcon.icns").read_bytes(), b"icns-converted"
+        )
         self.assertEqual(cache.read_bytes(), b"icns-stale")
         cache.unlink()
         self.assertEqual(self.run_app().returncode, 0)
@@ -453,7 +491,8 @@ class AppRenameTests(unittest.TestCase):
         self.config = self.data / "launchers/tmu/config/installation.sh"
         result = self.cli("app")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue(self.game.is_dir() and self.settings.is_dir())
+        self.assertTrue(self.game.is_dir())
+        self.assertFalse(os.path.lexists(self.settings))
 
     def cli(self, *arguments, **overrides):
         return subprocess.run(
@@ -475,41 +514,48 @@ class AppRenameTests(unittest.TestCase):
                 return line[len(prefix) : -len("; fi")]
         return None
 
-    def test_rename_keeps_the_bundles_survives_a_reinstall_and_uninstalls(self):
-        inodes = (os.stat(self.game).st_ino, os.stat(self.settings).st_ino)
+    def earlier_settings_app(self):
+        """The Settings app an earlier release installed, still at the registry name."""
+        contents = self.settings / "Contents"
+        (contents / "MacOS").mkdir(parents=True)
+        (contents / "Info.plist").write_bytes(
+            plistlib.dumps({"CFBundleIdentifier": "local.trackmania-mac.tmu.settings"})
+        )
+        (contents / "MacOS/TrackManiaMac").write_text("#!/bin/bash\n")
+        (contents / "MacOS/TrackManiaMac").chmod(0o755)
+        (contents / ".trackmania-mac-app").touch()
+
+    def test_rename_keeps_the_bundle_survives_a_reinstall_and_uninstalls(self):
+        inode = os.stat(self.game).st_ino
         (self.game / "keep").write_text("game")
+        # The Settings app of an earlier release goes first; it would keep its old name.
+        self.earlier_settings_app()
         result = self.cli("rename-apps", "TMU")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Renamed the apps to TMU and TMU Settings.", result.stdout)
-        game, settings = self.apps / "TMU.app", self.apps / "TMU Settings.app"
-        self.assertFalse(self.game.exists() or self.settings.exists())
-        self.assertEqual((os.stat(game).st_ino, os.stat(settings).st_ino), inodes)
+        self.assertIn("Renamed the app to TMU.", result.stdout)
+        game = self.apps / "TMU.app"
+        self.assertFalse(os.path.lexists(self.game) or os.path.lexists(self.settings))
+        self.assertEqual(os.stat(game).st_ino, inode)
         self.assertEqual((game / "keep").read_text(), "game")
         self.assertEqual(self.plist(game)["CFBundleName"], "TMU")
-        self.assertEqual(self.plist(settings)["CFBundleName"], "TMU Settings")
         self.assertEqual(self.plist(game)["CFBundleIdentifier"], "local.trackmania-mac.tmu.game")
-        self.assertEqual(
-            self.plist(settings)["CFBundleIdentifier"], "local.trackmania-mac.tmu.settings"
-        )
         self.assertEqual((self.root / "app-name").read_text(), "TMU\n")
         self.assertEqual(self.recorded("APP"), str(game).replace(" ", "\\ "))
-        self.assertEqual(self.recorded("SETTINGS_APP"), str(settings).replace(" ", "\\ "))
+        self.assertIsNone(self.recorded("SETTINGS_APP"))
 
         result = self.cli("rename-apps", "--name=TMU")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("already named TMU", result.stdout)
 
-        # Reinstalling the apps writes them at the custom names.
+        # Reinstalling the app writes it at the custom name.
         result = self.cli("app")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(
-            sorted(path.name for path in self.apps.iterdir()), sorted([game.name, settings.name])
-        )
-        self.assertEqual(os.stat(game).st_ino, inodes[0])
+        self.assertEqual([path.name for path in self.apps.iterdir()], [game.name])
+        self.assertEqual(os.stat(game).st_ino, inode)
 
         result = self.cli("rename-apps", "--reset")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue(self.game.is_dir() and self.settings.is_dir())
+        self.assertTrue(self.game.is_dir())
         self.assertFalse(game.exists() or (self.root / "app-name").exists())
         self.assertEqual(self.plist(self.game)["CFBundleName"], "TrackMania United Forever")
         self.assertEqual(self.recorded("APP"), str(self.game).replace(" ", "\\ "))
@@ -518,10 +564,10 @@ class AppRenameTests(unittest.TestCase):
         self.assertEqual(self.cli("rename-apps", "Mine").returncode, 0)
         result = self.cli("rename-apps", "trackmania united forever")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue(self.game.is_dir() and self.settings.is_dir())
+        self.assertTrue(self.game.is_dir())
         self.assertFalse((self.root / "app-name").exists())
 
-        # Uninstall removes renamed apps and then the name.
+        # Uninstall removes the renamed app and then the name.
         self.assertEqual(self.cli("rename-apps", "TMU").returncode, 0)
         result = self.cli("uninstall", "--yes")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -534,20 +580,24 @@ class AppRenameTests(unittest.TestCase):
         (self.apps / "Taken.app").mkdir()
         cases = [
             (("rename-apps", "Taken"), {}, "already exists"),
-            (("rename-apps", "TrackMania"), {}, "TrackMania Nations Forever uses the name"),
+            (
+                ("rename-apps", "TrackMania Nations Forever"),
+                {},
+                "TrackMania Nations Forever uses the name",
+            ),
             (("rename-apps", "a/b"), {}, "cannot contain"),
             (("rename-apps", "X.app"), {}, "Leave out .app"),
             (("rename-apps",), {}, "Give one new name"),
             (("rename-apps", "A", "B"), {}, "Give one new name"),
             (("rename-apps", "--bogus"), {}, "Unknown option"),
-            (("rename-apps", "X"), {"TRACKMANIA_MAC_APP": str(self.game)}, "keep those names"),
+            (("rename-apps", "X"), {"TRACKMANIA_MAC_APP": str(self.game)}, "keeps that name"),
         ]
         for arguments, overrides, message in cases:
             with self.subTest(arguments=arguments, overrides=overrides):
                 result = self.cli(*arguments, **overrides)
                 self.assertEqual(result.returncode, 1, result.stdout)
                 self.assertIn(message, result.stderr)
-                self.assertTrue(self.game.is_dir() and self.settings.is_dir())
+                self.assertTrue(self.game.is_dir())
                 self.assertFalse((self.root / "app-name").exists())
         # A held prefix refuses with the busy status.
         fd = guard.acquire(self.root / "prefix")

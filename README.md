@@ -14,7 +14,7 @@ are listed but unsupported (see
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hub-dark.png">
-  <img src="docs/images/hub.png" alt="The TrackMania Mac hub with Nations Forever, United Forever and Sunrise eXtreme installed, and Nations Forever selected, showing the Play button" width="900">
+  <img src="docs/images/hub.png" alt="The TrackMania Mac hub with five games installed and Nations Forever selected, showing the Play and Open Launcher buttons" width="900">
 </picture>
 
 This is an independent community project, not affiliated with Nadeo or Ubisoft.
@@ -56,13 +56,19 @@ by you. They are not redistributed here.
 5. **Play.** When the setup checklist is all green, click **Play** in the hub,
    or open the game's app from your Applications folder.
 
-Each installed game adds a Game app and a Settings app named after the game to
-your Applications folder. For Nations Forever they are:
+Each installed game adds one app named after the game to your Applications
+folder. For Nations Forever it is **TrackMania Nations Forever**, which starts
+the game with Competition Patch. Use it to play. Competition Patch 2.0 needs an
+internet connection while you play.
 
-| App | What it does |
-| --- | --- |
-| **TrackMania Nations Forever** | Starts the game with Competition Patch. Use this to play. Competition Patch 2.0 needs an internet connection while you play. |
-| **TrackMania Settings** | Opens the game's own launcher to change graphics, resolution and audio. Close the game first. The launcher's Play button starts the game the same way as the Game app, with Competition Patch. |
+To change graphics, resolution and audio, select the game in the hub and click
+**Open Launcher** beside **Play** (**Open Ubisoft Connect** for Trackmania
+(2020)). It opens the game's own launcher; close the game first. The launcher's
+Play button starts the game the same way as the Game app, with Competition
+Patch. Earlier releases also added a Settings app, such as **TrackMania
+Settings**; the hub removes it when it repairs or renames the Game app.
+
+![The TrackMania Original launcher, opened from the hub with Open Launcher](docs/images/launcher.png)
 
 ### Your first launch on Nations or United Forever
 
@@ -70,7 +76,7 @@ your Applications folder. For Nations Forever they are:
   **behind other windows**, so check Mission Control or the Dock.
 - The game shows its own **"Network check"** dialog. Click **OK**. The account
   screen comes next.
-- The game opens in the display mode chosen in **TrackMania Settings**
+- The game opens in the display mode chosen in the game's launcher
   (fullscreen or windowed, at the resolution you pick). With more than one
   monitor, fullscreen uses the primary display.
 
@@ -125,9 +131,8 @@ Nations Forever is a free game; the other games need your own copy.
 **The game window doesn't show up.** Give it a minute, then look in Mission
 Control or click the game in the Dock. Windows can open behind others.
 
-**How do I change graphics settings?** Close the game, open
-**TrackMania Settings**, change what you want, save, close it, then start the
-game again. A new install starts with conservative settings (Nice shaders,
+**How do I change graphics settings?** Close the game, click **Open Launcher**
+in the hub, change what you want, save, close it, then start the game again. A new install starts with conservative settings (Nice shaders,
 post-processing and stadium water geometry off, at most six opponents) so it
 runs well on any Apple Silicon Mac.
 
@@ -143,7 +148,7 @@ the first time it sees a track, and later visits are smoother. See
 
 **How do I uninstall?** In the hub, select the game, click the **⋯** button
 (or open the **Game** menu) and choose **Uninstall…**. The dialog lists what
-it removes for that game: its Wine prefix, its Game and Settings apps, its
+it removes for that game: its Wine prefix, its Game app, its
 launcher files, its downloaded installer and its logs. Choose **Remove Game,
 Keep Saves** to keep your saves, or **Remove Everything Including Saves** to
 also delete the game's saves folder. The runtime and the downloads other games share are always kept.
@@ -164,8 +169,8 @@ time it starts and stays when you update the apps.
 
 **The game stopped starting after I updated the hub.** Apps installed by an
 earlier release keep using that release's runtime. Open the hub, select the
-game and choose **Repair Game and Settings Apps** (or **Install or Repair**
-for a downloaded game). **Install Shared Platform** updates the apps as well.
+game and choose **Repair Game App** (or **Install or Repair**
+for a downloaded game). **Install Shared Platform** updates the app as well.
 
 **Something went wrong.** In the hub, select the game, click **⋯ > Create
 diagnostics report** (also in the **Game** menu) and attach the zip, which is
@@ -272,7 +277,7 @@ example, `TRACKMANIA_MAC_TITLE=tmu make doctor` checks United Forever.
 | `./src/shell/cli/trackmania-mac migrate` | Move an install from an earlier release into the data folder (see [moving from an earlier release](#moving-from-an-earlier-release)) |
 | `./src/shell/cli/trackmania-mac uninstall` | Remove this game's prefix, apps, launcher, installer and logs after confirmation; add `--include-saves` to remove its saves too |
 | `./src/shell/cli/trackmania-mac defaults --window-size 1280x720 --audio off --x87 on` | Change the launch defaults this game's installed apps use (any of the three options) |
-| `./src/shell/cli/trackmania-mac rename-apps "My game"` | Rename this game's installed apps to "My game" and "My game Settings"; `--reset` restores the default names |
+| `./src/shell/cli/trackmania-mac rename-apps "My game"` | Rename this game's installed app to "My game"; `--reset` restores the default name |
 | `./src/shell/cli/trackmania-mac clean downloads` | Remove cached downloads; `clean runtimes` removes runtimes no installed game uses, `clean logs` logs no game is writing |
 
 To force a fixed windowed size, set `TRACKMANIA_MAC_WINDOW_SIZE=1280x720` (any `WxH`).
@@ -330,8 +335,9 @@ the new name wins when both are set.
 TrackMania Mac now keeps everything in one folder, `~/Library/TrackManiaMacOS`.
 The first time you open the new hub, or run a command, it moves your games,
 saves, runtime, downloads and logs there from `~/Games/TMNF` and the `TMNF`
-folders in `~/Library`. It also updates your Game and Settings apps so they keep
-working until your next Update. Folders are moved whole, never copied or
+folders in `~/Library`. It also updates your Game app so it keeps working until
+your next Update, and removes the Settings app, since the hub opens the game's
+launcher now. Folders are moved whole, never copied or
 overwritten. If a game is running, a folder is on another disk, or a folder
 already exists in both places, nothing is moved: the hub says why and what to
 do, and your current apps keep working. If the move is interrupted, the hub
@@ -341,7 +347,7 @@ they are, and so do folders you chose yourself.
 
 You may notice a few side effects of the new app identity: macOS asks for
 notification permission for the hub again, Launchpad may briefly show two
-TrackMania Mac entries, and a converted Game or Settings app may ask for privacy
+TrackMania Mac entries, and a converted Game app may ask for privacy
 permissions again. The hub's own settings carry over. From a checkout,
 `./src/shell/cli/trackmania-mac migrate` does the same move.
 

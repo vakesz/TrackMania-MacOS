@@ -24,7 +24,7 @@ struct RenameAppsDraft: Equatable {
 
     var preview: String {
         let name = trimmed
-        return String(localized: "Applications will show “\(name)” and “\(name) Settings”.")
+        return String(localized: "Applications will show “\(name)”.")
     }
 }
 
@@ -41,7 +41,7 @@ struct RenameAppsSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Rename apps").font(.headline)
+            Text("Rename app").font(.headline)
             TextField("Name", text: $draft.text)
                 .textFieldStyle(.roundedBorder)
                 .onSubmit(apply)

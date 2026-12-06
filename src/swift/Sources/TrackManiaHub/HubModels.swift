@@ -346,8 +346,8 @@ struct HubTitle: Decodable, Equatable, Identifiable {
     let sourceSize: Int64?
     /// Community tracks import can add; nil when the title has none.
     let trackPack: HubTrackPack?
-    /// Button label of the Settings app ("Settings", or "Ubisoft Connect" for a title that uses it).
-    let settingsLabel: String
+    /// The game's own launcher the hub can open (`hub run TITLE launcher`); nil until the Game app is ready.
+    let launcher: HubLauncher?
     /// Shown once before the install; nil when the title has none.
     let installNotice: HubInstallNotice?
     /// Non-nil when the title offers Openplanet; `enabled` is the player's current choice.
@@ -368,7 +368,7 @@ struct HubTitle: Decodable, Equatable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, name, shortName, status, releaseDate, notes, link, cdKeyHelp, installerNote, engine, kind, icon, iconSource, error
-        case settingsLabel, installNotice, openplanet
+        case launcher, installNotice, openplanet
         case requiresSerial, sourceSize, trackPack, includes, locations, sessionActive, state, apps, removal, actions, launchOptions, appNames
     }
 
@@ -385,8 +385,7 @@ struct HubTitle: Decodable, Equatable, Identifiable {
             .flatMap(URL.init(string:)).flatMap { $0.scheme == "https" ? $0 : nil }
         installerNote = (try? c.decodeIfPresent(String.self, forKey: .installerNote)).flatMap { $0 }
             .flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
-        settingsLabel = ((try? c.decodeIfPresent(String.self, forKey: .settingsLabel)) ?? nil)
-            .flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } ?? "Settings"
+        launcher = (try? c.decodeIfPresent(HubLauncher.self, forKey: .launcher)) ?? nil
         installNotice = (try? c.decodeIfPresent(HubInstallNotice.self, forKey: .installNotice)) ?? nil
         openplanet = (try? c.decodeIfPresent(HubOpenplanet.self, forKey: .openplanet)) ?? nil
         engine = try? c.decodeIfPresent(String.self, forKey: .engine)
@@ -401,7 +400,7 @@ struct HubTitle: Decodable, Equatable, Identifiable {
         locations = try? c.decodeIfPresent(HubLocations.self, forKey: .locations)
         sessionActive = (try? c.decodeIfPresent(Bool.self, forKey: .sessionActive)) ?? false
         state = (try? c.decodeIfPresent(HubInstallationState.self, forKey: .state)) ?? .empty
-        apps = (try? c.decodeIfPresent(HubApps.self, forKey: .apps)) ?? HubApps(game: "", settings: "")
+        apps = (try? c.decodeIfPresent(HubApps.self, forKey: .apps)) ?? HubApps(game: "")
         removal = (try? c.decodeIfPresent(HubRemoval.self, forKey: .removal)) ?? nil
         actions = c.lossyArray(HubAction.self, forKey: .actions)
         launchOptions = (try? c.decodeIfPresent(HubLaunchOptions.self, forKey: .launchOptions)) ?? nil
@@ -410,18 +409,18 @@ struct HubTitle: Decodable, Equatable, Identifiable {
 
     init(id: String, name: String, shortName: String? = nil, status: TitleStatus = .supported,
          releaseDate: String? = nil, notes: String = "", link: HubLink? = nil, cdKeyHelp: URL? = nil,
-         installerNote: String? = nil, settingsLabel: String = "Settings",
+         installerNote: String? = nil, launcher: HubLauncher? = nil,
          installNotice: HubInstallNotice? = nil, openplanet: HubOpenplanet? = nil,
          engine: String? = nil, kind: InstallerKind? = nil, icon: String? = nil,
          iconSource: IconSource? = nil, error: String? = nil, requiresSerial: Bool? = nil,
          sourceSize: Int64? = nil, trackPack: HubTrackPack? = nil, includes: [String] = [],
          locations: HubLocations? = nil,
          sessionActive: Bool = false,
-         state: HubInstallationState = .empty, apps: HubApps = HubApps(game: "", settings: ""),
+         state: HubInstallationState = .empty, apps: HubApps = HubApps(game: ""),
          removal: HubRemoval? = nil, actions: [HubAction] = [], launchOptions: HubLaunchOptions? = nil,
          appNames: HubAppNames? = nil) {
         self.id = id; self.name = name; self.shortName = shortName; self.status = status
-        self.releaseDate = releaseDate; self.notes = notes; self.link = link; self.cdKeyHelp = cdKeyHelp; self.installerNote = installerNote; self.settingsLabel = settingsLabel
+        self.releaseDate = releaseDate; self.notes = notes; self.link = link; self.cdKeyHelp = cdKeyHelp; self.installerNote = installerNote; self.launcher = launcher
         self.installNotice = installNotice; self.openplanet = openplanet; self.engine = engine; self.kind = kind; self.icon = icon
         self.iconSource = iconSource; self.error = error; self.requiresSerial = requiresSerial
         self.sourceSize = sourceSize; self.trackPack = trackPack; self.includes = includes; self.locations = locations; self.sessionActive = sessionActive
@@ -430,11 +429,11 @@ struct HubTitle: Decodable, Equatable, Identifiable {
         self.appNames = appNames
     }
 
-    /// Why the apps cannot be renamed now, else nil. The apps would be replaced while running.
+    /// Why the app cannot be renamed now, else nil. The app would be replaced while running.
     var renameAppsLock: String? {
         guard let appNames else { return nil }
-        if sessionActive { return String(localized: "Quit the game to rename its apps.") }
-        if !appNames.editable { return appNames.reason ?? String(localized: "The apps cannot be renamed now.") }
+        if sessionActive { return String(localized: "Quit the game to rename its app.") }
+        if !appNames.editable { return appNames.reason ?? String(localized: "The app cannot be renamed now.") }
         return nil
     }
 }
@@ -515,7 +514,6 @@ struct HubInstallationState: Decodable, Equatable {
     var renderer: HubProbe?
     var game: HubProbe?
     var gameApp: HubProbe?
-    var settingsApp: HubProbe?
     /// Present only for titles whose registry entry has a cd_key_* field.
     var cdKey: HubProbe?
     /// Present only for titles that sign in through Ubisoft Connect.
@@ -528,7 +526,7 @@ struct HubInstallationState: Decodable, Equatable {
     init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case runtime, prefix, directx, renderer, game, gameApp, settingsApp, cdKey, connect, openplanet
+        case runtime, prefix, directx, renderer, game, gameApp, cdKey, connect, openplanet
     }
 
     init(from decoder: Decoder) throws {
@@ -539,7 +537,6 @@ struct HubInstallationState: Decodable, Equatable {
         renderer = try? c.decodeIfPresent(HubProbe.self, forKey: .renderer)
         game = try? c.decodeIfPresent(HubProbe.self, forKey: .game)
         gameApp = try? c.decodeIfPresent(HubProbe.self, forKey: .gameApp)
-        settingsApp = try? c.decodeIfPresent(HubProbe.self, forKey: .settingsApp)
         cdKey = try? c.decodeIfPresent(HubProbe.self, forKey: .cdKey)
         connect = try? c.decodeIfPresent(HubProbe.self, forKey: .connect)
         openplanet = try? c.decodeIfPresent(HubProbe.self, forKey: .openplanet)
@@ -584,7 +581,6 @@ extension HubTitle {
         items.append(item(String(localized: "Game files"), "gamecontroller", state.game))
         if let openplanet = state.openplanet { items.append(item(String(localized: "Openplanet"), "puzzlepiece", openplanet)) }
         items.append(item(String(localized: "Game app"), "play.rectangle", state.gameApp))
-        items.append(item(String(localized: "\(settingsLabel) app"), "gearshape", state.settingsApp))
         if let cdKey = state.cdKey { items.append(item(String(localized: "CD key"), "key", cdKey)) }
         return items
     }
@@ -644,19 +640,37 @@ extension HubTitle {
 
 struct HubApps: Decodable, Equatable {
     let game: String
-    let settings: String
 
-    init(game: String, settings: String) {
+    init(game: String) {
         self.game = game
-        self.settings = settings
     }
 
-    private enum CodingKeys: String, CodingKey { case game, settings }
+    private enum CodingKeys: String, CodingKey { case game }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         game = (try? c.decodeIfPresent(String.self, forKey: .game)) ?? ""
-        settings = (try? c.decodeIfPresent(String.self, forKey: .settings)) ?? ""
+    }
+}
+
+/// The game's own launcher, opened with `hub run TITLE launcher`. `label` names the button,
+/// such as "Open Launcher" or "Open Ubisoft Connect".
+struct HubLauncher: Decodable, Equatable {
+    let label: String
+
+    init(label: String) {
+        self.label = label
+    }
+
+    private enum CodingKeys: String, CodingKey { case label }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let label = try c.decode(String.self, forKey: .label).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !label.isEmpty else {
+            throw DecodingError.dataCorruptedError(forKey: .label, in: c, debugDescription: "empty label")
+        }
+        self.label = label
     }
 }
 
@@ -717,14 +731,11 @@ extension HubTitle {
     var setupStartsCollapsed: Bool { isInstalled && summary.allSatisfy(\.ready) }
 
     /// Titles that ask for a player key show a register button and a note. The key can only be
-    /// entered in the game's own launcher, which the Settings app opens; Play cannot ask for it.
-    /// Once the backend reports the key as present, the plain Settings button returns.
+    /// entered in the game's own launcher, which the register button opens; Play cannot ask for it.
+    /// Once the backend reports the key as present, the plain launcher button returns.
     var showsRegisterKey: Bool {
-        requiresSerial == true && isInstalled && state.settingsApp?.ready == true && state.cdKey?.ready != true
+        requiresSerial == true && isInstalled && launcher != nil && state.cdKey?.ready != true
     }
-
-    /// The app the register button opens: the Settings app, or nil when the button is hidden.
-    var registerKeyTarget: String? { showsRegisterKey ? apps.settings : nil }
 
     /// True when the backend reports a CD key probe that is not ready. Titles without the
     /// probe are never gated.
@@ -737,7 +748,7 @@ extension HubTitle {
     /// uninstall); otherwise the backend's primary (or first) action.
     var primaryControl: PrimaryControl? {
         if state.gameApp?.ready == true, state.game?.ready == true { return .play }
-        // Without a primary action the Settings app button leads (a title whose first step is Connect).
+        // Without a primary action the launcher button leads (a title whose first step is Connect).
         return actions.first(where: \.primary).map(PrimaryControl.action)
     }
 

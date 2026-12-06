@@ -107,10 +107,13 @@ final class HubViewModel: ObservableObject {
     var keyPollTimeout: Duration = .seconds(15 * 60)
     /// Replaces the snapshot reload of the key watcher in tests; returns false on failure.
     var keyWatchReload: (() async -> Bool)?
-    /// App bundles whose open is still waiting on LaunchServices; their buttons stay disabled.
+    /// App bundles whose open is still waiting on LaunchServices, and launchers still being
+    /// started (`launcherOpenKey`); their buttons stay disabled.
     @Published private(set) var pendingOpens: Set<String> = []
     /// Opens an app bundle; tests replace it.
     var appOpener: @MainActor (URL) async throws -> Void = HubViewModel.openWithWorkspace
+    /// Runs `hub run TITLE launcher` for a title id; tests replace it. Nil uses the backend.
+    var launcherOpener: (@MainActor (String) async throws -> Void)?
 
     private let backend: HubBackend?
     let defaults: UserDefaults
@@ -508,7 +511,7 @@ extension HubViewModel {
     /// Renames the installed apps of `title`; `nil` restores the default name. The result shows in
     /// the title's activity card, and the backend validates the name.
     func renameApps(title: HubTitle, to name: String?) {
-        let action = HubAction(id: "rename-apps", label: String(localized: "Rename Apps"), kind: .apps)
+        let action = HubAction(id: "rename-apps", label: String(localized: "Rename App"), kind: .apps)
         run(action, for: title, appName: name, resetAppName: name == nil)
     }
 }
@@ -666,6 +669,44 @@ extension HubViewModel {
                 if let watch, keyWatchTask == watch { stopWatchingCDKey() }
                 message = String(localized: "macOS could not open \(url.lastPathComponent).")
                     + " " + error.localizedDescription
+            }
+        }
+    }
+
+    /// The pending-open key of a title's launcher; app bundles use their path.
+    static func launcherOpenKey(_ titleID: String) -> String { "launcher:\(titleID)" }
+
+    /// Opens the title's own launcher through `hub run TITLE launcher`, which starts it and returns
+    /// at once. Like opening an app, it starts the key watch for a title still missing its key.
+    func openLauncher(for title: HubTitle) {
+        activityTitleID = title.id
+        let key = Self.launcherOpenKey(title.id)
+        guard !pendingOpens.contains(key) else { return }
+        let opener: @MainActor (String) async throws -> Void
+        if let launcherOpener {
+            opener = launcherOpener
+        } else if let backend {
+            opener = { titleID in _ = try await backend.run(titleID: titleID, actionID: "launcher") }
+        } else {
+            return
+        }
+        pendingOpens.insert(key)
+        var watch: Task<Void, Never>?
+        if title.needsCDKey || title.showsRegisterKey {
+            watchForCDKey(titleID: title.id)
+            watch = keyWatchTask
+        }
+        Task {
+            defer { pendingOpens.remove(key) }
+            do {
+                try await opener(title.id)
+            } catch {
+                if let watch, keyWatchTask == watch { stopWatchingCDKey() }
+                if case let HubBackendError.commandFailed(result) = error {
+                    message = Self.settingsFailure(result)
+                } else {
+                    message = error.localizedDescription
+                }
             }
         }
     }

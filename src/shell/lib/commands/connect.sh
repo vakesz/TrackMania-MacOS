@@ -189,7 +189,7 @@ refuse_for_connect() {
     play-vanilla) die "$name starts through Ubisoft Connect; use play." ;;
     import) die "Ubisoft Connect downloads $name; there is nothing to import." ;;
     defaults) die "$name has no launch defaults here; change them in the game." ;;
-    rename-apps) die "Renaming the $name apps is not supported yet." ;;
+    rename-apps) die "Renaming the $name app is not supported yet." ;;
     setup) die "$name is set up with install." ;;
   esac
 }

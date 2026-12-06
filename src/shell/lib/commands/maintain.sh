@@ -257,7 +257,7 @@ uninstall_game() {
   trackmania_mac_python -m trackmania_mac.guard.operation_guard app-held "$TRACKMANIA_MAC_PREFIX" \
     || die "Invalid app operation lock."
   validate_managed_layout || die "Unsafe installation layout; userdata must be outside the prefix."
-  locations=("$TRACKMANIA_MAC_PREFIX" "$TRACKMANIA_MAC_USERDATA" "$TRACKMANIA_MAC_APP" "$TRACKMANIA_MAC_SETTINGS_APP" "$TRACKMANIA_MAC_LAUNCHER" \
+  locations=("$TRACKMANIA_MAC_PREFIX" "$TRACKMANIA_MAC_USERDATA" "$TRACKMANIA_MAC_APP" "$TRACKMANIA_MAC_LAUNCHER" \
     "$TRACKMANIA_MAC_SUPPORT" "$TRACKMANIA_MAC_CACHE")
   # Keeping saves of a title with game-folder saves: the confirmation lists the
   # ones still in the game folder as moved first, and they move only after a yes.

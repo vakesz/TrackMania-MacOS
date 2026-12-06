@@ -153,7 +153,7 @@ play_target() {
     SESSION_MONITOR_STARTED=true
   fi
   test -d "$GAME_DIR" || die "Cannot enter game directory: $GAME_DIR"
-  # The settings app keeps the resolution it shows; its Play comes back here
+  # The settings launcher keeps the resolution it shows; its Play comes back here
   # as the game (configure_game), which applies the preset.
   if test "$executable" != "$LAUNCHER_EXE"; then
     apply_game_resolution

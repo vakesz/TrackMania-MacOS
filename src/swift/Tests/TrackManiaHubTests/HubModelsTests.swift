@@ -23,17 +23,29 @@ private final class OutputProbe: @unchecked Sendable {
 final class HubModelsTests: XCTestCase {
     func testDecodesVersionedSnapshot() throws {
         let data = Data("""
-        {"schema":3,"titles":[{"id":"tmnf","name":"TrackMania Nations Forever","shortName":"TMNF","status":"supported","notes":"Ready","engine":"tmf-classic","kind":"online","icon":"/tmp/tmnf.icns","error":null,"requiresSerial":false,"state":{"runtime":{"ready":true,"note":"Wine present"},"prefix":{"ready":true},"directx":{"ready":true},"renderer":{"ready":true},"game":{"ready":true},"gameApp":{"ready":true},"settingsApp":{"ready":true}},"apps":{"game":"/Applications/Game.app","settings":"/Applications/Settings.app"},"actions":[{"id":"update","label":"Check for Updates","primary":false,"kind":"verify"}]}]}
+        {"schema":3,"titles":[{"id":"tmnf","name":"TrackMania Nations Forever","shortName":"TMNF","status":"supported","notes":"Ready","engine":"tmf-classic","kind":"online","icon":"/tmp/tmnf.icns","error":null,"requiresSerial":false,"state":{"runtime":{"ready":true,"note":"Wine present"},"prefix":{"ready":true},"directx":{"ready":true},"renderer":{"ready":true},"game":{"ready":true},"gameApp":{"ready":true}},"apps":{"game":"/Applications/Game.app"},"launcher":{"label":"Open Launcher"},"actions":[{"id":"update","label":"Check for Updates","primary":false,"kind":"verify"}]}]}
         """.utf8)
         let snapshot = try JSONDecoder().decode(HubSnapshot.self, from: data)
         XCTAssertEqual(snapshot.schema, 3)
-        XCTAssertEqual(snapshot.titles.single?.summary.count, 7)
+        XCTAssertEqual(snapshot.titles.single?.summary.count, 6)
+        XCTAssertEqual(snapshot.titles.single?.launcher, HubLauncher(label: "Open Launcher"))
         XCTAssertEqual(snapshot.titles.single?.summary.allSatisfy(\.ready), true)
         XCTAssertEqual(snapshot.titles.single?.kind, .online)
         XCTAssertEqual(snapshot.titles.single?.actions.single?.kind, .verify)
         XCTAssertEqual(snapshot.titles.single?.actions.single?.id, "update")
         XCTAssertTrue(snapshot.titles.single?.state.gameApp?.ready == true)
         XCTAssertNil(snapshot.error)
+    }
+
+    func testLauncherDecodesALabelAndDropsAnythingElse() throws {
+        func launcher(_ json: String) throws -> HubLauncher? {
+            try JSONDecoder().decode(HubTitle.self, from: Data(#"{"id":"x","launcher":\#(json)}"#.utf8)).launcher
+        }
+        XCTAssertEqual(try launcher(#"{"label":"Open Ubisoft Connect"}"#), HubLauncher(label: "Open Ubisoft Connect"))
+        XCTAssertNil(try launcher("null"))
+        XCTAssertNil(try launcher(#"{"label":"  "}"#))
+        XCTAssertNil(try launcher(#"{"label":5}"#))
+        XCTAssertNil(try launcher(#""Open""#))
     }
 
     func testCompactNameShortensTrackManiaPrefixOnly() {

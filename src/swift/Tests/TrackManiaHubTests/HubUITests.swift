@@ -34,7 +34,7 @@ final class HubUITests: XCTestCase {
         XCTAssertEqual(title.moreActionGroups.maintenance, [verify])
     }
 
-    func testNoPrimaryActionLeavesTheSettingsAppAsMainControl() {
+    func testNoPrimaryActionLeavesTheLauncherAsMainControl() {
         XCTAssertNil(HubTitle(id: "t", name: "T", actions: [verify]).primaryControl)
         XCTAssertNil(HubTitle(id: "t", name: "T").primaryControl)
     }
@@ -110,9 +110,9 @@ final class HubUITests: XCTestCase {
         XCTAssertEqual(HubTitle(id: "x", name: "X", kind: .steamCopy).installerLabel, "Steam copy")
         XCTAssertNil(HubTitle(id: "x", name: "X", kind: .unknown("?")).installerLabel)
         let items = HubTitle(id: "x", name: "X").summary
-        XCTAssertEqual(items.count, 7)
+        XCTAssertEqual(items.count, 6)
         XCTAssertEqual(items.map(\.symbol), ["shippingbox", "folder", "cube", "display", "gamecontroller",
-                                             "play.rectangle", "gearshape"])
+                                             "play.rectangle"])
     }
 
     func testProbeNoteSurfaces() {
@@ -209,34 +209,37 @@ final class HubUITests: XCTestCase {
         XCTAssertTrue(UninstallChoice.savesOnly.includesSaves)
     }
 
-    func testRegisterKeyShownForSerialTitleWithSettingsReady() {
-        let state = HubInstallationState(game: true, gameApp: true, settingsApp: true)
-        let title = HubTitle(id: "t", name: "T", requiresSerial: true, state: state,
-                             apps: HubApps(game: "/g.app", settings: "/s.app"))
+    func testRegisterKeyShownForSerialTitleWithItsLauncher() {
+        let state = HubInstallationState(game: true, gameApp: true)
+        let title = HubTitle(id: "t", name: "T", launcher: HubLauncher(label: "Open Launcher"),
+                             requiresSerial: true, state: state, apps: HubApps(game: "/g.app"))
         XCTAssertTrue(title.showsRegisterKey)
-        XCTAssertEqual(title.registerKeyTarget, "/s.app")
+        XCTAssertEqual(title.launcherCommand, .registerKey)
         XCTAssertEqual(HubUIText.registerKeyButton, "Register Player Key")
         XCTAssertEqual(HubUIText.registerKeyNote,
                        "First time? Register your player key, then press Play. Play can't ask for the key itself.")
     }
 
-    func testRegisterKeyHiddenWithoutSettingsAppSerialOrGame() {
-        let apps = HubApps(game: "/g.app", settings: "/s.app")
-        let noSettings = HubTitle(id: "t", name: "T", requiresSerial: true,
-                                  state: HubInstallationState(game: true, gameApp: true), apps: apps)
-        XCTAssertFalse(noSettings.showsRegisterKey)
-        XCTAssertNil(noSettings.registerKeyTarget)
-        let state = HubInstallationState(game: true, gameApp: true, settingsApp: true)
-        XCTAssertFalse(HubTitle(id: "t", name: "T", requiresSerial: false, state: state, apps: apps).showsRegisterKey)
-        XCTAssertFalse(HubTitle(id: "t", name: "T", state: state, apps: apps).showsRegisterKey)
-        let noGame = HubInstallationState(gameApp: true, settingsApp: true)
-        XCTAssertFalse(HubTitle(id: "t", name: "T", requiresSerial: true, state: noGame, apps: apps).showsRegisterKey)
+    func testRegisterKeyHiddenWithoutLauncherSerialOrGame() {
+        let apps = HubApps(game: "/g.app")
+        let launcher = HubLauncher(label: "Open Launcher")
+        let state = HubInstallationState(game: true, gameApp: true)
+        let noLauncher = HubTitle(id: "t", name: "T", requiresSerial: true, state: state, apps: apps)
+        XCTAssertFalse(noLauncher.showsRegisterKey)
+        XCTAssertNil(noLauncher.launcherCommand)
+        XCTAssertFalse(HubTitle(id: "t", name: "T", launcher: launcher, requiresSerial: false, state: state,
+                                apps: apps).showsRegisterKey)
+        XCTAssertFalse(HubTitle(id: "t", name: "T", launcher: launcher, state: state, apps: apps).showsRegisterKey)
+        let noGame = HubInstallationState(gameApp: true)
+        XCTAssertFalse(HubTitle(id: "t", name: "T", launcher: launcher, requiresSerial: true, state: noGame,
+                                apps: apps).showsRegisterKey)
     }
 
     func testPlayDisabledUntilCDKeyPresent() {
-        var state = HubInstallationState(game: true, gameApp: true, settingsApp: true)
+        var state = HubInstallationState(game: true, gameApp: true)
         state.cdKey = HubProbe(ready: false, note: "CD key required")
-        let locked = HubTitle(id: "tmu", name: "United", requiresSerial: true, state: state)
+        let launcher = HubLauncher(label: "Open Launcher")
+        let locked = HubTitle(id: "tmu", name: "United", launcher: launcher, requiresSerial: true, state: state)
         XCTAssertEqual(locked.primaryControl, .play)
         XCTAssertTrue(locked.needsCDKey)
         XCTAssertFalse(locked.playEnabled)
@@ -249,14 +252,14 @@ final class HubUITests: XCTestCase {
         XCTAssertEqual(helped.cdKeyHelp?.lastPathComponent, "key.md")
 
         state.cdKey = HubProbe(ready: true)
-        let unlocked = HubTitle(id: "tmu", name: "United", requiresSerial: true, state: state)
+        let unlocked = HubTitle(id: "tmu", name: "United", launcher: launcher, requiresSerial: true, state: state)
         XCTAssertFalse(unlocked.needsCDKey)
         XCTAssertTrue(unlocked.playEnabled)
         XCTAssertEqual(unlocked.availability, "Ready to play")
-        // Registered: the register button and its note give way to Settings.
+        // Registered: the register button and its note give way to Open Launcher.
         XCTAssertTrue(locked.showsRegisterKey)
         XCTAssertFalse(unlocked.showsRegisterKey)
-        XCTAssertNil(unlocked.registerKeyTarget)
+        XCTAssertEqual(unlocked.launcherCommand, .openLauncher)
     }
 
     func testTitlesWithoutCDKeyProbeAreNeverGated() {
@@ -325,7 +328,7 @@ extension HubUITests {
     func testSetupStartsCollapsedOnlyWhenInstalledAndComplete() {
         XCTAssertFalse(HubTitle(id: "x", name: "X").setupStartsCollapsed)
         // Installed, but other steps are missing: the checklist stays open.
-        var state = HubInstallationState(game: true, gameApp: true, settingsApp: true)
+        var state = HubInstallationState(game: true, gameApp: true)
         XCTAssertFalse(HubTitle(id: "x", name: "X", state: state).setupStartsCollapsed)
         state.runtime = HubProbe(ready: true)
         state.prefix = HubProbe(ready: true)
@@ -344,7 +347,7 @@ extension HubUITests {
 
     func testHeaderStatusLineJoinsSupportAndAvailability() {
         XCTAssertEqual(HubTitle(id: "x", name: "X").statusLine, "Supported · Not installed")
-        let state = HubInstallationState(game: true, gameApp: true, settingsApp: true)
+        let state = HubInstallationState(game: true, gameApp: true)
         XCTAssertEqual(HubTitle(id: "x", name: "X", status: .provisional, state: state).statusLine,
                        "Provisional · Ready to play")
         XCTAssertEqual(HubTitle(id: "x", name: "X", status: .unsupported, error: "Broken").statusLine,
@@ -353,10 +356,9 @@ extension HubUITests {
 }
 
 extension HubInstallationState {
-    init(game: Bool = false, gameApp: Bool = false, settingsApp: Bool = false) {
+    init(game: Bool = false, gameApp: Bool = false) {
         self.init()
         if game { self.game = HubProbe(ready: true) }
         if gameApp { self.gameApp = HubProbe(ready: true) }
-        if settingsApp { self.settingsApp = HubProbe(ready: true) }
     }
 }

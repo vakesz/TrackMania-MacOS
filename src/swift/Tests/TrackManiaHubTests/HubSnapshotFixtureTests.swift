@@ -51,7 +51,8 @@ final class HubSnapshotFixtureTests: XCTestCase {
         let snapshot = try HubBackend.decodeSnapshot(try fixture())
         let title = try XCTUnwrap(snapshot.titles.first { $0.kind == .ubisoftConnect })
         XCTAssertEqual(title.installerLabel, "Ubisoft Connect")
-        XCTAssertEqual(title.settingsLabel, "Ubisoft Connect")
+        // The Game app is not installed in the fixture, so there is no launcher to open yet.
+        XCTAssertNil(title.launcher)
         XCTAssertEqual(title.openplanet, HubOpenplanet(enabled: true))
         XCTAssertNotNil(title.installNotice?.destination)
         XCTAssertNotNil(title.state.connect)
@@ -65,13 +66,18 @@ final class HubSnapshotFixtureTests: XCTestCase {
         XCTAssertFalse(check.openplanetChoice)
         XCTAssertFalse(title.summary.contains { $0.label == "DirectX" || $0.label == "Renderer" })
         XCTAssertTrue(title.summary.contains { $0.label == "Ubisoft Connect" && $0.symbol == "bag" })
-        XCTAssertTrue(title.summary.contains { $0.label == "Ubisoft Connect app" })
+        XCTAssertFalse(title.summary.contains { $0.label.hasSuffix(" app") && $0.label != "Game app" })
     }
 
     func testOlderTitlesKeepTheirPlainLabels() throws {
         let snapshot = try HubBackend.decodeSnapshot(try fixture())
         for title in snapshot.titles where title.kind != .ubisoftConnect {
-            XCTAssertEqual(title.settingsLabel, "Settings", title.id)
+            // Only a title whose Game app is ready offers its launcher.
+            if title.state.gameApp?.ready == true {
+                XCTAssertEqual(title.launcher, HubLauncher(label: "Open Launcher"), title.id)
+            } else {
+                XCTAssertNil(title.launcher, title.id)
+            }
             XCTAssertNil(title.installNotice, title.id)
             XCTAssertNil(title.openplanet, title.id)
         }

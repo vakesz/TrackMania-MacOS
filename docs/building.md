@@ -7,8 +7,8 @@ The repository produces two deliberately separate artifacts:
   and manages the runtime and game.
 
 The distributed zip contains exactly one `.app`. After installing a title, that hub
-creates the separately installed Game and Settings apps for it; they are not
-bundled inside the download.
+creates a separately installed Game app for it; it is not bundled inside the
+download.
 
 ## Source layout
 
@@ -61,7 +61,7 @@ no rule for runs the scripts check.
 
 Run `make smoke` only from a checkout with a built runtime and initialized
 prefix, with Rosetta 2, Python 3.12 or newer and network access for the HTTPS probe. Close
-the game and Settings app first; audio checks need a working output device.
+the game and its launcher first; audio checks need a working output device.
 
 ## Build a runtime from source
 
@@ -231,7 +231,7 @@ make zip
 `.build/app/TrackMania Mac.app`, embeds the shell launcher payload and ad-hoc
 signs the result. It compiles the hub icon with `actool`, which needs Xcode 26
 or later. It uses `uv` to stage the exact portable arm64 CPython 3.12.14
-runtime inside the app, so the hub and later Game/Settings app wrappers do not
+runtime inside the app, so the hub and later Game app wrappers do not
 depend on a host Python installation. Set `TRACKMANIA_MAC_BUNDLED_PYTHON_ROOT` to an
 already installed compatible uv-managed Python root for an offline package
 build. `make zip` rebuilds that app, signs it and writes the zip and SHA-256

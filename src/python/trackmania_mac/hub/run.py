@@ -27,6 +27,13 @@ For a Ubisoft Connect title, `openplanet` runs `trackmania-mac openplanet`
 (install Openplanet's latest build now) and `check-download` runs
 `trackmania-mac check-download`; neither takes flags. Such a title has no
 launch defaults or app names here, so set-defaults and rename-apps refuse it.
+`launcher` opens the title's own launcher (its graphics settings program, or
+Ubisoft Connect) once the snapshot offers it (`launcher`), and takes no flags:
+it starts the installed launcher's `trackmania-mac configure` through
+trackmania_mac.app.launch, as the Game app starts Play, in a new session of
+its own, and returns once it has started. It takes no lock itself; configure
+takes the title's operation lock, and its session supervisor closes it before
+Wine starts. A launcher that is already open is left as it is.
 No action runs while files of an earlier release wait to move; `migrate` moves
 them (trackmania-mac migrate), and it and `clean` (trackmania-mac clean) are the
 only commands that are not per title.
@@ -34,8 +41,10 @@ only commands that are not per title.
 
 from __future__ import annotations
 
+import fcntl
 import os
 import pathlib
+import subprocess
 import sys
 import typing
 
@@ -64,6 +73,14 @@ RUNTIME_ENV = (
 )
 TRACK_PACK_CHOICES = ("on", "off")
 OPENPLANET_CHOICES = ("on", "off")
+# What the shell sets for its own children only: the launcher must take its own
+# locks (common.sh, operation_guard) and load its own title facts.
+INTERNAL_ENV = (
+    "TRACKMANIA_MAC_OPERATION_FD",
+    "TRACKMANIA_MAC_APP_OPERATION_FD",
+    "TRACKMANIA_MAC_MIGRATION_CHECKED",
+    "TRACKMANIA_MAC_RELOCATION_MAP",
+)
 
 
 def _scrubbed_env(
@@ -221,12 +238,14 @@ def run(
     if connect_title and action_id == "set-defaults":
         die(f"{title.name} has no launch defaults here; change them in the game.")
     if connect_title and action_id == "rename-apps":
-        die(f"Renaming the {title.name} apps is not supported yet.")
+        die(f"Renaming the {title.name} app is not supported yet.")
     _require_moved()
     if action_id == "set-defaults":
         _set_defaults(title, options)
     if action_id == "rename-apps":
         _rename_apps(title, app_name)
+    if action_id == "launcher":
+        _open_launcher(title)
     availability = available_action_ids(title)
     if action_id not in availability:
         die(
@@ -297,3 +316,76 @@ def _rename_apps(title: registry.Title, name: str | None) -> typing.NoReturn:
         die(current["reason"])
     argv = ["rename-apps", "--reset" if name is None else f"--name={name}"]
     _exec(_cli(), argv, title.id)
+
+
+def _launcher_open(lock: pathlib.Path) -> bool:
+    """Whether a launch holds LOCK, the configure log's lock (app.launch)."""
+    try:
+        descriptor = os.open(lock, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(descriptor)  # Also releases a lock this probe took.
+    return False
+
+
+def _launcher_env(title_id: str, launcher: pathlib.Path) -> dict[str, str]:
+    """The scrubbed title environment, without any operation lock descriptor or
+    Python setting of the hub: the launcher's own Python reads only its own code,
+    and the launcher's recorded settings apply."""
+    env = {
+        key: value
+        for key, value in _scrubbed_env(title_id).items()
+        if key not in INTERNAL_ENV and not key.startswith(("PYTHON", "TRACKMANIA_MAC_TITLE_"))
+    }
+    env["PYTHONPATH"] = str(launcher / "src" / "python")
+    return env
+
+
+def _open_launcher(title: registry.Title) -> typing.NoReturn:
+    """Start the title's own launcher from its installed launcher, detached."""
+    payload = hub_snapshot.contained_payload(title)
+    if payload.get("error"):
+        die(f"Title {title.id} has a problem: {payload['error']}")
+    offered = payload.get("launcher")
+    if offered is None:
+        die(f"Install the {title.name} app first, or repair it.")
+    paths = hub_paths.compute(title)
+    launcher = paths.launcher
+    log = hub_paths.log_dir() / hub_paths.log_name(title.id, "configure")
+    label = offered["label"].removeprefix("Open ")
+    if _launcher_open(pathlib.Path(str(log) + ".lock")):
+        print(f"{label} is already open.")
+        raise SystemExit(0)
+    command = [
+        str(launcher / "python" / "bin" / "python3"),
+        "-m",
+        "trackmania_mac.app.launch",
+        "--alert",
+        str(launcher / "src" / "shell" / "cli" / hub_paths.CLI_NAME),
+        "configure",
+        str(log),
+    ]
+    try:
+        # A session of its own: it outlives this command and the hub, and it
+        # holds none of the hub's descriptors, so the hub's output pipe ends here.
+        subprocess.Popen(
+            command,
+            cwd="/",
+            env=_launcher_env(title.id, launcher),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
+            start_new_session=True,
+        )
+    except OSError as error:
+        die(f"Cannot start {label}: {error.strerror or error}")
+    print(f"Opening {label}.")
+    raise SystemExit(0)

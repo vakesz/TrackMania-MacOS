@@ -23,12 +23,12 @@ Commands:
   doctor       Check the installation and print useful diagnostics
   diagnostics  Write a redacted diagnostics zip to ~/Library/TrackManiaMacOS/logs
   stop         Stop the Wine processes of the game's prefix
-  app          Install the game and settings apps in Applications
-  defaults     Change the game's launch defaults in its installed apps:
+  app          Install the game app in Applications
+  defaults     Change the game's launch defaults in its installed app:
                --window-size fullscreen|WIDTHxHEIGHT, --audio on|off, --x87 on|off,
                --resolution game|native|retina, --frame-rate game|display|60|unlimited
-  rename-apps  Rename the game and settings apps to NAME and "NAME Settings":
-               rename-apps NAME, or --reset for the default names
+  rename-apps  Rename the game app to NAME: rename-apps NAME, or --reset for
+               the default name
   setup        Install runtime, prefix and DirectX without the game
   openplanet   Install Openplanet's latest build now (titles that offer it)
   check-download
@@ -135,7 +135,7 @@ case "$command" in
     # Arguments first, so a mistake is reported before any lock is taken.
     parse_rename_apps "${@:2}"
     test -z "$TRACKMANIA_MAC_EXPLICIT_APPS" \
-      || die "TRACKMANIA_MAC_APP or TRACKMANIA_MAC_SETTINGS_APP is set, so the apps keep those names."
+      || die "TRACKMANIA_MAC_APP is set, so the app keeps that name."
     validate_launch_options
     require_owned_managed_layout
     hold_prefix_operation "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/cli/trackmania-mac" "$@"

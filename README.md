@@ -381,8 +381,6 @@ code retain their upstream licenses, and each runtime archive carries their
 notices in its `licenses` directory next to the corresponding source archive
 (see [licenses/README.md](licenses/README.md)). The license does not cover the
 TrackMania games, Competition Patch, CoreMod, Ubisoft Connect, Openplanet, DirectX or Apple software.
-The Trackmania (2020) patches and helper come from Trackmania2020-MacOS and
-keep its licenses (see [licenses/README.md](licenses/README.md)).
 OpenAL Soft (LGPL 2.1 or later) is downloaded from its official release during
 installation, not bundled; its license is installed next to it in the game
 directory.
@@ -399,7 +397,7 @@ This runtime is thin glue over other people's hard work. With gratitude to:
 - [athei](https://github.com/athei)'s [x87sidecar](https://github.com/athei/x87sidecar) and cooperative Wine handshake, which keep the Forever games' 24-bit x87 math intact under Rosetta.
 - [donadigo](https://donadigo.com)'s TrackMania Competition Patch, and [tomashu](https://tomashu.pages.dev)'s TMLoader and CoreMod, which make online play current.
 - GnuTLS, Nettle, GMP, libtasn1, libunistring, FreeType and mingw-w64, which the runtime links or is built with.
-- [Trackmania2020-MacOS](https://github.com/V-Roman-V/Trackmania2020-MacOS) for the Trackmania (2020) support: its Wine patches, DXVK patches, Ubisoft Connect idle helper, sign-in workaround and how to set up Connect under Wine. See [licenses/README.md](licenses/README.md).
+- [Trackmania2020-MacOS](https://github.com/V-Roman-V/Trackmania2020-MacOS) for the Trackmania (2020) support: its Wine patches, DXVK patches, Ubisoft Connect idle helper, sign-in workaround and how to set up Connect under Wine. Those parts keep its licenses; see [licenses/README.md](licenses/README.md).
 - [MetalSharp](https://github.com/metalsharp/MetalSharp) for working out the sign-in workaround, and [Openplanet](https://openplanet.dev) for its plugin platform.
 - Nadeo and Ubisoft for the TrackMania games.
 

@@ -109,8 +109,8 @@ _CONNECT_FORBIDDEN = (
     "cd_key_in_system_config",
     "cd_key_help_url",
 )
-# The hub's name for the second app is a short button label.
-_SETTINGS_LABEL_MAX = 30
+# The hub's name for the title's launcher is a short button label ("Open <label>").
+_LAUNCHER_LABEL_MAX = 30
 _INSTALL_NOTICE_MAX = 600
 _GAME_ID_MAX = 9_999_999
 # Settings-file formats install can seed into a game folder
@@ -142,15 +142,17 @@ _FIELDS: tuple[_Field, ...] = (
     # to ~/Games. Only the migration reads it; new paths come from the id.
     _Field("legacy_prefix_subdir", "subpath", False),
     _Field("app_name", "name", True),
-    _Field("settings_app_name", "name", True),
-    # What the hub calls the second app ("Open <label>"); default "Settings".
-    _Field("settings_app_label", "label", False),
+    # What the hub's button that opens the title's own launcher names it
+    # ("Open <label>"); default "Launcher".
+    _Field("launcher_label", "label", False),
     _Field("bundle_id_game", "bundle", True),
-    _Field("bundle_id_settings", "bundle", True),
-    # The identifiers earlier releases gave this title's apps; still recognised
-    # as ours, and replaced by the current ones when the apps are rewritten.
+    # The identifier an earlier release gave this title's Game app; still
+    # recognised as ours, and replaced by the current one when the app is rewritten.
     _Field("legacy_bundle_id_game", "bundle", False),
-    _Field("legacy_bundle_id_settings", "bundle", False),
+    # The separate Settings app earlier releases installed: its registry name and
+    # every identifier it carried. Only the cleanup that removes it reads them.
+    _Field("legacy_settings_app_name", "name", False),
+    _Field("legacy_bundle_ids_settings", "bundles", False),
     _Field("game_dir_name", "name", True),
     _Field("game_exe", "name", True),
     _Field("launcher_exe", "name", True),
@@ -385,12 +387,11 @@ class Title(typing.NamedTuple):
     release_date: str
     legacy_prefix_subdir: str | None
     app_name: str
-    settings_app_name: str
-    settings_app_label: str | None
+    launcher_label: str | None
     bundle_id_game: str
-    bundle_id_settings: str
     legacy_bundle_id_game: str | None
-    legacy_bundle_id_settings: str | None
+    legacy_settings_app_name: str | None
+    legacy_bundle_ids_settings: tuple[str, ...]
     game_dir_name: str
     game_exe: str
     launcher_exe: str
@@ -810,6 +811,17 @@ def _check_value(field: _Field, value: object, path: pathlib.Path) -> object:
         ):
             raise RegistryError(f"{path}: {name} must be a list of plain folder names")
         return tuple(value)
+    if kind == "bundles":
+        if (
+            not isinstance(value, list)
+            or not value
+            or not all(isinstance(item, str) and _BUNDLE_ID.fullmatch(item) for item in value)
+            or len(set(value)) != len(value)
+        ):
+            raise RegistryError(
+                f"{path}: {name} must be a list of distinct identifiers matching [A-Za-z0-9.-]+"
+            )
+        return tuple(value)
     if kind == "size":
         if value is None:
             return None
@@ -859,7 +871,13 @@ def _validate(data: object, path: pathlib.Path) -> Title:
         else (
             True
             if field.name == "game_icon"
-            else {"notes": "", "downloads": (), "file_names": (), "subpaths": ()}.get(field.kind)
+            else {
+                "notes": "",
+                "downloads": (),
+                "file_names": (),
+                "subpaths": (),
+                "bundles": (),
+            }.get(field.kind)
         )
         for field in _FIELDS
     }
@@ -874,6 +892,13 @@ def _validate(data: object, path: pathlib.Path) -> Title:
         raise RegistryError(f"{path}: unknown status {values['status']}")
     if not str(values["app_name"]).endswith(".app"):
         raise RegistryError(f"{path}: app_name must end with '.app'")
+    legacy_settings = values["legacy_settings_app_name"]
+    if legacy_settings is not None and not str(legacy_settings).endswith(".app"):
+        raise RegistryError(f"{path}: legacy_settings_app_name must end with '.app'")
+    if (legacy_settings is None) != (not values["legacy_bundle_ids_settings"]):
+        raise RegistryError(
+            f"{path}: legacy_settings_app_name and legacy_bundle_ids_settings go together"
+        )
     if values["user_subdir"] not in typing.cast(tuple, values["save_dirs"]):
         raise RegistryError(f"{path}: user_subdir must be one of save_dirs")
 
@@ -952,10 +977,10 @@ def _validate(data: object, path: pathlib.Path) -> Title:
             raise RegistryError(f"{path}: install_notice_url requires install_notice")
         if not str(values["install_notice_url"]).startswith("https://"):
             raise RegistryError(f"{path}: install_notice_url must be an https URL")
-    label = values["settings_app_label"]
-    if label is not None and len(str(label)) > _SETTINGS_LABEL_MAX:
+    label = values["launcher_label"]
+    if label is not None and len(str(label)) > _LAUNCHER_LABEL_MAX:
         raise RegistryError(
-            f"{path}: settings_app_label must be at most {_SETTINGS_LABEL_MAX} characters"
+            f"{path}: launcher_label must be at most {_LAUNCHER_LABEL_MAX} characters"
         )
     if values["installer"] == CONNECT_INSTALLER:
         if values["ubisoft_game_id"] is None:

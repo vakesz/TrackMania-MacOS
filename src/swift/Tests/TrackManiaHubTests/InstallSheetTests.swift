@@ -97,13 +97,13 @@ final class InstallSheetTests: XCTestCase {
     func testLenientDecoding() throws {
         let json = #"{"id":"x","installNotice":{"text":"t","url":null},"openplanet":{"enabled":false},"state":{"openplanet":{"ready":true}}}"#
         let title = try JSONDecoder().decode(HubTitle.self, from: Data(json.utf8))
-        XCTAssertEqual(title.settingsLabel, "Settings")
+        XCTAssertNil(title.launcher)
         XCTAssertEqual(title.openplanet?.enabled, false)
         XCTAssertNotNil(title.installNotice)
         XCTAssertTrue(title.summary.contains { $0.label == "Openplanet" && $0.symbol == "puzzlepiece" })
         let bare = try JSONDecoder().decode(HubTitle.self, from: Data(#"{"id":"y"}"#.utf8))
         XCTAssertNil(bare.installNotice)
         XCTAssertNil(bare.openplanet)
-        XCTAssertEqual(bare.summary.count, 7)
+        XCTAssertEqual(bare.summary.count, 6)
     }
 }

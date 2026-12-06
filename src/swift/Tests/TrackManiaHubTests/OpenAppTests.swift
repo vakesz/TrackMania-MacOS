@@ -55,9 +55,10 @@ final class OpenAppTests: XCTestCase {
     private func title(keyReady: Bool?) -> HubTitle {
         var state = HubInstallationState()
         state.game = HubProbe(ready: true)
-        state.settingsApp = HubProbe(ready: true)
+        state.gameApp = HubProbe(ready: true)
         if let keyReady { state.cdKey = HubProbe(ready: keyReady) }
-        return HubTitle(id: "tmu", name: "U", requiresSerial: true, state: state)
+        return HubTitle(id: "tmu", name: "U", launcher: HubLauncher(label: "Open Launcher"),
+                        requiresSerial: true, state: state)
     }
 
     private func settle(_ model: HubViewModel, path: String) async {
@@ -138,5 +139,78 @@ final class OpenAppTests: XCTestCase {
         XCTAssertFalse(opened)
         XCTAssertNil(model.keyWatchTask)
         XCTAssertEqual(model.message, "This app has not been installed yet.")
+    }
+
+    // MARK: The game's launcher (`hub run TITLE launcher`)
+
+    /// Lets each launcher open finish when the test says so, with an optional error.
+    @MainActor
+    private final class LauncherGate {
+        private(set) var calls: [String] = []
+        private var continuation: CheckedContinuation<Void, Error>?
+
+        func open(_ titleID: String) async throws {
+            calls.append(titleID)
+            try await withCheckedThrowingContinuation { continuation = $0 }
+        }
+
+        func finish(throwing error: Error? = nil) {
+            if let error { continuation?.resume(throwing: error) } else { continuation?.resume() }
+            continuation = nil
+        }
+    }
+
+    private func called(_ gate: LauncherGate) async {
+        let deadline = ContinuousClock.now + .seconds(30)
+        while gate.calls.isEmpty, ContinuousClock.now < deadline { await Task.yield() }
+    }
+
+    func testRegisterKeyOpensTheLauncherAndWatchesForTheKey() async throws {
+        let model = try model()
+        let gate = LauncherGate()
+        model.launcherOpener = gate.open
+        let key = HubViewModel.launcherOpenKey("tmu")
+        let locked = title(keyReady: false)
+        XCTAssertEqual(locked.launcherCommand, .registerKey)
+        model.perform(.registerKey, for: locked)
+        XCTAssertTrue(model.pendingOpens.contains(key))
+        XCTAssertFalse(model.isEnabled(.registerKey, for: locked), "a second press waits for the first")
+        XCTAssertNotNil(model.keyWatchTask)
+        await called(gate)
+        XCTAssertEqual(gate.calls, ["tmu"])
+        gate.finish()
+        await settle(model, path: key)
+        XCTAssertFalse(model.pendingOpens.contains(key))
+        XCTAssertNotNil(model.keyWatchTask)
+        XCTAssertNil(model.message)
+        XCTAssertNil(model.runningAction, "opening the launcher is not a hub action")
+        model.stopWatchingCDKey()
+    }
+
+    func testABusyLauncherSaysWhyAndStopsTheWatch() async throws {
+        let model = try model()
+        let gate = LauncherGate()
+        model.launcherOpener = gate.open
+        let key = HubViewModel.launcherOpenKey("tmu")
+        model.openLauncher(for: title(keyReady: false))
+        await called(gate)
+        let result = HubCommandResult(status: HubBackend.busyStatus, output: "error: busy\n")
+        gate.finish(throwing: HubBackendError.commandFailed(result))
+        await settle(model, path: key)
+        XCTAssertNil(model.keyWatchTask)
+        XCTAssertEqual(model.message, HubViewModel.settingsFailure(result))
+    }
+
+    func testAFailedLauncherShowsTheBackendError() async throws {
+        let model = try model()
+        let gate = LauncherGate()
+        model.launcherOpener = gate.open
+        model.openLauncher(for: title(keyReady: true))
+        XCTAssertNil(model.keyWatchTask)
+        await called(gate)
+        let result = HubCommandResult(status: 1, output: "error: Install the U app first, or repair it.\n")
+        gate.finish(throwing: HubBackendError.commandFailed(result))
+        await settle(model, path: HubViewModel.launcherOpenKey("tmu"))
+        XCTAssertEqual(model.message, "Install the U app first, or repair it.")
     }
 }

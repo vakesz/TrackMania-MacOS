@@ -396,7 +396,6 @@ def probe(title: registry.Title, paths: hub_paths.TitlePaths | None = None) -> d
         items["renderer"] = _renderer_ready(resolved.prefix, wine)
         items["game"] = _game_ready(title, resolved, resolved.prefix)
     items["gameApp"] = _app_probe(resolved.app, launcher_ok, outdated)
-    items["settingsApp"] = _app_probe(resolved.settings_app, launcher_ok, outdated)
     if (
         "openplanet" in title.components
         and items["game"].ready

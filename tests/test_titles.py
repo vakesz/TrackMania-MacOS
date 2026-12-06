@@ -43,7 +43,6 @@ SHELL_NAMES = (
     "LAUNCHER_EXE",
     "TRACKMANIA_MAC_ROOT",
     "TRACKMANIA_MAC_APP",
-    "TRACKMANIA_MAC_SETTINGS_APP",
     "TRACKMANIA_MAC_USERDATA",
     "TRACKMANIA_MAC_SUPPORT",
     "TRACKMANIA_MAC_CACHE",
@@ -347,7 +346,7 @@ class TitleRegistryTests(unittest.TestCase):
         registry = load_registry()
         from trackmania_mac.hub import paths as hub_paths
 
-        script = '. src/shell/lib/common.sh; printf "%s\\n" "$TRACKMANIA_MAC_APP" "$TRACKMANIA_MAC_SETTINGS_APP"'
+        script = '. src/shell/lib/common.sh; printf "%s\\n" "$TRACKMANIA_MAC_APP"'
         with tempfile.TemporaryDirectory(dir="/private/tmp") as directory:
             home = Path(directory)
             apps = home / "Applications"
@@ -361,8 +360,8 @@ class TitleRegistryTests(unittest.TestCase):
             }
             title = registry.get("tmu", TITLES)
             for content, expected in (
-                ("My TMU\n", ("My TMU.app", "My TMU Settings.app")),
-                ("bad/name\n", (title.app_name, title.settings_app_name)),
+                ("My TMU\n", "My TMU.app"),
+                ("bad/name\n", title.app_name),
             ):
                 with self.subTest(content=content):
                     (root / "app-name").write_text(content)
@@ -375,11 +374,18 @@ class TitleRegistryTests(unittest.TestCase):
                         env=env,
                     )
                     self.assertEqual(result.returncode, 0, result.stderr)
-                    shell = tuple(result.stdout.splitlines())
-                    self.assertEqual(shell, tuple(str(apps / name) for name in expected))
+                    shell = result.stdout.splitlines()
+                    self.assertEqual(shell, [str(apps / expected)])
                     with mock.patch.dict(os.environ, env):
                         computed = hub_paths.compute(title)
-                    self.assertEqual(shell, (str(computed.app), str(computed.settings_app)))
+                    self.assertEqual(shell, [str(computed.app)])
+                    # The cleanup looks for an earlier release's Settings app by the same name.
+                    settings = (
+                        "My TMU Settings.app"
+                        if content.startswith("My")
+                        else title.legacy_settings_app_name
+                    )
+                    self.assertEqual(computed.legacy_settings_app, apps / settings)
             # An app path given explicitly turns the file off.
             result = subprocess.run(
                 ["/bin/bash", "-euc", script],
@@ -390,10 +396,7 @@ class TitleRegistryTests(unittest.TestCase):
                 env=dict(env, TRACKMANIA_MAC_APP=str(home / "Game.app")),
             )
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(
-                result.stdout.splitlines(),
-                [str(home / "Game.app"), str(home / title.settings_app_name)],
-            )
+            self.assertEqual(result.stdout.splitlines(), [str(home / "Game.app")])
 
     def test_tmnf_source_override_does_not_change_other_title_cache_paths(self):
         result = subprocess.run(
@@ -553,9 +556,6 @@ class TitleRegistryTests(unittest.TestCase):
                     values["LAUNCHER_EXE"].endswith(game_dir + "/" + data["launcher_exe"]), values
                 )
                 self.assertTrue(values["TRACKMANIA_MAC_APP"].endswith("/" + data["app_name"]))
-                self.assertTrue(
-                    values["TRACKMANIA_MAC_SETTINGS_APP"].endswith("/" + data["settings_app_name"])
-                )
                 self.assertEqual(values["TRACKMANIA_MAC_TITLE_USER_SUBDIR"], data["user_subdir"])
                 self.assertEqual(values["TRACKMANIA_MAC_TITLE_PREFIX_MARKER"], data["id"] + ":1")
 
@@ -742,6 +742,41 @@ class RegistryValidationTests(unittest.TestCase):
 
     def test_shipped_entry_is_valid(self):
         self.validate()
+
+    def test_legacy_settings_app_fields(self):
+        title = self.validate()
+        self.assertEqual(title.legacy_settings_app_name, "TrackMania United Settings.app")
+        self.assertEqual(
+            title.legacy_bundle_ids_settings, tuple(self.data["legacy_bundle_ids_settings"])
+        )
+        self.assertEqual(title.legacy_bundle_ids_settings[0], "local.trackmania-mac.tmu.settings")
+        without = {
+            key: value
+            for key, value in self.data.items()
+            if key not in ("legacy_settings_app_name", "legacy_bundle_ids_settings")
+        }
+        title = self.registry._validate(without, Path("/x/tmu.json"))
+        self.assertIsNone(title.legacy_settings_app_name)
+        self.assertEqual(title.legacy_bundle_ids_settings, ())
+        for changes, message in (
+            ({"legacy_bundle_ids_settings": []}, "list of distinct identifiers"),
+            ({"legacy_bundle_ids_settings": "local.x"}, "list of distinct identifiers"),
+            ({"legacy_bundle_ids_settings": ["bad id"]}, "list of distinct identifiers"),
+            ({"legacy_bundle_ids_settings": ["a.b", "a.b"]}, "list of distinct identifiers"),
+            ({"legacy_settings_app_name": "Settings"}, "must end with '.app'"),
+        ):
+            with (
+                self.subTest(changes=changes),
+                self.assertRaisesRegex(self.registry.RegistryError, message),
+            ):
+                self.validate(**changes)
+        for field in ("legacy_settings_app_name", "legacy_bundle_ids_settings"):
+            alone = {key: value for key, value in self.data.items() if key != field}
+            with (
+                self.subTest(missing=field),
+                self.assertRaisesRegex(self.registry.RegistryError, "go together"),
+            ):
+                self.registry._validate(alone, Path("/x/tmu.json"))
 
     def test_unknown_fields_are_rejected(self):
         with self.assertRaisesRegex(self.registry.RegistryError, "unknown fields: user_subdr"):
@@ -1840,7 +1875,7 @@ class RegistryValidationTests(unittest.TestCase):
                     self.validate(**{field: value})
         for field, value in (
             ("app_name", "~x.app"),
-            ("settings_app_name", ".."),
+            ("legacy_settings_app_name", ".."),
             ("app_name", "a\\b.app"),
         ):
             with (
@@ -1934,7 +1969,7 @@ class ConnectRegistryTests(unittest.TestCase):
         title = self.validate()
         self.assertEqual(title.installer, self.registry.CONNECT_INSTALLER)
         self.assertEqual(title.ubisoft_game_id, 5595)
-        self.assertEqual(title.settings_app_label, "Ubisoft Connect")
+        self.assertEqual(title.launcher_label, "Ubisoft Connect")
         self.assertTrue(title.install_notice_url.startswith("https://"))
         self.assertEqual(title.components, ("ubisoft-connect", "openplanet", "wine-fast-paths"))
         self.assertFalse(title.downloads)
@@ -1975,7 +2010,7 @@ class ConnectRegistryTests(unittest.TestCase):
                 self.registry._validate(dict(tmu, **{field: value}), Path("/x/tmu.json"))
         # Any kind may carry the label, the notice and the fast-paths flag.
         title = self.registry._validate(
-            dict(tmu, settings_app_label="Setup", install_notice="Read me.", wine_fast_paths=True),
+            dict(tmu, launcher_label="Setup", install_notice="Read me.", wine_fast_paths=True),
             Path("/x/tmu.json"),
         )
         self.assertIn("wine-fast-paths", title.components)
@@ -2016,8 +2051,8 @@ class ConnectRegistryTests(unittest.TestCase):
                 "requires install_notice",
             ),
             ({"install_notice_url": "http://example.com/a"}, "must be an https URL"),
-            ({"settings_app_label": "x" * 31}, "at most 30"),
-            ({"settings_app_label": "two\nlines"}, "one line"),
+            ({"launcher_label": "x" * 31}, "at most 30"),
+            ({"launcher_label": "two\nlines"}, "one line"),
         ):
             with (
                 self.subTest(changes=changes),
@@ -2028,10 +2063,10 @@ class ConnectRegistryTests(unittest.TestCase):
         without = {
             key: value
             for key, value in self.data.items()
-            if key not in ("settings_app_label", "install_notice", "install_notice_url")
+            if key not in ("launcher_label", "install_notice", "install_notice_url")
         }
         title = self.validate(without)
-        self.assertIsNone(title.settings_app_label)
+        self.assertIsNone(title.launcher_label)
         self.assertEqual(title.install_notice, "")
         self.assertIsNone(title.install_notice_url)
 
@@ -2040,7 +2075,7 @@ class ConnectRegistryTests(unittest.TestCase):
         self.assertEqual(pairs["TRACKMANIA_MAC_TITLE_UBISOFT_GAME_ID"], "5595")
         self.assertEqual(pairs["TRACKMANIA_MAC_TITLE_OPENPLANET"], "true")
         self.assertEqual(pairs["TRACKMANIA_MAC_TITLE_WINE_FAST_PATHS"], "true")
-        self.assertEqual(pairs["TRACKMANIA_MAC_TITLE_SETTINGS_APP_LABEL"], "Ubisoft Connect")
+        self.assertEqual(pairs["TRACKMANIA_MAC_TITLE_LAUNCHER_LABEL"], "Ubisoft Connect")
         self.assertTrue(pairs["TRACKMANIA_MAC_TITLE_INSTALL_NOTICE"].startswith("Ubisoft"))
         self.assertTrue(pairs["TRACKMANIA_MAC_TITLE_INSTALL_NOTICE_URL"].startswith("https://"))
         tmnf = dict(self.registry.shell_assignments(self.registry.get("tmnf", TITLES)))

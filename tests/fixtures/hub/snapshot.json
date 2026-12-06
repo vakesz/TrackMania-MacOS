@@ -10,7 +10,7 @@
     ],
     "error": null
   },
-  "error": "broken: /Users/me/titles/broken.json: missing fields: name, short_name, engine, installer, status, release_date, app_name, settings_app_name, bundle_id_game, bundle_id_settings, game_dir_name, game_exe, launcher_exe, user_subdir, save_dirs, needs_tmloader, requires_serial",
+  "error": "broken: /Users/me/titles/broken.json: missing fields: name, short_name, engine, installer, status, release_date, app_name, bundle_id_game, game_dir_name, game_exe, launcher_exe, user_subdir, save_dirs, needs_tmloader, requires_serial",
   "hubVersion": "0.0.0",
   "migration": {
     "from": [],
@@ -53,8 +53,7 @@
       ],
       "appNames": null,
       "apps": {
-        "game": "/Users/me/Applications/TrackMania Original.app",
-        "settings": "/Users/me/Applications/TrackMania Original Settings.app"
+        "game": "/Users/me/Applications/TrackMania Original.app"
       },
       "cdKeyHelp": null,
       "engine": "tmf-classic",
@@ -69,6 +68,7 @@
       "installerNote": null,
       "kind": "archive",
       "launchOptions": null,
+      "launcher": null,
       "link": {
         "label": "TrackMania Original on My Abandonware",
         "url": "https://www.myabandonware.com/game/trackmania-gcf"
@@ -90,7 +90,6 @@
       },
       "requiresSerial": true,
       "sessionActive": false,
-      "settingsLabel": "Settings",
       "shortName": "TMO",
       "sourceSize": 428723317,
       "state": {
@@ -116,9 +115,6 @@
         "runtime": {
           "note": "Wine runtime not installed",
           "ready": false
-        },
-        "settingsApp": {
-          "ready": false
         }
       },
       "status": "supported",
@@ -140,8 +136,7 @@
       ],
       "appNames": null,
       "apps": {
-        "game": "/Users/me/Applications/TrackMania Sunrise eXtreme.app",
-        "settings": "/Users/me/Applications/TrackMania Sunrise eXtreme Settings.app"
+        "game": "/Users/me/Applications/TrackMania Sunrise eXtreme.app"
       },
       "cdKeyHelp": null,
       "engine": "tmf-classic",
@@ -158,6 +153,7 @@
       "installerNote": null,
       "kind": "disk-image",
       "launchOptions": null,
+      "launcher": null,
       "link": null,
       "locations": {
         "gameDir": "/Users/me/Library/TrackManiaMacOS/games/tm-sunrise-extreme/prefix/drive_c/Program Files (x86)/TrackMania Sunrise",
@@ -176,7 +172,6 @@
       },
       "requiresSerial": true,
       "sessionActive": false,
-      "settingsLabel": "Settings",
       "shortName": "TMSX",
       "sourceSize": 1288547409,
       "state": {
@@ -202,9 +197,6 @@
         "runtime": {
           "note": "Wine runtime not installed",
           "ready": false
-        },
-        "settingsApp": {
-          "ready": false
         }
       },
       "status": "supported",
@@ -226,8 +218,7 @@
       ],
       "appNames": null,
       "apps": {
-        "game": "/Users/me/Applications/TrackMania Nations ESWC.app",
-        "settings": "/Users/me/Applications/TrackMania Nations ESWC Settings.app"
+        "game": "/Users/me/Applications/TrackMania Nations ESWC.app"
       },
       "cdKeyHelp": null,
       "engine": "tmf-classic",
@@ -242,6 +233,7 @@
       "installerNote": null,
       "kind": "online",
       "launchOptions": null,
+      "launcher": null,
       "link": null,
       "locations": {
         "gameDir": "/Users/me/Library/TrackManiaMacOS/games/tmn-eswc/prefix/drive_c/Program Files (x86)/TmNationsESWC",
@@ -260,7 +252,6 @@
       },
       "requiresSerial": false,
       "sessionActive": false,
-      "settingsLabel": "Settings",
       "shortName": "TMN",
       "sourceSize": 365358371,
       "state": {
@@ -285,9 +276,6 @@
         },
         "runtime": {
           "note": "Wine runtime not installed",
-          "ready": false
-        },
-        "settingsApp": {
           "ready": false
         }
       },
@@ -319,12 +307,10 @@
         "editable": true,
         "game": "TrackMania Nations Forever.app",
         "name": "TrackMania Nations Forever",
-        "reason": null,
-        "settings": "TrackMania Settings.app"
+        "reason": null
       },
       "apps": {
-        "game": "/Users/me/Applications/TrackMania Nations Forever.app",
-        "settings": "/Users/me/Applications/TrackMania Settings.app"
+        "game": "/Users/me/Applications/TrackMania Nations Forever.app"
       },
       "cdKeyHelp": null,
       "engine": "tmf-classic",
@@ -350,6 +336,9 @@
         "resolutionSupported": true,
         "windowSize": "fullscreen",
         "x87": "on"
+      },
+      "launcher": {
+        "label": "Open Launcher"
       },
       "link": null,
       "locations": {
@@ -385,7 +374,6 @@
       },
       "requiresSerial": false,
       "sessionActive": false,
-      "settingsLabel": "Settings",
       "shortName": "TMNF",
       "sourceSize": null,
       "state": {
@@ -411,9 +399,6 @@
         "runtime": {
           "note": "Wine runtime not installed",
           "ready": false
-        },
-        "settingsApp": {
-          "ready": true
         }
       },
       "status": "supported",
@@ -432,8 +417,7 @@
       ],
       "appNames": null,
       "apps": {
-        "game": "/Users/me/Applications/TrackMania United Forever.app",
-        "settings": "/Users/me/Applications/TrackMania United Settings.app"
+        "game": "/Users/me/Applications/TrackMania United Forever.app"
       },
       "cdKeyHelp": "https://github.com/vakesz/TrackMania-MacOS/blob/main/docs/tmuf-cd-key.md",
       "engine": "tmf-classic",
@@ -449,6 +433,7 @@
       "installerNote": null,
       "kind": "online-retail",
       "launchOptions": null,
+      "launcher": null,
       "link": null,
       "locations": {
         "gameDir": "/Users/me/Library/TrackManiaMacOS/games/tmu/prefix/drive_c/Program Files (x86)/TmUnitedForever",
@@ -467,7 +452,6 @@
       },
       "requiresSerial": true,
       "sessionActive": false,
-      "settingsLabel": "Settings",
       "shortName": "TMU",
       "sourceSize": 1211926014,
       "state": {
@@ -493,9 +477,6 @@
         "runtime": {
           "note": "Wine runtime not installed",
           "ready": false
-        },
-        "settingsApp": {
-          "ready": false
         }
       },
       "status": "supported",
@@ -514,8 +495,7 @@
       ],
       "appNames": null,
       "apps": {
-        "game": "/Users/me/Applications/TrackMania 2 Canyon.app",
-        "settings": "/Users/me/Applications/TrackMania 2 Canyon Settings.app"
+        "game": "/Users/me/Applications/TrackMania 2 Canyon.app"
       },
       "cdKeyHelp": null,
       "engine": "maniaplanet",
@@ -528,6 +508,7 @@
       "installerNote": null,
       "kind": "online-trial",
       "launchOptions": null,
+      "launcher": null,
       "link": null,
       "locations": {
         "gameDir": "/Users/me/Library/TrackManiaMacOS/games/tm-canyon/prefix/drive_c/Program Files (x86)/ManiaPlanet",
@@ -546,7 +527,6 @@
       },
       "requiresSerial": false,
       "sessionActive": false,
-      "settingsLabel": "Settings",
       "shortName": "TM2C",
       "sourceSize": 94482296,
       "state": {
@@ -572,9 +552,6 @@
         "runtime": {
           "note": "Wine runtime not installed",
           "ready": false
-        },
-        "settingsApp": {
-          "ready": false
         }
       },
       "status": "unsupported",
@@ -593,8 +570,7 @@
       ],
       "appNames": null,
       "apps": {
-        "game": "/Users/me/Applications/TrackMania 2 Stadium.app",
-        "settings": "/Users/me/Applications/TrackMania 2 Stadium Settings.app"
+        "game": "/Users/me/Applications/TrackMania 2 Stadium.app"
       },
       "cdKeyHelp": null,
       "engine": "maniaplanet",
@@ -607,6 +583,7 @@
       "installerNote": null,
       "kind": "online-trial",
       "launchOptions": null,
+      "launcher": null,
       "link": null,
       "locations": {
         "gameDir": "/Users/me/Library/TrackManiaMacOS/games/tm-stadium/prefix/drive_c/Program Files (x86)/ManiaPlanet",
@@ -625,7 +602,6 @@
       },
       "requiresSerial": false,
       "sessionActive": false,
-      "settingsLabel": "Settings",
       "shortName": "TM2S",
       "sourceSize": 94482296,
       "state": {
@@ -651,9 +627,6 @@
         "runtime": {
           "note": "Wine runtime not installed",
           "ready": false
-        },
-        "settingsApp": {
-          "ready": false
         }
       },
       "status": "unsupported",
@@ -672,8 +645,7 @@
       ],
       "appNames": null,
       "apps": {
-        "game": "/Users/me/Applications/TrackMania 2 Valley.app",
-        "settings": "/Users/me/Applications/TrackMania 2 Valley Settings.app"
+        "game": "/Users/me/Applications/TrackMania 2 Valley.app"
       },
       "cdKeyHelp": null,
       "engine": "maniaplanet",
@@ -686,6 +658,7 @@
       "installerNote": null,
       "kind": "online-trial",
       "launchOptions": null,
+      "launcher": null,
       "link": null,
       "locations": {
         "gameDir": "/Users/me/Library/TrackManiaMacOS/games/tm-valley/prefix/drive_c/Program Files (x86)/ManiaPlanet",
@@ -704,7 +677,6 @@
       },
       "requiresSerial": false,
       "sessionActive": false,
-      "settingsLabel": "Settings",
       "shortName": "TM2V",
       "sourceSize": 94482296,
       "state": {
@@ -730,9 +702,6 @@
         "runtime": {
           "note": "Wine runtime not installed",
           "ready": false
-        },
-        "settingsApp": {
-          "ready": false
         }
       },
       "status": "unsupported",
@@ -751,8 +720,7 @@
       ],
       "appNames": null,
       "apps": {
-        "game": "/Users/me/Applications/TrackMania Turbo.app",
-        "settings": "/Users/me/Applications/TrackMania Turbo Settings.app"
+        "game": "/Users/me/Applications/TrackMania Turbo.app"
       },
       "cdKeyHelp": null,
       "engine": "turbo",
@@ -765,6 +733,7 @@
       "installerNote": null,
       "kind": "steam-copy",
       "launchOptions": null,
+      "launcher": null,
       "link": null,
       "locations": {
         "gameDir": "/Users/me/Library/TrackManiaMacOS/games/tm-turbo/prefix/drive_c/Program Files (x86)/TrackMania Turbo",
@@ -783,7 +752,6 @@
       },
       "requiresSerial": false,
       "sessionActive": false,
-      "settingsLabel": "Settings",
       "shortName": "TMT",
       "sourceSize": null,
       "state": {
@@ -809,9 +777,6 @@
         "runtime": {
           "note": "Wine runtime not installed",
           "ready": false
-        },
-        "settingsApp": {
-          "ready": false
         }
       },
       "status": "unsupported",
@@ -830,8 +795,7 @@
       ],
       "appNames": null,
       "apps": {
-        "game": "/Users/me/Applications/TrackMania 2 Lagoon.app",
-        "settings": "/Users/me/Applications/TrackMania 2 Lagoon Settings.app"
+        "game": "/Users/me/Applications/TrackMania 2 Lagoon.app"
       },
       "cdKeyHelp": null,
       "engine": "maniaplanet",
@@ -844,6 +808,7 @@
       "installerNote": null,
       "kind": "online-trial",
       "launchOptions": null,
+      "launcher": null,
       "link": null,
       "locations": {
         "gameDir": "/Users/me/Library/TrackManiaMacOS/games/tm-lagoon/prefix/drive_c/Program Files (x86)/ManiaPlanet",
@@ -862,7 +827,6 @@
       },
       "requiresSerial": false,
       "sessionActive": false,
-      "settingsLabel": "Settings",
       "shortName": "TM2L",
       "sourceSize": 94482296,
       "state": {
@@ -887,9 +851,6 @@
         },
         "runtime": {
           "note": "Wine runtime not installed",
-          "ready": false
-        },
-        "settingsApp": {
           "ready": false
         }
       },
@@ -917,8 +878,7 @@
       ],
       "appNames": null,
       "apps": {
-        "game": "/Users/me/Applications/Trackmania (2020).app",
-        "settings": "/Users/me/Applications/Ubisoft Connect.app"
+        "game": "/Users/me/Applications/Trackmania (2020).app"
       },
       "cdKeyHelp": null,
       "engine": "ubiservices",
@@ -936,6 +896,7 @@
       "installerNote": null,
       "kind": "ubisoft-connect",
       "launchOptions": null,
+      "launcher": null,
       "link": {
         "label": "Based on Trackmania2020-MacOS",
         "url": "https://github.com/V-Roman-V/Trackmania2020-MacOS"
@@ -959,7 +920,6 @@
       },
       "requiresSerial": false,
       "sessionActive": false,
-      "settingsLabel": "Ubisoft Connect",
       "shortName": "TM2020",
       "sourceSize": null,
       "state": {
@@ -981,9 +941,6 @@
         "runtime": {
           "note": "Wine runtime not installed",
           "ready": false
-        },
-        "settingsApp": {
-          "ready": false
         }
       },
       "status": "supported",
@@ -993,12 +950,11 @@
       "actions": [],
       "appNames": null,
       "apps": {
-        "game": "",
-        "settings": ""
+        "game": ""
       },
       "cdKeyHelp": null,
       "engine": null,
-      "error": "/Users/me/titles/broken.json: missing fields: name, short_name, engine, installer, status, release_date, app_name, settings_app_name, bundle_id_game, bundle_id_settings, game_dir_name, game_exe, launcher_exe, user_subdir, save_dirs, needs_tmloader, requires_serial",
+      "error": "/Users/me/titles/broken.json: missing fields: name, short_name, engine, installer, status, release_date, app_name, bundle_id_game, game_dir_name, game_exe, launcher_exe, user_subdir, save_dirs, needs_tmloader, requires_serial",
       "icon": null,
       "iconSource": null,
       "id": "broken",
@@ -1007,6 +963,7 @@
       "installerNote": null,
       "kind": null,
       "launchOptions": null,
+      "launcher": null,
       "link": null,
       "locations": {},
       "name": "broken",
@@ -1016,7 +973,6 @@
       "removal": null,
       "requiresSerial": false,
       "sessionActive": false,
-      "settingsLabel": "Settings",
       "shortName": "broken",
       "sourceSize": null,
       "state": {},

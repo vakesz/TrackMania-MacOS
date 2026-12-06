@@ -26,7 +26,7 @@ final class RenameAppsTests: XCTestCase {
     func testPreviewShowsBothAppNames() {
         var draft = RenameAppsDraft(names())
         draft.text = " Forever "
-        XCTAssertEqual(draft.preview, "Applications will show “Forever” and “Forever Settings”.")
+        XCTAssertEqual(draft.preview, "Applications will show “Forever”.")
     }
 
     func testRenameAppsLock() {
@@ -51,14 +51,14 @@ final class RenameAppsTests: XCTestCase {
         let snapshot = try HubBackend.decodeSnapshot(Data("""
             {"schema":3,"titles":[
               {"id":"a","name":"A","appNames":{"name":"TMU","default":"TrackMania United Forever","custom":true,
-               "game":"TMU.app","settings":"TMU Settings.app","editable":true,"reason":null}},
+               "game":"TMU.app","editable":true,"reason":null}},
               {"id":"b","name":"B"},
               {"id":"c","name":"C","appNames":null},
               {"id":"d","name":"D","appNames":{"name":5}}]}
             """.utf8))
         XCTAssertEqual(snapshot.titles[0].appNames, HubAppNames(
             name: "TMU", defaultName: "TrackMania United Forever", custom: true,
-            game: "TMU.app", settings: "TMU Settings.app"))
+            game: "TMU.app"))
         XCTAssertNil(snapshot.titles[1].appNames)
         XCTAssertNil(snapshot.titles[2].appNames)
         XCTAssertNil(snapshot.titles[3].appNames)

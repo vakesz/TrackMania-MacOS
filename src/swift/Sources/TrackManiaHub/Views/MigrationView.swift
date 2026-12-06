@@ -32,11 +32,11 @@ struct MigrationView: View {
     static func footer(for migration: HubMigration) -> String {
         migration.partial
             ? String(localized: """
-                Part of the move has already happened, and your Game and Settings apps may not \
+                Part of the move has already happened, and your TrackMania apps may not \
                 work until it finishes. Finish it here before playing.
                 """)
             : String(localized: """
-                Nothing was moved. Your Game and Settings apps in Applications keep working \
+                Nothing was moved. Your TrackMania apps in Applications keep working \
                 with your files where they are.
                 """)
     }

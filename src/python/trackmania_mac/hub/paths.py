@@ -29,6 +29,8 @@ TITLE_ENV = (
     "TRACKMANIA_MAC_ROOT",
     "TRACKMANIA_MAC_PREFIX",
     "TRACKMANIA_MAC_APP",
+    # No longer read by this release, but an installed launcher of an earlier
+    # release still is: an inherited value must never reach it.
     "TRACKMANIA_MAC_SETTINGS_APP",
     "TRACKMANIA_MAC_USERDATA",
     "TRACKMANIA_MAC_RUNTIME",
@@ -111,7 +113,9 @@ class TitlePaths(typing.NamedTuple):
     cache: pathlib.Path
     apps_dir: pathlib.Path
     app: pathlib.Path
-    settings_app: pathlib.Path
+    # Where an earlier release installed the title's separate Settings app, which
+    # install_app and uninstall remove; None for a title that never had one.
+    legacy_settings_app: pathlib.Path | None
     launcher: pathlib.Path
     game_dir: pathlib.Path
     game_exe: pathlib.Path
@@ -175,10 +179,10 @@ def compute(title: registry.Title) -> TitlePaths:
     else:
         apps_dir = pathlib.Path.home() / "Applications"
 
-    # The title's app-name file renames both apps; common.sh reads it the same way.
+    # The title's app-name file renames the app; common.sh reads it the same way.
     current = app_names.effective(title, root)
     app = apps_dir / current.game
-    settings_app = app.parent / current.settings
+    legacy_settings_app = app.parent / current.legacy_settings if current.legacy_settings else None
     launcher = support / "launchers" / title.id
 
     game_dir_problem = None
@@ -199,7 +203,7 @@ def compute(title: registry.Title) -> TitlePaths:
         cache=cache,
         apps_dir=apps_dir,
         app=app,
-        settings_app=settings_app,
+        legacy_settings_app=legacy_settings_app,
         launcher=launcher,
         game_dir=game_dir,
         game_exe=game_dir / title.game_exe,

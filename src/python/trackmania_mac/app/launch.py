@@ -3,6 +3,10 @@
 
 Rotate before launch at 2 MiB. Retention bounds the number of completed logs,
 not their bytes: inherited FDs let active or surviving writers exceed 2 MiB.
+
+With --alert, a failed launch shows the alert the app wrappers show (written
+by install_app); the hub starts the game's launcher this way (`hub run TITLE
+launcher`), with no app wrapper around it.
 """
 
 import argparse
@@ -21,6 +25,15 @@ ROTATE_BYTES = 2 * 1024 * 1024
 # A closed session may still be shutting Wine down; wait this long (seconds) for
 # the prefix instead of failing the next launch at once. The guard does the waiting.
 LOCK_WAIT_SECONDS = "30"
+# The exit status of a launch that found another session still finishing.
+BUSY_STATUS = 75
+# The app wrappers' alert texts (wrappers.sh write_app), for --alert.
+ALERT_TITLE = "TrackMania needs attention"
+ALERT_BUSY = "Another TrackMania session is still finishing. Try again in a moment."
+ALERT_FAILED = (
+    "The session failed or its state is uncertain. The game may still be running. "
+    "Open ~/Library/TrackManiaMacOS/logs in Finder for the launch log."
+)
 
 
 def _check_file(path):
@@ -145,19 +158,40 @@ def run(launcher, action, log_path):
             return status
 
 
+def alert(status):
+    """Show the app wrappers' alert for a launch that ended with STATUS (not 0)."""
+    message = ALERT_BUSY if status == BUSY_STATUS else ALERT_FAILED
+    # Constant texts only: nothing from the launch reaches the AppleScript.
+    script = f'display alert "{ALERT_TITLE}" message "{message}" as critical'
+    try:
+        subprocess.run(
+            ["/usr/bin/osascript", "-e", script],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    except OSError:
+        pass
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--alert", action="store_true", help="show an alert when the launch fails")
     parser.add_argument("launcher")
     parser.add_argument("action", choices=("play", "configure"))
     parser.add_argument("log_path")
     args = parser.parse_args(argv)
     try:
-        return run(args.launcher, args.action, args.log_path)
+        status = run(args.launcher, args.action, args.log_path)
     except (OSError, ValueError, RuntimeError) as error:
         # Do not echo launcher paths, arguments, environment, or OS error filenames.
         message = str(error) if isinstance(error, ValueError) else "Cannot launch or write app log"
         print("error: " + message, file=sys.stderr)
-        return 1
+        status = 1
+    if status != 0 and args.alert:
+        alert(status)
+    return status
 
 
 if __name__ == "__main__":

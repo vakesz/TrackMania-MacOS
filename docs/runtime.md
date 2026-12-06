@@ -60,9 +60,9 @@ is ignored. Anything else, including an unset or empty `WINE_APP_BUNDLES`, start
 the loader as before.
 
 The launcher builds this folder at `<prefix>/.trackmania-mac-dock/` each time
-Play, Settings or Ubisoft Connect starts, and sets `WINE_APP_BUNDLES` to it. It
+Play, the game's launcher or Ubisoft Connect starts, and sets `WINE_APP_BUNDLES` to it. It
 maps the title's game executable and `TMLoader.exe` to the game's app name, the
-settings launcher to the settings app's name, and, for Ubisoft Connect titles,
+settings launcher to that name followed by " Launcher", and, for Ubisoft Connect titles,
 `upc.exe`, `ubisoftconnect.exe` and `ubisoftgamelauncher.exe` to "Ubisoft
 Connect". Other programs keep the name "wine".
 
@@ -297,7 +297,7 @@ Sunrise eXtreme and TrackMania Original, see
 [Nations ESWC settings](#nations-eswc-settings)).
 
 By default the launcher runs the game directly, so it uses the display mode set
-in TrackMania Settings (fullscreen or windowed, at the chosen resolution).
+in the game's launcher (fullscreen or windowed, at the chosen resolution).
 `TRACKMANIA_MAC_WINDOW_SIZE=WxH` instead runs it inside an explorer virtual desktop of
 that size; the desktop's title bar shrinks the drawable below the requested
 height, which clips the bottom of the game's fixed-size menu, so the direct
@@ -319,7 +319,7 @@ mode and no D9VK config of its own.
 
 Resolution. The Wine Mac driver never changes the display mode, so the one
 full-screen size that fills the screen is the display's own. With
-`native` or `retina` and full screen, Play (not the Settings app) runs
+`native` or `retina` and full screen, Play (not the game's launcher) runs
 `trackmania_mac.install.display_config`, which reads the main display's
 current mode from CoreGraphics, in points for `native` and pixels for
 `retina`. It writes that size as ScreenSizeFS and sets FullScreen in chunk
@@ -339,7 +339,7 @@ game folder for `game_system_config`, or the Forever file in the saves folder
   `Default.SystemConfig.Gbx.trackmania-mac-backup` beside it and never replaces
   an existing backup. The new file is written beside it and renamed into place.
 - While the preset is not `game`, it replaces the full-screen size the game
-  or TrackMania Settings chose at every start.
+  or its launcher chose at every start.
 
 `retina` also sets `RetinaMode` to `y` in `HKCU\Software\Wine\Mac Driver`
 (the supervisor's `--retina on`). Only when that launch actually wrote the
@@ -368,7 +368,7 @@ A `DXVK_CONFIG_FILE` set in the environment wins, with a warning. Whether
 `display` reaches 120 Hz on a ProMotion display depends on MoltenVK and the
 Mac driver and has not been measured.
 
-The two apps carry the game's own icon, extracted at install time from the
+The Game app carries the game's own icon, extracted at install time from the
 installed `TmForever.exe` by `src/python/trackmania_mac/app/icon.py` using Python's standard library,
 sips and iconutil. Malformed or unsupported icons fall back to generic app artwork
 without blocking installation. Nothing of Nadeo's is stored in this repository.
@@ -408,7 +408,7 @@ seed that fails only warns: the game then starts with its own defaults.
 
 3 Frames, because it is faster and smoother than the game's default, Immediate.
 Windowed, because fullscreen changes the display mode, which blanked a second
-monitor in testing; TrackMania Settings can still switch to fullscreen. This is the
+monitor in testing; the game's launcher can still switch to fullscreen. This is the
 game's own windowed mode, not the explorer virtual desktop that
 `TRACKMANIA_MAC_WINDOW_SIZE` selects.
 
@@ -805,7 +805,7 @@ compiler.
 The game asks for a player key (`requires_serial`). The repack ships none, so
 the hub shows a key item in the title's state and keeps Play off until the game
 has one, as for Sunrise eXtreme. Enter it with Register Player Key, which opens
-the Settings app, and the game's launcher stores it in `Default.SystemConfig.Gbx`
+the game's launcher from the hub, and the launcher stores it in `Default.SystemConfig.Gbx`
 in the game folder (`cd_key_in_system_config`).
 
 After the executable patch, install seeds that file when the game folder has none
@@ -1015,12 +1015,12 @@ launch, keeping three backups. Active or surviving writers retain direct file
 descriptors and can exceed the 2 MiB rotation threshold.
 
 Prefix-changing commands and launches take an installation lock and refuse
-an already-active selected prefix. Close the game and Settings before running
+an already-active selected prefix. Close the game and its launcher before running
 diagnostics that execute a Windows probe. A missing or unmanaged prefix is
 reported without initializing it. These guards serialize commands from this
 launcher; external Wine invocations do not participate in its operation lock.
 
-- If settings need changing, close the game and open **TrackMania Settings**.
+- If settings need changing, close the game and click **Open Launcher** in the hub.
 - If x87sidecar's compatibility probe fails, the game still runs on stock
   Rosetta, which can be substantially slower on this game's math workload.
   x87sidecar supports Rosetta from macOS 15.4 on; macOS 14 through 15.3 ship

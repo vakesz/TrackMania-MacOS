@@ -933,7 +933,6 @@ class Operations(unittest.TestCase):
             "TRACKMANIA_MAC_USERDATA": str(home / "userdata"),
             "TRACKMANIA_MAC_APPS_DIR": str(home / "Applications"),
             "TRACKMANIA_MAC_APP": str(home / "Applications/TrackMania Nations Forever.app"),
-            "TRACKMANIA_MAC_SETTINGS_APP": str(home / "Applications/TrackMania Settings.app"),
             "TRACKMANIA_MAC_D9VK_DLL": str(home / "runtime/lib/d9vk/d3d9.dll"),
             "TRACKMANIA_MAC_SIDECAR": str(home / "runtime/bin/x87sidecar"),
         }

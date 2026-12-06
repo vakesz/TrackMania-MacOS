@@ -42,18 +42,12 @@ struct ActionBar: View {
                 EmptyView()
             }
 
-            if let command = title.settingsCommand {
-                // Same app either way; while the key is missing the label says what to do with it.
-                Group {
-                    if command == .registerKey {
-                        Button(HubUIText.registerKeyButton) { model.perform(command, for: title) }
-                    } else {
-                        Button(title.settingsButtonLabel) { model.perform(command, for: title) }
-                    }
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-                .disabled(!model.isEnabled(command, for: title))
+            if let command = title.launcherCommand {
+                // The game's launcher either way; while the key is missing the label says what to do there.
+                Button(command.label(for: title)) { model.perform(command, for: title) }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+                    .disabled(!model.isEnabled(command, for: title))
             }
 
             moreMenu

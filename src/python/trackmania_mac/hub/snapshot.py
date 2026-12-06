@@ -41,7 +41,9 @@ RUNTIME_ACTIONS = ("install", "install-platform")
 # The action that asks whether to install Openplanet, for titles that offer it
 # (openplanetChoice).
 OPENPLANET_ACTIONS = ("install",)
-DEFAULT_SETTINGS_LABEL = "Settings"
+# What the hub calls a title's own launcher when the registry names none
+# (launcher_label): its button reads "Open Launcher".
+DEFAULT_LAUNCHER_LABEL = "Launcher"
 
 
 def _actions(
@@ -80,13 +82,13 @@ def _actions(
     return actions
 
 
-_APPS_REPAIR = "Repair Game and Settings Apps"
+_APPS_REPAIR = "Repair Game App"
 
 
 def _apps_broken(items: dict[str, state.Probe]) -> bool:
-    """Whether an installed app of the title must be installed again: its launcher
+    """Whether the title's installed Game app must be installed again: its launcher
     is incomplete or uses an earlier release's runtime."""
-    return any(items[name].repair for name in ("gameApp", "settingsApp"))
+    return items["gameApp"].repair
 
 
 def _base_actions(title: registry.Title, items: dict[str, state.Probe]) -> list[dict]:
@@ -97,10 +99,8 @@ def _base_actions(title: registry.Title, items: dict[str, state.Probe]) -> list[
     game = items["game"].ready
     if title.installer == registry.CONNECT_INSTALLER:
         # Ubisoft Connect downloads and updates the game, so there is no update,
-        # import or separate apps action: Install or Repair also repairs the apps.
-        core = all(
-            items[name].ready for name in ("runtime", "prefix", "connect", "gameApp", "settingsApp")
-        )
+        # import or separate app action: Install or Repair also repairs the app.
+        core = all(items[name].ready for name in ("runtime", "prefix", "connect", "gameApp"))
         actions = [
             action(
                 "install",
@@ -136,11 +136,11 @@ def _base_actions(title: registry.Title, items: dict[str, state.Probe]) -> list[
                 action("install-platform", "Install Shared Platform", primary=True, kind="install")
             )
         if game:
-            if not (items["gameApp"].ready and items["settingsApp"].ready):
+            if not items["gameApp"].ready:
                 actions.append(
                     action(
                         "install-apps",
-                        _APPS_REPAIR if _apps_broken(items) else "Install Game and Settings Apps",
+                        _APPS_REPAIR if _apps_broken(items) else "Install Game App",
                         primary=not actions,
                         kind="apps",
                     )
@@ -190,7 +190,7 @@ LAUNCH_FIELDS = (
 # A launcher whose own code has this file applies the display presets; an older
 # one ignores them until the apps are updated.
 PRESETS_MODULE = pathlib.Path("src/python/trackmania_mac/install/display_config.py")
-REINSTALL = "Reinstall the Game and Settings apps from the hub to change them here."
+REINSTALL = "Reinstall the Game app from the hub to change them here."
 
 
 def launch_options(launcher: pathlib.Path) -> dict | None:
@@ -256,13 +256,13 @@ def app_names(
     items: dict[str, state.Probe],
     options: dict | None,
 ) -> dict | None:
-    """The installed apps' names, or None unless both apps are installed.
+    """The installed Game app's name, or None unless it is installed.
 
     They may change (`rename-apps`) under the same condition as the game
     defaults: a launcher this hub installed whose settings are in the expected
     form. A running game is for the client to check.
     """
-    if not (items["gameApp"].ready and items["settingsApp"].ready):
+    if not items["gameApp"].ready:
         return None
     reason: str | None
     if options is None:
@@ -278,10 +278,18 @@ def app_names(
         # An app-name file that is not valid counts too, so Reset can remove it.
         "custom": paths.app_name_custom or paths.app_name_problem is not None,
         "game": paths.app.name,
-        "settings": paths.settings_app.name,
         "editable": editable,
         "reason": reason,
     }
+
+
+def launcher(title: registry.Title, items: dict[str, state.Probe]) -> dict | None:
+    """The hub's button that opens the title's own launcher (`hub run TITLE
+    launcher`), or None while it cannot: the installed launcher the Game app
+    uses must be complete and of this release, which is when the Game app is ready."""
+    if not items["gameApp"].ready:
+        return None
+    return {"label": f"Open {title.launcher_label or DEFAULT_LAUNCHER_LABEL}"}
 
 
 def _link(title: registry.Title) -> dict | None:
@@ -345,7 +353,6 @@ def _metadata(title: registry.Title) -> dict:
         "releaseDate": title.release_date,
         "engine": title.engine,
         "kind": title.installer,
-        "settingsLabel": title.settings_app_label or DEFAULT_SETTINGS_LABEL,
         "installNotice": _install_notice(title),
         "notes": title.notes,
         "link": _link(title),
@@ -367,7 +374,8 @@ def _empty_state(error: str) -> dict:
         "icon": None,
         "iconSource": None,
         "state": {},
-        "apps": {"game": "", "settings": ""},
+        "apps": {"game": ""},
+        "launcher": None,
         "removal": None,
         "launchOptions": None,
         "appNames": None,
@@ -399,7 +407,8 @@ def title_payload(title: registry.Title, paths: hub_paths.TitlePaths | None = No
         "icon": str(icon) if icon else None,
         "iconSource": icon_source,
         "state": {name: probe.payload() for name, probe in items.items()},
-        "apps": {"game": str(resolved.app), "settings": str(resolved.settings_app)},
+        "apps": {"game": str(resolved.app)},
+        "launcher": launcher(title, items),
         "removal": removal,
         "launchOptions": options,
         "appNames": None if connect_title else app_names(resolved, items, options),
@@ -429,7 +438,6 @@ def _error_placeholder(title_id: str, message: str) -> dict:
         "releaseDate": None,
         "engine": None,
         "kind": None,
-        "settingsLabel": DEFAULT_SETTINGS_LABEL,
         "installNotice": None,
         "notes": "",
         "link": None,

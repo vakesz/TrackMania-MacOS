@@ -55,7 +55,7 @@ ALLOWED: dict[str, list[tuple[str, str | None]]] = {
         ("tests/test_operations.py", r"\.tmnf-operation\.lock"),
     ],
     "registry: the bundle ids earlier releases gave each title's apps": [
-        ("config/titles/*.json", r'"legacy_bundle_id_(?:game|settings)"'),
+        ("config/titles/*.json", r'"legacy_bundle_id(?:_game|s_settings)"'),
     ],
 }
 EXCLUDED = ("*.md", "LICENSE", "website/*", ".claude/*", ".github/ISSUE_TEMPLATE/*")

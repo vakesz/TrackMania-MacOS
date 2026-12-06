@@ -1,16 +1,18 @@
-"""Rename one title's installed Game and Settings apps.
+"""Rename one title's installed Game app.
 
-`python -m trackmania_mac.guard.app_rename rename ROOT GAME_APP SETTINGS_APP
-(--name=NAME | --reset)` moves both wrappers to the names a base name gives
+`python -m trackmania_mac.guard.app_rename rename ROOT GAME_APP
+(--name=NAME | --reset)` moves the wrapper to the name a base name gives
 (trackmania_mac.app.names) and records it in ROOT's `app-name` file; --reset,
-or a name equal to the registry's, goes back to the registry names and removes
-the file. The shell runs it holding the title's prefix and app locks.
+or a name equal to the registry's, goes back to the registry name and removes
+the file. The shell runs it holding the title's prefix and app locks, after it
+removed the Settings app an earlier release installed (uninstall
+retire-settings-app), which keeps its old name otherwise.
 
-Only our own wrappers of this title move (the check uninstall uses), never onto
-anything that exists, and never onto a name another title's apps have or would
-have. A move keeps the bundle's inode, so the Dock usually follows it. Any
+Only our own wrapper of this title moves (the check uninstall uses), never onto
+anything that exists, and never onto a name another title's app has or would
+have. A move keeps the bundle's inode, so the Dock usually follows it. A
 failure puts back what moved. On success stdout holds shell assignments of the
-new paths and whether anything changed.
+new path and whether anything changed.
 """
 
 from __future__ import annotations
@@ -33,7 +35,6 @@ from . import uninstall
 
 class Result(typing.NamedTuple):
     game: Path
-    settings: Path
     changed: bool
 
 
@@ -50,9 +51,7 @@ def _taken(title: registry.Title, titles: typing.Sequence[registry.Title]) -> di
     for other in titles:
         if other.id == title.id:
             continue
-        found = {other.app_name, other.settings_app_name}
-        current = names.effective(other, hub_paths.title_root(other.id))
-        found |= {current.game, current.settings}
+        found = {other.app_name, names.effective(other, hub_paths.title_root(other.id)).game}
         for name in found:
             taken.setdefault(names.key(name), other.name)
     return taken
@@ -95,8 +94,8 @@ def _write_name(root: Path, base: str | None) -> None:
         raise
 
 
-def rename(root: str, game_app: str, settings_app: str, name: str | None) -> Result:
-    """Give the title's apps the names NAME gives (None: the registry's).
+def rename(root: str, game_app: str, name: str | None) -> Result:
+    """Give the title's Game app the name NAME gives (None: the registry's).
 
     Raises ValueError/OSError (or RegistryError) and changes nothing when a
     check fails; a failure while moving puts back what moved.
@@ -104,58 +103,44 @@ def rename(root: str, game_app: str, settings_app: str, name: str | None) -> Res
     title, titles = uninstall.load_titles()
     root_path = Path(root)
     game = Path(game_app)
-    settings = Path(settings_app)
-    for value, kind in ((game_app, "game-app"), (settings_app, "settings-app")):
-        entry = uninstall.app_entry(value, title, kind, root_path)
-        if entry is None:
-            raise ValueError(f"{value} is not installed. Install the apps first.")
-        if entry.verb != "remove":
-            raise ValueError(f"Refusing to rename {entry.path}: {entry.reason}")
-    if not _same(game.parent, settings.parent):
-        raise ValueError("The Game and Settings apps must be in the same folder")
+    entry = uninstall.app_entry(game_app, title, "game-app", root_path)
+    if entry is None:
+        raise ValueError(f"{game_app} is not installed. Install the app first.")
+    if entry.verb != "remove":
+        raise ValueError(f"Refusing to rename {entry.path}: {entry.reason}")
 
     base = None if name is None else names.validate(name)
     if base is not None and names.key(base) == names.key(names.default_base(title)):
         base = None  # The registry's own name: the same as a reset.
-    if base is None:
-        new_names = (title.app_name, title.settings_app_name)
-    else:
-        new_names = names.file_names(base)
-    targets = (game.parent / new_names[0], settings.parent / new_names[1])
+    target = game.parent / (title.app_name if base is None else names.file_names(base)[0])
 
-    taken = _taken(title, titles)
-    for target in targets:
-        other = taken.get(names.key(target.name))
-        if other is not None:
-            raise ValueError(f"{other} uses the name {target.name}. Choose another name.")
-    pairs = [(game, targets[0]), (settings, targets[1])]
-    for source, target in pairs:
-        if source.name != target.name and os.path.lexists(target) and not _same(source, target):
-            raise ValueError(f"{target} already exists. Choose another name.")
-    managed_paths.check_layout([str(target) for target in targets], apps=True)
+    other = _taken(title, titles).get(names.key(target.name))
+    if other is not None:
+        raise ValueError(f"{other} uses the name {target.name}. Choose another name.")
+    if game.name != target.name and os.path.lexists(target) and not _same(game, target):
+        raise ValueError(f"{target} already exists. Choose another name.")
+    managed_paths.check_layout([str(target)], apps=True)
 
     current = names.effective(title, root_path)
     recorded = current.base if current.custom else None
     file_current = recorded == base and current.problem is None
-    if all(source.name == target.name for source, target in pairs) and file_current:
-        return Result(targets[0], targets[1], False)
+    if game.name == target.name and file_current:
+        return Result(target, False)
 
-    moved: list[tuple[Path, Path]] = []
+    moved = False
     try:
-        for source, target in pairs:
-            if source.name == target.name:
-                continue
-            _move(source, target)
-            moved.append((source, target))
+        if game.name != target.name:
+            _move(game, target)
+            moved = True
         _write_name(root_path, base)
     except BaseException:
-        for source, target in reversed(moved):
+        if moved:
             try:
-                _move(target, source)
+                _move(target, game)
             except OSError as error:
                 print(f"warning: cannot move {target} back: {error}", file=sys.stderr)
         raise
-    return Result(targets[0], targets[1], bool(moved))
+    return Result(target, moved)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -163,22 +148,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("command", choices=("rename",))
     parser.add_argument("root")
     parser.add_argument("game_app")
-    parser.add_argument("settings_app")
     choice = parser.add_mutually_exclusive_group(required=True)
     choice.add_argument("--name")
     choice.add_argument("--reset", action="store_true")
     args = parser.parse_args(argv)
     try:
-        result = rename(
-            args.root, args.game_app, args.settings_app, None if args.reset else args.name
-        )
+        result = rename(args.root, args.game_app, None if args.reset else args.name)
     except (OSError, ValueError, RuntimeError, registry.RegistryError) as error:
         message = str(error)
         shown = message if uninstall._printable(message) else repr(message)
         print(f"error: {shown}", file=sys.stderr)
         return 1
     print(f"_trackmania_mac_renamed_app={shlex.quote(str(result.game))}")
-    print(f"_trackmania_mac_renamed_settings_app={shlex.quote(str(result.settings))}")
     print(f"_trackmania_mac_renamed={int(result.changed)}")
     return 0
 

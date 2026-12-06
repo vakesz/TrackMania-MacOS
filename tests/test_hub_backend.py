@@ -1,4 +1,5 @@
 import contextlib
+import fcntl
 import hashlib
 import io
 import itertools
@@ -611,6 +612,7 @@ class HubBackendTests(unittest.TestCase):
         titles = {title["id"]: title for title in document["titles"]}
         self.assertIsNotNone(titles["tmnf"]["launchOptions"])
         self.assertIsNotNone(titles["tmnf"]["appNames"])
+        self.assertEqual(titles["tmnf"]["launcher"], {"label": "Open Launcher"})
         self.assertTrue(titles["broken"]["error"])
         self.assertNotIn("/private/", json.dumps(recorded))
 
@@ -660,7 +662,6 @@ class HubBackendTests(unittest.TestCase):
                     "renderer",
                     "game",
                     "gameApp",
-                    "settingsApp",
                 )
             }
             actions = snapshot._actions(registry.get(title_id), items, removable=True)
@@ -729,7 +730,9 @@ class HubBackendTests(unittest.TestCase):
         title, paths = self.connect_title()
         payload = snapshot.title_payload(title)
         self.assertEqual(payload["kind"], "ubisoft-connect")
-        self.assertEqual(payload["settingsLabel"], "Ubisoft Connect")
+        # Not installed yet: no button opens Ubisoft Connect.
+        self.assertIsNone(payload["launcher"])
+        self.assertEqual(payload["apps"], {"game": str(paths.app)})
         self.assertEqual(
             payload["installNotice"],
             {"text": title.install_notice, "url": title.install_notice_url},
@@ -741,7 +744,7 @@ class HubBackendTests(unittest.TestCase):
         self.assertIsNone(payload["sourceSize"])
         self.assertEqual(
             list(payload["state"]),
-            ["runtime", "prefix", "connect", "game", "gameApp", "settingsApp"],
+            ["runtime", "prefix", "connect", "game", "gameApp"],
         )
         self.assertIn("sign in and install", payload["state"]["game"]["note"])
         self.assertEqual(
@@ -773,17 +776,22 @@ class HubBackendTests(unittest.TestCase):
                 },
             ],
         )
-        # Other titles keep their settings label and offer no Openplanet.
-        tmnf = snapshot.title_payload(registry.get("tmnf"))
-        self.assertEqual(tmnf["settingsLabel"], "Settings")
+        # The launcher button names Ubisoft Connect once the app is ready; other
+        # titles name their own launcher, and offer no Openplanet.
+        ready = {"gameApp": state.Probe(True, "")}
+        self.assertEqual(snapshot.launcher(title, ready), {"label": "Open Ubisoft Connect"})
+        tmnf_title = registry.get("tmnf")
+        self.assertEqual(snapshot.launcher(tmnf_title, ready), {"label": "Open Launcher"})
+        tmnf = snapshot.title_payload(tmnf_title)
         self.assertIsNone(tmnf["installNotice"])
         self.assertIsNone(tmnf["openplanet"])
         self.assertIn("directx", tmnf["state"])
         placeholder = snapshot._error_placeholder("broken", "bad")
         self.assertEqual(
-            (placeholder["settingsLabel"], placeholder["installNotice"], placeholder["openplanet"]),
-            ("Settings", None, None),
+            (placeholder["launcher"], placeholder["installNotice"], placeholder["openplanet"]),
+            (None, None, None),
         )
+        self.assertNotIn("settingsLabel", placeholder)
         with mock.patch.object(snapshot, "title_payload", side_effect=OSError("boom")):
             self.assertIsNone(snapshot.contained_payload(title)["openplanet"])
 
@@ -969,7 +977,7 @@ class HubBackendTests(unittest.TestCase):
             name: state.Probe(True, "")
             for name in ("runtime", "prefix", "directx", "renderer", "game")
         }
-        items.update({"gameApp": state.Probe(False, ""), "settingsApp": state.Probe(False, "")})
+        items.update({"gameApp": state.Probe(False, "")})
         actions = snapshot._actions(title, items)
         self.assertEqual(
             [action["id"] for action in actions],
@@ -987,7 +995,6 @@ class HubBackendTests(unittest.TestCase):
             {
                 "game": state.Probe(False, ""),
                 "gameApp": state.Probe(False, ""),
-                "settingsApp": state.Probe(False, ""),
             }
         )
         actions = snapshot._actions(title, items)
@@ -1028,10 +1035,10 @@ class HubBackendTests(unittest.TestCase):
             state.Probe(False, state.BROKEN_LAUNCHER, repair=True),
             state.Probe(False, state.outdated_launcher_note("0.7.0", "0.8.0"), repair=True),
         ):
-            items = {**ready, "gameApp": broken, "settingsApp": broken}
+            items = {**ready, "gameApp": broken}
             actions = snapshot._actions(registry.get("tm-turbo"), items)
             self.assertEqual(actions[0]["id"], "install-apps")
-            self.assertEqual(actions[0]["label"], "Repair Game and Settings Apps")
+            self.assertEqual(actions[0]["label"], "Repair Game App")
             self.assertTrue(actions[0]["primary"])
             self.assertIn("uninstall", [action["id"] for action in actions])
             # An online title's primary Install or Repair reinstalls the apps too.
@@ -1041,9 +1048,9 @@ class HubBackendTests(unittest.TestCase):
             self.assertIn("uninstall", [action["id"] for action in actions])
         # Apps that are only missing are installed, not repaired.
         missing = state.Probe(False, "")
-        items = {**ready, "gameApp": missing, "settingsApp": missing}
+        items = {**ready, "gameApp": missing}
         actions = snapshot._actions(registry.get("tm-turbo"), items)
-        self.assertEqual(actions[0]["label"], "Install Game and Settings Apps")
+        self.assertEqual(actions[0]["label"], "Install Game App")
 
     def test_unmanaged_or_symlinked_app_is_not_ready(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -1115,16 +1122,15 @@ class HubBackendTests(unittest.TestCase):
             runtimes = home / "Library/TrackManiaMacOS/runtime"
             items = record_runtime(runtimes / "0.0.1")
             note = state.outdated_launcher_note("0.0.1", current)
-            for name in ("gameApp", "settingsApp"):
-                self.assertEqual(items[name], {"ready": False, "note": note})
+            self.assertEqual(items["gameApp"], {"ready": False, "note": note})
+            self.assertNotIn("settingsApp", items)
 
             # The runtime of this release; one outside the versioned folders,
             # which is the user's own choice; settings that cannot be read,
             # which launchOptions reports instead.
             for value in (runtimes / current, home / "my-runtime", "$(true)"):
                 items = record_runtime(value)
-                for name in ("gameApp", "settingsApp"):
-                    self.assertEqual(items[name], {"ready": True}, value)
+                self.assertEqual(items["gameApp"], {"ready": True}, value)
 
     def test_bad_registry_entry_is_contained_per_title(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -1253,7 +1259,6 @@ class HubBackendTests(unittest.TestCase):
                 "renderer",
                 "game",
                 "gameApp",
-                "settingsApp",
             )
         }
 
@@ -1280,7 +1285,7 @@ class HubBackendTests(unittest.TestCase):
             tmu = registry.get("tmu")
             for name, bundle in (
                 (tmu.app_name, tmu.bundle_id_game),
-                (tmu.settings_app_name, tmu.bundle_id_settings),
+                (tmu.legacy_settings_app_name, tmu.legacy_bundle_ids_settings[0]),
             ):
                 contents = apps / name / "Contents"
                 (contents / "MacOS").mkdir(parents=True)
@@ -1491,7 +1496,7 @@ class HubBackendTests(unittest.TestCase):
             (
                 "rename-apps",
                 {"app_name": "Speed"},
-                "Renaming the Trackmania (2020) apps is not supported yet.",
+                "Renaming the Trackmania (2020) app is not supported yet.",
             ),
         ):
             stderr = io.StringIO()
@@ -1513,7 +1518,6 @@ class HubBackendTests(unittest.TestCase):
         items.update(
             game=state.Probe(game, ""),
             gameApp=state.Probe(False, ""),
-            settingsApp=state.Probe(False, ""),
         )
         return items
 
@@ -1641,7 +1645,6 @@ class HubBackendTests(unittest.TestCase):
             "connect",
             "game",
             "gameApp",
-            "settingsApp",
             "openplanet",
         )
         labels = {
@@ -1823,15 +1826,16 @@ class HubBackendTests(unittest.TestCase):
             )
 
     def write_apps(self, title_id, base=None):
-        """Our two wrappers of TITLE_ID in the apps folder, named after BASE if given."""
+        """Our Game app wrapper of TITLE_ID in the apps folder, and the Settings app an
+        earlier release installed beside it, named after BASE if given."""
         title = registry.get(title_id)
         apps = Path(os.environ["TRACKMANIA_MAC_APPS_DIR"])
         if base is None:
-            names = (title.app_name, title.settings_app_name)
+            names = (title.app_name, title.legacy_settings_app_name)
         else:
             names = (f"{base}.app", f"{base} Settings.app")
         for name, identifier in zip(
-            names, (title.bundle_id_game, title.bundle_id_settings), strict=False
+            names, (title.bundle_id_game, title.legacy_bundle_ids_settings[0]), strict=False
         ):
             contents = apps / name / "Contents"
             (contents / "MacOS").mkdir(parents=True)
@@ -1861,7 +1865,6 @@ class HubBackendTests(unittest.TestCase):
                     "default": "TrackMania United Forever",
                     "custom": False,
                     "game": "TrackMania United Forever.app",
-                    "settings": "TrackMania United Settings.app",
                     "editable": True,
                     "reason": None,
                 },
@@ -1881,16 +1884,18 @@ class HubBackendTests(unittest.TestCase):
             root.mkdir(parents=True)
             (root / "app-name").write_text("TMU\n")
             payload = snapshot.title_payload(tmu)
-            self.assertEqual(payload["apps"], {"game": str(game), "settings": str(settings)})
+            self.assertEqual(payload["apps"], {"game": str(game)})
             self.assertTrue(payload["state"]["gameApp"]["ready"])
-            self.assertTrue(payload["state"]["settingsApp"]["ready"])
+            self.assertEqual(payload["launcher"], {"label": "Open Launcher"})
             self.assertEqual(
                 (payload["appNames"]["name"], payload["appNames"]["custom"]), ("TMU", True)
             )
             self.assertEqual(payload["appNames"]["game"], "TMU.app")
-            self.assertEqual(payload["appNames"]["settings"], "TMU Settings.app")
+            self.assertNotIn("settings", payload["appNames"])
             removal = {item["kind"]: item["path"] for item in payload["removal"]["items"]}
             self.assertEqual(removal["game-app"], str(game))
+            # An earlier release's Settings app is still removed by an uninstall.
+            self.assertEqual(removal["settings-app"], str(settings))
 
             # A name file that is not valid: the registry names apply again.
             (root / "app-name").write_text("bad/name\n")
@@ -1964,6 +1969,130 @@ class HubBackendTests(unittest.TestCase):
                 self.assertEqual(raised.exception.code, 1)
                 self.assertTrue(stderr.getvalue().startswith("error: "), stderr.getvalue())
                 self.assertIn(message, stderr.getvalue())
+
+    def open_launcher(self, title_id="tmu", **arguments):
+        """`hub run TITLE launcher` with Popen replaced: (Popen mock, exit code, stdout, stderr)."""
+        with (
+            mock.patch.object(hub_run.subprocess, "Popen") as popen,
+            mock.patch.object(hub_run.os, "execve") as execve,
+            mock.patch("sys.stdout", new_callable=io.StringIO) as stdout,
+            mock.patch("sys.stderr", new_callable=io.StringIO) as stderr,
+            self.assertRaises(SystemExit) as raised,
+        ):
+            hub_run.run(title_id, "launcher", None, **arguments)
+        execve.assert_not_called()
+        return popen, raised.exception.code, stdout.getvalue(), stderr.getvalue()
+
+    def test_launcher_starts_the_installed_launchers_configure_detached(self):
+        home = Path(os.environ["HOME"])
+        apps = home / "Applications"
+        with mock.patch.dict(
+            os.environ,
+            TRACKMANIA_MAC_APPS_DIR=str(apps),
+            TRACKMANIA_MAC_OPERATION_FD="9",
+            TRACKMANIA_MAC_APP_OPERATION_FD="8",
+            TRACKMANIA_MAC_ROOT="/elsewhere",
+            TRACKMANIA_MAC_TITLE_GAME_EXE="Other.exe",
+            PYTHONPATH="/hub/src/python",
+            PYTHONHOME="/hub/python",
+        ):
+            self.write_apps("tmu")
+            launcher = self.write_launcher("tmu", {})
+            popen, code, stdout, _ = self.open_launcher()
+        self.assertEqual(code, 0)
+        self.assertEqual(stdout, "Opening Launcher.\n")
+        command = popen.call_args.args[0]
+        log = home / "Library/TrackManiaMacOS/logs/tmu-configure.log"
+        self.assertEqual(
+            command,
+            [
+                str(launcher / "python/bin/python3"),
+                "-m",
+                "trackmania_mac.app.launch",
+                "--alert",
+                str(launcher / "src/shell/cli/trackmania-mac"),
+                "configure",
+                str(log),
+            ],
+        )
+        options = popen.call_args.kwargs
+        self.assertEqual(options["cwd"], "/")
+        self.assertTrue(options["start_new_session"])
+        self.assertTrue(options["close_fds"])
+        for stream in ("stdin", "stdout", "stderr"):
+            self.assertEqual(options[stream], subprocess.DEVNULL)
+        env = options["env"]
+        self.assertEqual(env["TRACKMANIA_MAC_TITLE"], "tmu")
+        self.assertEqual(env["PYTHONPATH"], str(launcher / "src/python"))
+        for name in (
+            "TRACKMANIA_MAC_OPERATION_FD",
+            "TRACKMANIA_MAC_APP_OPERATION_FD",
+            "TRACKMANIA_MAC_ROOT",
+            "TRACKMANIA_MAC_TITLE_GAME_EXE",
+            "PYTHONHOME",
+        ):
+            self.assertNotIn(name, env)
+        self.assertEqual(env["TRACKMANIA_MAC_APPS_DIR"], str(apps))
+
+    def test_launcher_names_ubisoft_connect_for_a_connect_title(self):
+        with mock.patch("trackmania_mac.hub.paths.local_runtime_fallback", return_value=None):
+            self.write_apps("tm-2020")
+            self.write_launcher("tm-2020", {})
+            popen, code, stdout, _ = self.open_launcher("tm-2020")
+        self.assertEqual((code, stdout), (0, "Opening Ubisoft Connect.\n"))
+        self.assertEqual(popen.call_args.args[0][-2], "configure")
+
+    def test_an_open_launcher_is_left_as_it_is(self):
+        self.write_apps("tmu")
+        self.write_launcher("tmu", {})
+        lock = Path(os.environ["HOME"]) / "Library/TrackManiaMacOS/logs/tmu-configure.log.lock"
+        lock.parent.mkdir(parents=True)
+        with lock.open("w") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            popen, code, stdout, _ = self.open_launcher()
+        popen.assert_not_called()
+        self.assertEqual((code, stdout), (0, "Launcher is already open.\n"))
+        # Free again: it opens.
+        popen, code, _, _ = self.open_launcher()
+        popen.assert_called_once()
+
+    def test_launcher_needs_the_installed_app_and_takes_no_flags(self):
+        popen, code, _, stderr = self.open_launcher()
+        popen.assert_not_called()
+        self.assertEqual(code, 1)
+        self.assertIn("Install the TrackMania United Forever app first", stderr)
+        self.write_apps("tmu")
+        self.write_launcher("tmu", {})
+        source = Path(os.environ["HOME"])
+        for arguments, message in (
+            ({"source": str(source)}, "does not accept --source"),
+            ({"runtime": "download"}, "does not accept --runtime"),
+            ({"include_saves": True}, "does not accept --include-saves"),
+            ({"launch_options": {"--audio": "on"}}, "does not accept --window-size"),
+            ({"app_name": "X"}, "does not accept --app-name"),
+            ({"track_pack": "on"}, "does not accept --track-pack"),
+            ({"openplanet": "on"}, "does not accept --openplanet"),
+        ):
+            with self.subTest(arguments=arguments):
+                with (
+                    mock.patch.object(hub_run.subprocess, "Popen") as popen,
+                    mock.patch("sys.stderr", new_callable=io.StringIO) as stderr,
+                    self.assertRaises(SystemExit) as raised,
+                ):
+                    source_argument = arguments.pop("source", None)
+                    hub_run.run("tmu", "launcher", source_argument, **arguments)
+                popen.assert_not_called()
+                self.assertEqual(raised.exception.code, 1)
+                self.assertIn(message, stderr.getvalue())
+
+    def test_launcher_waits_for_files_of_an_earlier_release(self):
+        self.write_apps("tmu")
+        self.write_launcher("tmu", {})
+        (Path(os.environ["HOME"]) / "Library/Logs/TMNF").mkdir(parents=True)
+        popen, code, _, stderr = self.open_launcher()
+        popen.assert_not_called()
+        self.assertEqual(code, 1)
+        self.assertIn("earlier release", stderr)
 
     def test_set_defaults_runs_the_defaults_command(self):
         self.write_launcher("tmnf", {})

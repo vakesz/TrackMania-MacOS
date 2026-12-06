@@ -4,14 +4,17 @@
 `remove` builds the same plan in this process and deletes it. No other layer
 parses a plan, so no path or app metadata can be read back as an instruction.
 `preview` is the cheap read-only view the hub snapshot shows in its dialog.
+`retire-settings-app` removes only the separate Settings app an earlier
+release installed; install_app and relink-apps run it, as rename-apps does.
 
 What a title owns:
 - its prefix (`check_prefix` accepts it) and, only with include_saves, its
   default UserData folder, which is the prefix's Windows Documents folder.
   Keeping saves refuses a prefix whose game folder still holds files in a
   registry `game_save_dirs` folder instead of a link to the saves folder;
-- its two app wrappers, only when they carry our app marker (this release's
-  or an earlier one's) and this title's bundle identifier, current or earlier;
+- its Game app wrapper, and the Settings app wrapper an earlier release
+  installed beside it, only when they carry our app marker (this release's or
+  an earlier one's) and this title's bundle identifier, current or earlier;
 - its launcher support directory, cached installer, logs and extracted icon;
 - its `app-name` file (custom app names), last of all;
 - tombstones a previous, interrupted uninstall left beside any of these.
@@ -373,8 +376,16 @@ def bundle_ids(title: registry.Title, kind: str) -> set[str]:
     if kind == "game-app":
         found = {title.bundle_id_game, title.legacy_bundle_id_game}
     else:
-        found = {title.bundle_id_settings, title.legacy_bundle_id_settings}
+        found = set(title.legacy_bundle_ids_settings)
     return {identifier for identifier in found if identifier}
+
+
+def legacy_settings_app(app: Path, title: registry.Title, root: Path) -> Path | None:
+    """Where an earlier release put the title's Settings app: beside the Game
+    app APP, under the name ROOT's app-name file gives (else the registry's).
+    None for a title that never had one."""
+    name = names.effective(title, root).legacy_settings
+    return app.parent / name if name else None
 
 
 def leftover_entries(directory: Path, name: str, kind: str) -> list[Entry]:
@@ -405,11 +416,14 @@ def app_entry(
     """Remove only our complete wrapper for this title; anything else is kept.
 
     Its name is the one the title's app-name file in ROOT (the title root by
-    default) gives, else the registry's.
+    default) gives, else the registry's. A title that never had a Settings app
+    has no settings-app entry (None).
     """
     path = _plain_absolute(value, "app")
     current = names.effective(title, root if root is not None else hub_paths.title_root(title.id))
-    expected = current.game if kind == "game-app" else current.settings
+    expected = current.game if kind == "game-app" else current.legacy_settings
+    if expected is None:
+        return None
     if path.name != expected:
         raise ValueError(f"App path {path} does not end in {expected}")
     if not os.path.lexists(path):
@@ -714,7 +728,7 @@ def _leftovers(
     home: Path,
     prefix: Path,
     userdata: Path,
-    apps: typing.Sequence[Path],
+    apps: typing.Sequence[tuple[Path, str]],
     launcher: Path,
     support: Path,
     include_saves: bool,
@@ -746,7 +760,7 @@ def _leftovers(
                     managed_paths.check_prefix_saves(entry.path)
                     game_saves.check_prefix(entry.path, title)
         entries += found
-    for path, kind in ((apps[0], "game-app"), (apps[1], "settings-app")):
+    for path, kind in apps:
         parent = path.parent
         if os.path.lexists(parent) and not parent.is_symlink():
             entries += leftover_entries(parent, path.name, kind)
@@ -790,7 +804,6 @@ def plan(
     prefix: str,
     userdata: str,
     app: str,
-    settings_app: str,
     launcher: str,
     support: str,
     cache: str,
@@ -813,19 +826,19 @@ def plan(
     home = Path.home().resolve()
     root_path = _plain_absolute(root, "root") if root is not None else title_root(title, home)
     app_path = _plain_absolute(app, "app")
-    settings_path = _plain_absolute(settings_app, "app")
-    if not _same(app_path.parent, settings_path.parent) and (
-        app_path.parent.resolve() != settings_path.parent.resolve()
-    ):
-        raise ValueError("The game and settings apps must be in the same folder")
+    # An earlier release's Settings app, beside the Game app, goes too.
+    apps = [(app_path, "game-app")]
+    settings_path = legacy_settings_app(app_path, title, root_path)
+    if settings_path is not None:
+        apps.append((settings_path, "settings-app"))
     support_path = _plain_absolute(support, "support").resolve()
     cache_path = _plain_absolute(cache, "cache")
     bounds = limits(
         title, titles, home, support_path, cache_path.resolve(), app_path.parent.resolve()
     )
     entries: list[Entry] = []
-    for value, kind in ((app, "game-app"), (settings_app, "settings-app")):
-        entry = app_entry(value, title, kind, root_path)
+    for path, kind in apps:
+        entry = app_entry(str(path), title, kind, root_path)
         if entry is not None:
             entries.append(entry)
     entry = launcher_entry(launcher, support_path, title)
@@ -838,7 +851,7 @@ def plan(
         home,
         _plain_absolute(prefix, "prefix"),
         _plain_absolute(userdata, "saves"),
-        (app_path, settings_path),
+        apps,
         _plain_absolute(launcher, "launcher"),
         support_path,
         include_saves,
@@ -1035,7 +1048,10 @@ def preview(title: registry.Title, paths: TitlePaths) -> dict:
     # A mount point is kept by plan, so the dialog does not list it either.
     if os.path.lexists(paths.prefix) and owned_prefix() and not _mount_point(paths.prefix):
         add("prefix", paths.prefix)
-    for value, kind in ((paths.app, "game-app"), (paths.settings_app, "settings-app")):
+    apps = [(paths.app, "game-app")]
+    if paths.legacy_settings_app is not None:
+        apps.append((paths.legacy_settings_app, "settings-app"))
+    for value, kind in apps:
         entry = attempt(app_entry, str(value), title, kind, paths.root)
         if entry is not None and entry.verb == "remove":
             add(kind, value)
@@ -1048,7 +1064,7 @@ def preview(title: registry.Title, paths: TitlePaths) -> dict:
         Path.home(),
         paths.prefix,
         paths.userdata,
-        (paths.app, paths.settings_app),
+        apps,
         paths.launcher,
         paths.support,
         True,
@@ -1084,7 +1100,59 @@ def removable(removal: dict) -> bool:
     )
 
 
+def retire_settings_app(
+    app: str, root: str | None = None, report: typing.Callable[[str], None] | None = None
+) -> bool:
+    """Remove the separate Settings app an earlier release installed beside the
+    Game app APP, when it is ours; anything else at that path is kept and
+    reported. True when it was removed. The caller holds the app lock.
+    """
+    report = report or print
+    title, _ = load_titles()
+    root_path = (
+        _plain_absolute(root, "root") if root is not None else title_root(title, Path.home())
+    )
+    path = legacy_settings_app(_plain_absolute(app, "app"), title, root_path)
+    if path is None:
+        return False
+    entry = app_entry(str(path), title, "settings-app", root_path)
+    if entry is None:
+        return False
+    if not _printable(str(entry.path)) or not _printable(entry.reason):
+        raise ValueError(f"Unsafe path: {str(entry.path)!r}")
+    if entry.verb != "remove":
+        print(
+            f"warning: Left {entry.path} in place: {entry.reason}. "
+            "The hub opens the game's launcher now, so it is no longer needed.",
+            file=sys.stderr,
+        )
+        return False
+    if not shutil.rmtree.avoids_symlink_attacks:
+        raise RuntimeError("This Python cannot remove folders without following symlinks")
+    if not _apply(entry):
+        return False
+    report(f"Removed {entry.path}; the hub opens the game's launcher now.")
+    return True
+
+
+def _retire_main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="uninstall retire-settings-app")
+    parser.add_argument("--root", default=None)
+    parser.add_argument("app")
+    args = parser.parse_args(argv)
+    try:
+        retire_settings_app(args.app, args.root)
+    except (OSError, ValueError, RuntimeError, registry.RegistryError) as error:
+        message = str(error)
+        print(f"error: {message if _printable(message) else repr(message)}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
+    arguments = sys.argv[1:] if argv is None else argv
+    if arguments[:1] == ["retire-settings-app"]:
+        return _retire_main(arguments[1:])
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("command", choices=("plan", "remove"))
     parser.add_argument("--include-saves", action="store_true")
@@ -1092,9 +1160,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--move-game-saves", action="store_true")
     # The title root holding the app-name file; the default root without it.
     parser.add_argument("--root", default=None)
-    for name in ("prefix", "userdata", "app", "settings_app", "launcher", "support", "cache"):
+    for name in ("prefix", "userdata", "app", "launcher", "support", "cache"):
         parser.add_argument(name)
-    args = parser.parse_args(argv)
+    args = parser.parse_args(arguments)
     if args.move_game_saves and (args.command != "plan" or args.include_saves):
         parser.error("--move-game-saves only describes a plan that keeps saves")
     warnings: list[str] = []
@@ -1103,7 +1171,6 @@ def main(argv: list[str] | None = None) -> int:
             args.prefix,
             args.userdata,
             args.app,
-            args.settings_app,
             args.launcher,
             args.support,
             args.cache,

@@ -1063,10 +1063,9 @@ class ShellRelinkTests(Base):
                 self.LAYOUT[2] + "CACHE": str(data / "cache"),
             },
         )
-        for name, log in (
-            ("TrackMania Nations Forever.app", "play.log"),
-            ("TrackMania Settings.app", "configure.log"),
-        ):
+        # The Settings app of the earlier release is removed: the hub opens the launcher now.
+        self.assertFalse(os.path.lexists(self.apps / "TrackMania Settings.app"))
+        for name, log in (("TrackMania Nations Forever.app", "play.log"),):
             contents = self.apps / name / "Contents"
             # The executable is renamed and the plist names it; the old one is gone.
             wrapper = (contents / "MacOS" / markers.WRAPPER_EXECUTABLE).read_text()
@@ -1086,8 +1085,7 @@ class ShellRelinkTests(Base):
             self.assertIn(quoted(str(data / "launchers/tmnf/src/shell/cli" / cli)), wrapper)
             self.assertIn("<string>0.4.3</string>", (contents / "Info.plist").read_text())
             # Converted at the relink: this release's bundle identifier and marker only.
-            title = TITLES["tmnf"]
-            wanted = title.bundle_id_game if log == "play.log" else title.bundle_id_settings
+            wanted = TITLES["tmnf"].bundle_id_game
             self.assertIn(f"<string>{wanted}</string>", (contents / "Info.plist").read_text())
             self.assertTrue((contents / markers.APP).is_file())
             self.assertFalse(os.path.lexists(contents / legacy.MARKERS["APP"]))
@@ -1108,14 +1106,10 @@ class ShellRelinkTests(Base):
         contents = self.apps / "TrackMania Nations Forever.app/Contents"
         self.assertTrue((contents / markers.APP).is_file())
         self.assertTrue((contents / legacy.MARKERS["APP"]).is_file())
-        title = TITLES["tmnf"]
-        for name, kind in (
-            ("TrackMania Nations Forever.app", "game-app"),
-            ("TrackMania Settings.app", "settings-app"),
-        ):
-            entry = uninstall.app_entry(str(self.apps / name), title, kind)
-            self.assertEqual(entry.verb, "remove", (name, entry))
-            self.assertTrue(state._app_ready(self.apps / name), name)
+        app = self.apps / "TrackMania Nations Forever.app"
+        entry = uninstall.app_entry(str(app), TITLES["tmnf"], "game-app")
+        self.assertEqual(entry.verb, "remove", entry)
+        self.assertTrue(state._app_ready(app))
 
     def interrupted(self, command, match):
         """Run the migration with COMMAND failing on an argument ending in MATCH."""
@@ -1160,15 +1154,17 @@ class ShellRelinkTests(Base):
             (self.apps / old).rename(self.apps / new)
         result = self.run_migrate()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        for name, log in (("Mine.app", "play.log"), ("Mine Settings.app", "configure.log")):
-            contents = self.apps / name / "Contents"
-            wrapper = (contents / "MacOS" / markers.WRAPPER_EXECUTABLE).read_text()
-            self.assertIn(quoted(str(self.legacy.data / "logs" / log)), wrapper)
-            info = plistlib.loads((contents / "Info.plist").read_bytes())
-            self.assertEqual(info["CFBundleName"], name[: -len(".app")])
+        contents = self.apps / "Mine.app/Contents"
+        wrapper = (contents / "MacOS" / markers.WRAPPER_EXECUTABLE).read_text()
+        self.assertIn(quoted(str(self.legacy.data / "logs/play.log")), wrapper)
+        info = plistlib.loads((contents / "Info.plist").read_bytes())
+        self.assertEqual(info["CFBundleName"], "Mine")
+        # The Settings app at its renamed place is removed too.
+        self.assertFalse(os.path.lexists(self.apps / "Mine Settings.app"))
 
     def test_a_wrapper_using_another_launcher_is_left_alone(self):
-        wrapper = self.apps / "TrackMania Settings.app/Contents/MacOS" / legacy.WRAPPER_EXECUTABLE
+        app = "TrackMania Nations Forever.app"
+        wrapper = self.apps / app / "Contents/MacOS" / legacy.WRAPPER_EXECUTABLE
         wrapper.write_text("#!/bin/bash\npython_bin=/elsewhere/python3\n")
         result = self.run_migrate()
         self.assertEqual(result.returncode, 0, result.stderr)

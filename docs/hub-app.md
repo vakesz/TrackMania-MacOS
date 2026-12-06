@@ -7,20 +7,29 @@ containing `TrackMania Mac.app`. It embeds a SwiftUI user interface,
 shell/Python launcher payload, a relocatable CPython runtime and the title
 registry. It does not embed Wine, DirectX, game files or the app wrappers.
 
-After installing a title, the hub creates two separate installed apps for it,
-named after the game. For Nations Forever they are:
+After installing a title, the hub creates one installed app for it, named after
+the game. For Nations Forever it is **TrackMania Nations Forever**, which
+launches the game with Competition Patch and CoreMod. The hub opens it through
+macOS; it does not replace it.
 
-- **TrackMania Nations Forever** launches the game with Competition Patch and
-  CoreMod.
-- **TrackMania Settings** opens the original settings launcher. For a title
-  with Competition Patch, the launcher's Play button starts the game the same
-  way as the Game app (see `docs/runtime.md`).
+The game's own launcher (graphics, audio, player key) opens only from the hub:
+the button beside Play reads "Open Launcher" ("Open Ubisoft Connect" for
+Trackmania (2020)) and runs `trackmania-mac hub run TITLE launcher`, described
+in [Opening the launcher](#opening-the-launcher). There is no separate Settings
+app in Applications. For a title with Competition Patch, the launcher's Play
+button starts the game the same way as the Game app (see `docs/runtime.md`).
+For titles that need a serial (`requiresSerial`), the hub replaces that button
+with "Register Player Key", which opens the same launcher, and notes that the key
+is entered there before pressing Play. Once a title's `cdKey` item (below) is
+ready, the key is registered and the plain "Open Launcher" button comes back.
 
-The hub opens those app wrappers through macOS; it does not replace them.
-For titles that need a serial (`requiresSerial`), the hub replaces the Settings button
-with "Register Player Key", which opens the same Settings app, and notes that the key is
-entered there before pressing Play. Once a title's `cdKey` item (below) is ready, the
-key is registered and the plain Settings button comes back.
+Earlier releases installed a second app, the Settings app (for Nations Forever
+"TrackMania Settings", for Trackmania (2020) "Ubisoft Connect"). Repair (the
+`app` action), the move of an earlier release's files and Rename App remove it
+when it is ours: our marker and one of the title's earlier Settings bundle
+identifiers (the registry's `legacy_bundle_ids_settings`, at the name in
+`legacy_settings_app_name`), not a symlink, owned by the user. Anything else at
+that path is left in place with a warning.
 
 A title with `cd_key_in_nadeo_ini` in its registry entry (United Forever)
 also carries a `cdKey` item in `state` once its game files are installed. It is
@@ -36,7 +45,7 @@ Sunrise eXtreme has none, so it shows the label alone.
 The hub refreshes by itself, so pressing Refresh is not needed after
 registering a key: it reloads the snapshot whenever the app becomes active
 (not while an action or move is running, and at most every couple of seconds),
-and after "Register Player Key" opens the Settings app it also polls every few
+and after "Register Player Key" opens the launcher it also polls every few
 seconds, for up to 15 minutes, until the key is ready. Titles without the item,
 such as Nations Forever, are never gated. The gate is
 in the hub only; the Game app and `trackmania-mac play` don't check the key.
@@ -61,6 +70,7 @@ trackmania-mac hub run TITLE ACTION [--source ABSOLUTE_PATH] [--runtime download
 trackmania-mac hub run TITLE set-defaults [--window-size fullscreen|WxH] [--audio on|off] [--x87 on|off]
     [--resolution game|native|retina] [--frame-rate game|display|60|unlimited]
 trackmania-mac hub run TITLE rename-apps --app-name=NAME | --reset-app-name
+trackmania-mac hub run TITLE launcher
 trackmania-mac hub run TITLE import --source ABSOLUTE_PATH [--track-pack on|off]
 trackmania-mac hub run TITLE install-download
 trackmania-mac hub migrate
@@ -89,7 +99,9 @@ only way `run` sets `TRACKMANIA_MAC_TRACK_PACK`, which is never inherited from
 the hub's environment and is off when the flag is left out. `install-download`
 takes no flags: it runs `trackmania-mac import --download` (the older
 `--download-disc` still works) with the track pack on (see [Retail import](#retail-import)). `migrate` and
-`clean` are the commands that are not per title.
+`clean` are the commands that are not per title. `launcher` takes no flags and
+returns as soon as the game's launcher has been started (see
+[Opening the launcher](#opening-the-launcher)).
 
 `run`, `migrate` and `clean` print plain progress lines on stdout. They exit
 with status 0 when done, 75 while a game or another TrackMania task is running,
@@ -128,9 +140,10 @@ and `null` for the other live fields.
 - `engine`: the registry's engine name, shown on the title's page.
 - `kind`: the installer kind: `online`, `online-retail`, `online-trial`,
   `steam-copy`, `disk-image`, `archive` or `ubisoft-connect`.
-- `settingsLabel`: the name the hub shows for the title's second app, the registry's
-  `settings_app_label`, or `"Settings"` when it has none. Trackmania (2020) uses
-  `"Ubisoft Connect"`.
+- `launcher`: `{"label"}` once the Game app is ready, else `null`. `label` names the
+  button that opens the game's launcher: `"Open Launcher"`, or `"Open "` and the
+  registry's `launcher_label` when it has one (`"Open Ubisoft Connect"` for
+  Trackmania (2020)). See [Opening the launcher](#opening-the-launcher).
 - `installNotice`: `{"text", "url"}` or `null`. A notice the hub shows once, before an
   install starts (see [Trackmania (2020)](#trackmania-2020)). `url` may be `null`.
 - `openplanet`: `{"enabled": bool}` for a title that offers Openplanet, else `null`.
@@ -141,16 +154,16 @@ and `null` for the other live fields.
 - `error`: `null`, or why the entry could not be read or probed.
 - `state`: probe name to `{"ready": bool, "note": text}` (`note` is left out
   when empty) for `runtime`, `prefix`, `directx`, `renderer`, `game`,
-  `gameApp`, `settingsApp` and, once the game files are in place for a title
+  `gameApp` and, once the game files are in place for a title
   with a CD key, `cdKey`. A title of kind `ubisoft-connect` has no `directx` and no
   `renderer`; it has `connect` and, with the Openplanet choice on, `openplanet`
   instead (see [Trackmania (2020)](#trackmania-2020)).
-- `apps`: `{"game", "settings"}`, the paths of the two installed apps (empty
-  strings in an error entry).
+- `apps`: `{"game"}`, the path of the installed Game app (an empty string in an
+  error entry).
 - `removal`: what **Uninstall…** removes (see
   [Uninstalling a title](#uninstalling-a-title)).
 - `launchOptions`, `appNames`: see [Game defaults](#game-defaults) and
-  [App names](#app-names); `null` until the apps are installed, and always `null` for
+  [App names](#app-names); `null` until the Game app is installed, and always `null` for
   kind `ubisoft-connect`.
 - `actions`: the actions offered now, in order.
 
@@ -176,7 +189,7 @@ redistributed),
 then the project's own artwork as a PNG, then as an SVG (`assets/titles/<id>`).
 A title whose registry entry sets `game_icon` to `false` (TrackMania Original,
 whose executable icon is a white logo on transparency) never uses the extracted
-icon, even when one is cached, and its Game and Settings apps use the project's
+icon, even when one is cached, and its Game app uses the project's
 artwork too.
 Clients should load either format; `iconSource` only says whether the art is the
 game's own. Each title also installs its own launcher support directory,
@@ -185,23 +198,45 @@ changes what another title's apps launch.
 
 The apps run only the Python bundled in that launcher (`python/bin/python3`),
 never another `python3`. Apps installed from a source checkout have none, so
-they show an alert and exit. `gameApp` and `settingsApp` are then not ready,
-with a note saying the launcher files are incomplete.
+they show an alert and exit, as does opening the game's launcher. `gameApp` is
+then not ready, with a note saying the launcher files are incomplete.
 
 An app's launcher records the runtime it starts, `runtime/<version>` in the
 data folder, so apps installed by an earlier release keep that release's
 runtime after the hub is updated. Setting up the shared platform again puts
 this release's D9VK into the prefix, which that runtime no longer matches, so
-the apps could not start the game. `gameApp` and `settingsApp` are then not
-ready either, with a note that names both runtime versions. A launcher that
+the apps could not start the game. `gameApp` is then not ready either, with a
+note that names both runtime versions. A launcher that
 records a runtime outside the versioned folders, or whose settings cannot be
 read, is not checked this way. **Install Shared Platform** (`install-platform`)
 reinstalls a title's installed apps itself once the prefix is set up, and
 Play and **Run Checks** name the mismatch instead of reporting D9VK as missing.
 
 In both cases an imported title offers `install-apps` labelled **Repair Game
-and Settings Apps**; an online title's **Install or Repair** reinstalls the
-apps as well. **Uninstall…** stays available.
+App**; an online title's **Install or Repair** reinstalls the app as well.
+**Uninstall…** stays available. While `gameApp` is not ready, `launcher` is
+`null` and the hub offers no way to open the game's launcher.
+
+## Opening the launcher
+
+`trackmania-mac hub run TITLE launcher` opens the title's original launcher
+(the Nadeo settings launcher, or Ubisoft Connect for Trackmania (2020)). It runs
+the installed launcher's own `trackmania-mac configure` with the launcher's
+bundled Python, the way the Settings app of an earlier release did, so it uses
+the runtime and settings the Game app uses. It starts the launcher in its own
+session, detached from the hub, and exits 0 at once with "Opening LABEL."; the
+launcher's output goes to the title's configure log (`configure.log` for
+Nations Forever, `<id>-configure.log` for the others). When the launcher cannot
+start (for example a game or another task holds the prefix), it shows an alert,
+as the Game app does.
+
+It refuses, before starting anything, when the Game app is not ready (the
+snapshot's `launcher` is `null`) and while files of an earlier release wait to
+be moved. When the title's launcher is already open (its configure log is
+locked), it prints "LABEL is already open." and exits 0. It takes no flags.
+
+For a title that needs a serial, the hub starts the key watch described at the
+top of this page when it opens the launcher.
 
 Each title entry also carries `locations`, the folders the hub can show or
 open. `userdata` is the title's saves folder:
@@ -224,7 +259,8 @@ opens the saves folder.
 ## Uninstalling a title
 
 The snapshot lists an `uninstall` action for every title that left something
-behind: its prefix, its Game or Settings app, its launcher support directory,
+behind: its prefix, its Game app (or the Settings app of an earlier release),
+its launcher support directory,
 or only its saves folder. Each title entry also carries `removal`, the paths an
 uninstall would remove, so the confirmation dialog can name them:
 
@@ -244,7 +280,8 @@ full checks run when the action does.
 
 `trackmania-mac hub run TITLE uninstall` runs `trackmania-mac uninstall --yes` for
 that title. It
-removes the title's prefix, its two app wrappers (only our own, marked with
+removes the title's prefix, its Game app and any Settings app of an earlier
+release (only our own, marked with
 `.trackmania-mac-app` or an earlier release's marker, and carrying the title's
 current or earlier bundle identifier), its launcher support
 directory, its cached installer, its logs and diagnostics reports, its
@@ -302,8 +339,10 @@ every program would show as "wine". Before each Wine start that shows a window
 `.trackmania-mac-dock` in the title's prefix and sets `WINE_APP_BUNDLES` to it
 for the patched Wine. The folder holds one `<name>.app` per display name, whose
 `Contents/MacOS/wine` links to the runtime's Wine loader, and a link per
-executable (lowercased, such as `trackmania.exe`) to its app. The names are the
-title's current Game and Settings app names (so `rename-apps` applies); a
+executable (lowercased, such as `trackmania.exe`) to its app. The game shows
+under the title's current Game app name and its launcher under that name
+followed by " Launcher", such as "TrackMania Nations Forever Launcher" (so
+`rename-apps` applies to both); a
 Ubisoft Connect title also names Connect's own programs "Ubisoft Connect", and
 a Competition Patch title shows ModLoader as the game. Other programs, such as
 installers, keep "wine". The folder is part of the prefix, so uninstalling the
@@ -356,11 +395,13 @@ failure renames everything back, and an interrupted move resumes the next time
 the hub or a command runs. Old folders are removed only once they are empty.
 Locations you set with `TRACKMANIA_MAC_SUPPORT` or `TRACKMANIA_MAC_CACHE`, and a
 prefix without our marker, stay where they are. The move also converts the
-Game and Settings apps: their markers and bundle identifiers (`local.tmnf.*`)
-become `local.trackmania-mac.*`, and their executable (the process name) becomes
+Game app: its marker and bundle identifier (`local.tmnf.*`) become
+`local.trackmania-mac.*`, and its executable (the process name) becomes
 `TrackManiaMac` in place of `TMNF`; the old ones are still recognised until
-then. The apps keep using their launcher's code and runtime version until the
-next Update; only the paths they record change.
+then. The app keeps using its launcher's code and runtime version until the
+next Update; only the paths it records change. The Settings app of the earlier
+release is removed when it is ours (see the top of this page), since the hub
+opens the game's launcher now.
 
 ## Titles
 
@@ -458,10 +499,11 @@ title's Wine prefix; the player signs in there, and Connect downloads and
 updates the game. The player page is [tm-2020.md](tm-2020.md). This section
 lists what differs in the contract.
 
-**Second app.** The title's two apps are **Trackmania (2020)** and **Ubisoft
-Connect** (the registry's `settings_app_name`). The snapshot's `settingsLabel`
-is `"Ubisoft Connect"`, and the hub uses it for the button that opens the second
-app. Renaming the apps is not supported for this kind, so `appNames` is `null`.
+**Launcher.** The title's app is **Trackmania (2020)**; its launcher is Ubisoft
+Connect (the registry's `launcher_label`), so the snapshot's `launcher.label` is
+`"Open Ubisoft Connect"`. An earlier release's **Ubisoft Connect** app is
+removed like any Settings app. Renaming the app is not supported for this kind,
+so `appNames` is `null`.
 
 **Install notice.** `installNotice` carries the text of the sign-in notice and a
 link to [About the sign-in](tm-2020.md#about-the-sign-in). Before the first
@@ -489,7 +531,7 @@ exists) carries `runtimeChoice` while the runtime is missing, and `openplanetCho
 choice is on and the game is ready. `check-download` (**Check Download Server**,
 kind `verify`) is always offered. `update`, `install-platform`, `install-apps`,
 `import` and `install-download` are not offered: Connect updates the game, and
-**Install or Repair** repairs the apps. `set-defaults` and `rename-apps` are
+**Install or Repair** repairs the app. `set-defaults` and `rename-apps` are
 refused, with a message that says why, because `launchOptions` and `appNames` are
 `null`. `hub run TITLE openplanet` and `hub run TITLE check-download` take no
 flags.
@@ -834,39 +876,38 @@ controllers from the game.
 
 ### App names
 
-Each title entry carries `appNames`, the names of its installed Game and
-Settings apps, or `null` unless both apps are installed:
+Each title entry carries `appNames`, the name of its installed Game app, or
+`null` unless the Game app is installed:
 
 ```json
 "appNames": {"name": "TMU", "default": "TrackMania United Forever", "custom": true,
-             "game": "TMU.app", "settings": "TMU Settings.app", "editable": true, "reason": null}
+             "game": "TMU.app", "editable": true, "reason": null}
 ```
 
 `name` is the Game app's name without `.app` and `default` the registry's.
 `custom` is `true` when the title's `app-name` file sets the names, including a
 file that is not valid. `editable` follows the same rule as
-`launchOptions.editable`, and `reason` says why the apps can't be renamed, or
+`launchOptions.editable`, and `reason` says why the app can't be renamed, or
 that a recorded name is not valid and should be reset. The snapshot does not
 say whether the game is running; the hub disables renaming while it is.
 
 `trackmania-mac hub run TITLE rename-apps --app-name=NAME` runs
-`trackmania-mac rename-apps --name=NAME` for that title, which names the apps
-`NAME.app` and `NAME Settings.app`. `--reset-app-name` runs
-`trackmania-mac rename-apps --reset`, which gives them the registry's names
-again; a name equal to the registry's (ignoring case) counts as a reset. A name
+`trackmania-mac rename-apps --name=NAME` for that title, which names the Game
+app `NAME.app`, after removing a Settings app of an earlier release.
+`--reset-app-name` runs `trackmania-mac rename-apps --reset`, which gives it the
+registry's name again; a name equal to the registry's (ignoring case) counts as a reset. A name
 is trimmed and must be at most 64 characters, must not contain `/`, `:` or
 control characters, must not start with a dot and must not end in `.app`. It
 can't be a name another title's apps have or would have, or the name of
 anything else already in the apps folder. The command holds the title's prefix
 lock and the app lock, so it exits with status 75 while the game runs.
 
-The apps are moved, not written again, so a Dock item usually keeps working;
-then their bundle names and the paths the launcher records are updated. The
+The app is moved, not written again, so a Dock item usually keeps working;
+then its bundle name and the path the launcher records are updated. The
 name is kept in `games/<id>/app-name` in the data folder, one line. Reinstalling
-the apps or Update writes them under that name, and uninstalling the title
-removes the file after the apps. A `TRACKMANIA_MAC_APP` or
-`TRACKMANIA_MAC_SETTINGS_APP` set in the environment ignores the file, and
-`rename-apps` then refuses to run.
+the app or Update writes it under that name, and uninstalling the title
+removes the file after the app. A `TRACKMANIA_MAC_APP` set in the environment
+ignores the file, and `rename-apps` then refuses to run.
 
 ## Packaging and signing
 

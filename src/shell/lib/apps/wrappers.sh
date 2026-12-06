@@ -14,7 +14,7 @@ readonly APP_MARKER=.trackmania-mac-app
 readonly WRAPPER_EXECUTABLE=TrackManiaMac
 # Settings an installed launcher records in config/installation.sh, in order.
 readonly LAUNCHER_SETTINGS=(TRACKMANIA_MAC_TITLE TRACKMANIA_MAC_ROOT TRACKMANIA_MAC_PREFIX TRACKMANIA_MAC_USERDATA TRACKMANIA_MAC_SUPPORT TRACKMANIA_MAC_RUNTIME
-  TRACKMANIA_MAC_LAUNCHER TRACKMANIA_MAC_APP TRACKMANIA_MAC_SETTINGS_APP TRACKMANIA_MAC_WINDOW_SIZE TRACKMANIA_MAC_AUDIO TRACKMANIA_MAC_X87 TRACKMANIA_MAC_RENDERER
+  TRACKMANIA_MAC_LAUNCHER TRACKMANIA_MAC_APP TRACKMANIA_MAC_WINDOW_SIZE TRACKMANIA_MAC_AUDIO TRACKMANIA_MAC_X87 TRACKMANIA_MAC_RENDERER
   TRACKMANIA_MAC_RESOLUTION TRACKMANIA_MAC_FRAME_RATE)
 
 # publish_file TEMP DEST — atomic rename of a file staged next to DEST.
@@ -166,9 +166,20 @@ keep_launcher_python() {
   say "Keeping the launcher's bundled Python."
 }
 
+# retire_settings_app — remove the separate Settings app an earlier release
+# installed beside the Game app, when it is ours (the check uninstall uses);
+# the hub opens the game's launcher instead (`hub run TITLE launcher`). Anything
+# else at that path is kept with a warning. Call it holding the app lock.
+retire_settings_app() {
+  TRACKMANIA_MAC_TITLE="$TRACKMANIA_MAC_TITLE" TRACKMANIA_MAC_TITLES_DIR="$TRACKMANIA_MAC_TITLES_DIR" \
+    trackmania_mac_python -m trackmania_mac.guard.uninstall retire-settings-app --root "$TRACKMANIA_MAC_ROOT" \
+    "$TRACKMANIA_MAC_APP" \
+    || warn "Could not remove the Settings app of an earlier release; remove it from Applications yourself."
+}
+
 install_app() {
   local staging setting value cleanup previous=""
-  local game_name settings_name game_id settings_id app_icon
+  local game_name game_id app_icon
   if test "${TRACKMANIA_MAC_APP_OPERATION_FD+x}" != x; then
     trackmania_mac_python -m trackmania_mac.guard.operation_guard app-run "$TRACKMANIA_MAC_PREFIX" \
       /bin/bash "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/cli/trackmania-mac" app
@@ -178,10 +189,9 @@ install_app() {
     || die "Invalid app operation lock."
   validate_managed_layout || die "Unsafe installation layout."
   trackmania_mac_python -m trackmania_mac.guard.managed_paths app-layout \
-    "$TRACKMANIA_MAC_APP" "$TRACKMANIA_MAC_SETTINGS_APP" "$TRACKMANIA_MAC_LAUNCHER" \
-    || die "Game, Settings and launcher need separate, non-overlapping destinations."
+    "$TRACKMANIA_MAC_APP" "$TRACKMANIA_MAC_LAUNCHER" \
+    || die "The Game app and the launcher need separate, non-overlapping destinations."
   check_app_target "$TRACKMANIA_MAC_APP"
-  check_app_target "$TRACKMANIA_MAC_SETTINGS_APP"
   # Refresh the cached game icon before anything is replaced.
   ensure_title_icon || warn "Could not extract the game icon for $TRACKMANIA_MAC_TITLE; using the bundled artwork."
   is_safe_managed_path "$TRACKMANIA_MAC_LAUNCHER" || die "Unsafe launcher path: $TRACKMANIA_MAC_LAUNCHER"
@@ -201,7 +211,7 @@ install_app() {
     # when that is a real directory of Python 3.12 or newer.
     keep_launcher_python "$staging"
     test -x "${staging}/python/bin/python3" \
-      || warn "This copy has no bundled Python, so the Game and Settings apps it installs cannot start. Install the apps from the TrackMania Mac hub app instead."
+      || warn "This copy has no bundled Python, so the Game app it installs cannot start, nor can the hub open the game's launcher. Install the app from the TrackMania Mac hub app instead."
     # printf %q keeps spaces, apostrophes and shell metacharacters literal.
     for setting in "${LAUNCHER_SETTINGS[@]}"; do
       value="$(launch_setting_value "$setting" "$previous")"
@@ -231,12 +241,10 @@ install_app() {
     rm -rf -- "${previous:-/nonexistent}"
   )
   game_name="$(basename "$TRACKMANIA_MAC_APP" .app)"
-  settings_name="$(basename "$TRACKMANIA_MAC_SETTINGS_APP" .app)"
-  # Bundle identifiers live in the title registry (via trackmania_mac_load_title).
+  # The bundle identifier lives in the title registry (via trackmania_mac_load_title).
   game_id="$TRACKMANIA_MAC_TITLE_BUNDLE_ID_GAME"
-  settings_id="$TRACKMANIA_MAC_TITLE_BUNDLE_ID_SETTINGS"
-  test -n "$game_id" && test -n "$settings_id" \
-    || die "Title $TRACKMANIA_MAC_TITLE has no bundle identifiers in ${TRACKMANIA_MAC_TITLES_DIR}/${TRACKMANIA_MAC_TITLE}.json"
+  test -n "$game_id" \
+    || die "Title $TRACKMANIA_MAC_TITLE has no bundle identifier in ${TRACKMANIA_MAC_TITLES_DIR}/${TRACKMANIA_MAC_TITLE}.json"
   app_icon="$(resolve_app_icon)"
   # The temporary icon goes when the subshell ends, even if write_app dies.
   (
@@ -245,8 +253,9 @@ install_app() {
       trap "rm -f -- $(printf %q "$app_icon")" EXIT
     fi
     write_app "$TRACKMANIA_MAC_APP" "$game_name" play "$game_id" "$app_icon"
-    write_app "$TRACKMANIA_MAC_SETTINGS_APP" "$settings_name" configure "$settings_id" "$app_icon"
   ) || exit 1
+  # Only the Game app goes in Applications; the hub opens the game's launcher.
+  retire_settings_app
 }
 
 # --- Relinking after trackmania-mac migrate -------------------------------------------
@@ -586,11 +595,14 @@ rewrite_wrapper() {
 }
 
 # relink_apps — the relink-apps command. Per title: the launcher's recorded
-# paths, then its two wrappers. A later per-title conversion step belongs here.
+# paths, then its Game app wrapper; the Settings app an earlier release
+# installed is removed. A later per-title conversion step belongs here.
 relink_apps() {
   local entry_points module cli
   test -n "${TRACKMANIA_MAC_RELOCATION_MAP:-}" || die "relink-apps only runs inside trackmania-mac migrate."
   trackmania_mac_python -m trackmania_mac.guard.operation_guard app-lock-held - || die "Invalid app operation lock."
+  # Whatever state the launcher is in: the hub opens the game's launcher now.
+  retire_settings_app
   test -d "$TRACKMANIA_MAC_LAUNCHER" && test ! -L "$TRACKMANIA_MAC_LAUNCHER" \
     && has_marker "$TRACKMANIA_MAC_LAUNCHER" "$LAUNCHER_MARKER" "$LEGACY_LAUNCHER_MARKER" || return 0
   relink_launcher_config "${TRACKMANIA_MAC_LAUNCHER}/config/installation.sh" || return 0
@@ -602,8 +614,6 @@ relink_apps() {
   # Old wrappers become this release's: bundle identifier and marker included.
   relink_wrapper "$TRACKMANIA_MAC_APP" play "$TRACKMANIA_MAC_TITLE_BUNDLE_ID_GAME" "$module" "$cli" \
     "$TRACKMANIA_MAC_TITLE_LEGACY_BUNDLE_ID_GAME"
-  relink_wrapper "$TRACKMANIA_MAC_SETTINGS_APP" configure "$TRACKMANIA_MAC_TITLE_BUNDLE_ID_SETTINGS" "$module" "$cli" \
-    "$TRACKMANIA_MAC_TITLE_LEGACY_BUNDLE_ID_SETTINGS"
 }
 
 # --- Game defaults -------------------------------------------------------------
@@ -673,13 +683,14 @@ launcher_defaults() {
   say "The new settings apply the next time the game starts."
 }
 
-# --- Renaming the apps ---------------------------------------------------------
-# trackmania-mac rename-apps NAME|--name=NAME|--reset gives this title's Game and
-# Settings apps the names NAME gives ("NAME" and "NAME Settings"), or the
-# registry's again. The hub runs it through `hub run TITLE rename-apps`.
-# src/python/trackmania_mac/guard/app_rename.py checks and moves the apps and
-# records the name in the title's app-name file; this shell only takes the locks
-# and brings the bundles and the launcher's recorded paths up to date.
+# --- Renaming the app ----------------------------------------------------------
+# trackmania-mac rename-apps NAME|--name=NAME|--reset gives this title's Game app
+# the name NAME gives, or the registry's again. The hub runs it through
+# `hub run TITLE rename-apps`. src/python/trackmania_mac/guard/app_rename.py
+# checks and moves the app and records the name in the title's app-name file;
+# this shell only takes the locks, removes the Settings app of an earlier
+# release first (it would keep its old name), and brings the bundle and the
+# launcher's recorded path up to date.
 
 # parse_rename_apps ARGS — set RENAME_APPS_ARGUMENT to the guard's --name=NAME
 # or --reset, or die. The name itself is checked by the guard.
@@ -698,7 +709,7 @@ parse_rename_apps() {
 # running game blocks it) and the app lock install_app takes.
 rename_apps() {
   local config="${TRACKMANIA_MAC_LAUNCHER}/config/installation.sh" entry_points module cli result
-  local _trackmania_mac_renamed_app="" _trackmania_mac_renamed_settings_app="" _trackmania_mac_renamed=""
+  local _trackmania_mac_renamed_app="" _trackmania_mac_renamed=""
   if test "${TRACKMANIA_MAC_APP_OPERATION_FD+x}" != x; then
     trackmania_mac_python -m trackmania_mac.guard.operation_guard app-run "$TRACKMANIA_MAC_PREFIX" \
       /bin/bash "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/cli/trackmania-mac" rename-apps "$@"
@@ -719,26 +730,23 @@ rename_apps() {
   entry_points="$(launcher_entry_points "$TRACKMANIA_MAC_LAUNCHER")" \
     || die "The $TRACKMANIA_MAC_TITLE_NAME apps are from a release too old to rename; reinstall them from the hub."
   IFS=$'\t' read -r module cli <<<"$entry_points"
+  retire_settings_app
   result="$(TRACKMANIA_MAC_TITLE="$TRACKMANIA_MAC_TITLE" TRACKMANIA_MAC_TITLES_DIR="$TRACKMANIA_MAC_TITLES_DIR" \
     trackmania_mac_python -m trackmania_mac.guard.app_rename rename "$TRACKMANIA_MAC_ROOT" \
-    "$TRACKMANIA_MAC_APP" "$TRACKMANIA_MAC_SETTINGS_APP" "$RENAME_APPS_ARGUMENT")" \
+    "$TRACKMANIA_MAC_APP" "$RENAME_APPS_ARGUMENT")" \
     || exit 1
-  # The guard prints shell-quoted assignments of these three names only.
+  # The guard prints shell-quoted assignments of these two names only.
   eval "$result"
-  test -n "$_trackmania_mac_renamed_app" && test -n "$_trackmania_mac_renamed_settings_app" \
-    || die "The rename did not report the new app paths."
+  test -n "$_trackmania_mac_renamed_app" || die "The rename did not report the new app path."
   if test "$_trackmania_mac_renamed" != 1; then
-    say "The apps are already named $(basename "$_trackmania_mac_renamed_app" .app)."
+    say "The app is already named $(basename "$_trackmania_mac_renamed_app" .app)."
     return 0
   fi
-  # The apps work from here on: a bundle name or recorded path left behind only
-  # looks wrong, and the next reinstall of the apps replaces it.
+  # The app works from here on: a bundle name or recorded path left behind only
+  # looks wrong, and the next reinstall of the app replaces it.
   (rewrite_wrapper "$_trackmania_mac_renamed_app" play "$TRACKMANIA_MAC_TITLE_BUNDLE_ID_GAME" "$module" "$cli" >/dev/null) \
     || warn "Could not update the name inside $_trackmania_mac_renamed_app."
-  (rewrite_wrapper "$_trackmania_mac_renamed_settings_app" configure "$TRACKMANIA_MAC_TITLE_BUNDLE_ID_SETTINGS" \
-    "$module" "$cli" >/dev/null) \
-    || warn "Could not update the name inside $_trackmania_mac_renamed_settings_app."
-  update_launcher_config "$config" APP "$_trackmania_mac_renamed_app" SETTINGS_APP "$_trackmania_mac_renamed_settings_app" \
-    || warn "Could not record the new app paths in $config. Reinstall the apps from the hub."
-  say "Renamed the apps to $(basename "$_trackmania_mac_renamed_app" .app) and $(basename "$_trackmania_mac_renamed_settings_app" .app)."
+  update_launcher_config "$config" APP "$_trackmania_mac_renamed_app" \
+    || warn "Could not record the new app path in $config. Reinstall the app from the hub."
+  say "Renamed the app to $(basename "$_trackmania_mac_renamed_app" .app)."
 }

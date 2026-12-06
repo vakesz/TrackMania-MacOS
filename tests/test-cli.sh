@@ -226,7 +226,7 @@ release_prefix() {
 : >"$CALL_LOG"
 help_output="$("${PROJECT_DIR}/src/shell/cli/trackmania-mac" help)"
 grep -q 'directx.*June 2010 DirectX runtime' <<<"$help_output"
-grep -q 'rename-apps.*Rename the game and settings apps' <<<"$help_output"
+grep -q 'rename-apps.*Rename the game app' <<<"$help_output"
 
 doctor_status=0
 : >"$CALL_LOG"
@@ -298,7 +298,7 @@ if mismatch_output="$("${PROJECT_DIR}/src/shell/cli/trackmania-mac" play-vanilla
   echo "play-vanilla unexpectedly succeeded with another runtime's D9VK" >&2
   exit 1
 fi
-grep -q 'the Wine prefix was set up for runtime 999.0.0. Open the TrackMania Mac hub and repair the Game and Settings apps' <<<"$mismatch_output"
+grep -q 'the Wine prefix was set up for runtime 999.0.0. Open the TrackMania Mac hub and repair the Game app' <<<"$mismatch_output"
 cp "${TRACKMANIA_MAC_SUPPORT}/runtime/0.0.1/lib/d9vk/d3d9.dll" "$PREFIX_D9VK"
 mismatch_output="$("${PROJECT_DIR}/src/shell/cli/trackmania-mac" play-vanilla 2>&1)" || true
 grep -q 'set up for runtime 0.0.1. Open the TrackMania Mac hub and set up the shared platform again' <<<"$mismatch_output"
@@ -515,11 +515,17 @@ if "${PROJECT_DIR}/src/shell/cli/trackmania-mac" nonsense >/dev/null 2>&1; then
 fi
 
 : >"$CALL_LOG"
+# A Settings app an earlier release installed is removed; the hub opens the launcher now.
+SETTINGS_APP="${FAKE_HOME}/Applications/TrackMania Settings.app"
+mkdir -p "${SETTINGS_APP}/Contents/MacOS"
+touch "${SETTINGS_APP}/Contents/.trackmania-mac-app"
+printf '<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>local.trackmania-mac.settings</string></dict></plist>\n' \
+  >"${SETTINGS_APP}/Contents/Info.plist"
 "${PROJECT_DIR}/src/shell/cli/trackmania-mac" app >/dev/null 2>&1
 test -x "${TRACKMANIA_MAC_APP}/Contents/MacOS/TrackManiaMac"
+test ! -e "$SETTINGS_APP"
 grep -Fq '<key>CFBundleIconFile</key><string>AppIcon</string>' "${TRACKMANIA_MAC_APP}/Contents/Info.plist"
 test ! -e "${TRACKMANIA_MAC_APP}/Contents/Resources/AppIcon.icns"  # the fake executable has no icon
-test -x "${FAKE_HOME}/Applications/TrackMania Settings.app/Contents/MacOS/TrackManiaMac"
 if grep -Fq "$PROJECT_DIR" "${TRACKMANIA_MAC_APP}/Contents/MacOS/TrackManiaMac"; then
   echo 'Installed app still depends on the checkout' >&2; exit 1
 fi
@@ -604,7 +610,7 @@ for arguments in '' 'Mine'; do
   rename_output="$("${PROJECT_DIR}/src/shell/cli/trackmania-mac" rename-apps $arguments 2>&1)" || rename_status=$?
   test "$rename_status" = 1 || { echo "rename-apps $arguments exited $rename_status" >&2; exit 1; }
 done
-grep -Fq 'keep those names' <<<"$rename_output"
+grep -Fq 'the app keeps that name' <<<"$rename_output"
 test ! -e "${FAKE_ROOT}/app-name"
 release_prefix
 grep -Fxq "$(config_setting TRACKMANIA_MAC_AUDIO on)" "$LAUNCHER_CONFIG"
@@ -614,7 +620,6 @@ grep -Fxq "$(config_setting TRACKMANIA_MAC_AUDIO on)" "$LAUNCHER_CONFIG"
 OTHER_ROOT="${FAKE_DATA}/games/tmu"
 OTHER_SAVES="${FAKE_DATA}/saves/tmu"
 FAKE_LOGS="${FAKE_DATA}/logs"
-SETTINGS_APP="${FAKE_HOME}/Applications/TrackMania Settings.app"
 mkdir -p "${OTHER_ROOT}/prefix" "${OTHER_SAVES}/TmForever" "${TRACKMANIA_MAC_USERDATA}/TmForever" "$FAKE_LOGS" "$TRACKMANIA_MAC_CACHE"
 printf 'tmu:1\n' >"${OTHER_ROOT}/prefix/.trackmania-mac-prefix"
 printf 'other save' >"${OTHER_SAVES}/TmForever/save"
@@ -624,10 +629,9 @@ printf 'installer' >"${TRACKMANIA_MAC_CACHE}/tmnationsforever_setup.exe"
 printf 'log' >"${FAKE_LOGS}/play.log"
 printf 'log' >"${FAKE_LOGS}/tmu-play.log"
 test -d "${TRACKMANIA_MAC_SUPPORT}/launchers/tmnf"
-test -d "$SETTINGS_APP"
 : >"$CALL_LOG"
 uninstall_output="$("${PROJECT_DIR}/src/shell/cli/trackmania-mac" uninstall --yes)"
-for removed in "$FAKE_PREFIX" "$TRACKMANIA_MAC_APP" "$SETTINGS_APP" "${TRACKMANIA_MAC_SUPPORT}/launchers/tmnf" \
+for removed in "$FAKE_PREFIX" "$TRACKMANIA_MAC_APP" "${TRACKMANIA_MAC_SUPPORT}/launchers/tmnf" \
   "${TRACKMANIA_MAC_CACHE}/tmnationsforever_setup.exe" "${FAKE_LOGS}/play.log"; do
   if test -e "$removed"; then echo "uninstall left $removed" >&2; exit 1; fi
 done
@@ -856,7 +860,7 @@ expect_refusal 'Trackmania (2020) brings its own DirectX; nothing to install her
 expect_refusal 'Trackmania (2020) starts through Ubisoft Connect; use play.' tm2020 "$cli" play-vanilla
 expect_refusal 'Ubisoft Connect downloads Trackmania (2020); there is nothing to import.' tm2020 "$cli" import
 expect_refusal 'Trackmania (2020) has no launch defaults here; change them in the game.' tm2020 "$cli" defaults --audio off
-expect_refusal 'Renaming the Trackmania (2020) apps is not supported yet.' tm2020 "$cli" rename-apps Speed
+expect_refusal 'Renaming the Trackmania (2020) app is not supported yet.' tm2020 "$cli" rename-apps Speed
 expect_refusal 'Trackmania (2020) is set up with install.' tm2020 "$cli" setup
 test ! -e "$CONNECT_LOCK"
 expect_refusal 'TrackMania Nations Forever does not download through Ubisoft Connect.' "$cli" check-download

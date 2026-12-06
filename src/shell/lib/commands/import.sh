@@ -277,7 +277,7 @@ finish_import() {
     apply_track_pack || warn "Could not add the community tracks; import the game again to retry."
   fi
   ensure_title_icon || warn "Could not extract the game icon for the hub."
-  say "$TRACKMANIA_MAC_TITLE game files are installed. Use the hub to install its Game and Settings apps."
+  say "$TRACKMANIA_MAC_TITLE game files are installed. Use the hub to install its Game app."
 }
 
 # import_game_archive ARCHIVE — archive titles: unpack the player's game archive

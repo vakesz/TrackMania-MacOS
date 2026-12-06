@@ -7,7 +7,8 @@ final class TitleCommandTests: XCTestCase {
     private let verify = HubAction(id: "verify", label: "Verify", kind: .verify)
     private let uninstall = HubAction(id: "uninstall", label: "Uninstall…", kind: .destructive)
     private let names = HubAppNames(name: "TMU", defaultName: "TrackMania United Forever")
-    private let apps = HubApps(game: "/Apps/Game.app", settings: "/Apps/Settings.app")
+    private let apps = HubApps(game: "/Apps/Game.app")
+    private let launcher = HubLauncher(label: "Open Launcher")
 
     private func model() throws -> HubViewModel {
         let name = "TitleCommandTests-\(UUID().uuidString)"
@@ -18,22 +19,22 @@ final class TitleCommandTests: XCTestCase {
     }
 
     private func playable(sessionActive: Bool = false, error: String? = nil) -> HubTitle {
-        HubTitle(id: "t", name: "T", error: error, locations: HubLocations(gameDir: "/g"),
+        HubTitle(id: "t", name: "T", launcher: launcher, error: error, locations: HubLocations(gameDir: "/g"),
                  sessionActive: sessionActive,
-                 state: HubInstallationState(game: true, gameApp: true, settingsApp: true), apps: apps,
+                 state: HubInstallationState(game: true, gameApp: true), apps: apps,
                  actions: [install, verify, uninstall], appNames: names)
     }
 
     func testPlayableMenuGroups() {
         let menu = playable().menu(locationExists: true)
-        XCTAssertEqual(menu.main, [.play, .openSettings])
+        XCTAssertEqual(menu.main, [.play, .openLauncher])
         XCTAssertEqual(menu.setup, [.action(install)])
         XCTAssertEqual(menu.maintenance, [.action(verify), .renameApps])
         XCTAssertEqual(menu.destructive, [.action(uninstall)])
         XCTAssertEqual(menu.moreGroups, [[.action(install)],
                                          [.action(verify), .renameApps, .showInFinder, .openLogsFolder],
                                          [.action(uninstall)]])
-        XCTAssertEqual(menu.menuGroups.first, [.play, .openSettings])
+        XCTAssertEqual(menu.menuGroups.first, [.play, .openLauncher])
         XCTAssertEqual(menu.menuGroups[1], [.showInFinder])
         XCTAssertEqual(menu.contextGroups.first, [.play])
         XCTAssertEqual(menu.menuGroups.last, [.action(uninstall)])
@@ -56,15 +57,17 @@ final class TitleCommandTests: XCTestCase {
         XCTAssertFalse(HubTitle(id: "t", name: "T").menu(locationExists: true).maintenance.contains(.renameApps))
     }
 
-    func testSettingsCommand() {
-        XCTAssertNil(HubTitle(id: "t", name: "T").settingsCommand)
-        XCTAssertEqual(playable().settingsCommand, .openSettings)
-        var state = HubInstallationState(game: true, gameApp: true, settingsApp: true)
+    func testLauncherCommand() {
+        XCTAssertNil(HubTitle(id: "t", name: "T").launcherCommand)
+        XCTAssertEqual(playable().launcherCommand, .openLauncher)
+        var state = HubInstallationState(game: true, gameApp: true)
         state.cdKey = HubProbe(ready: false)
-        let keyless = HubTitle(id: "t", name: "T", requiresSerial: true, state: state)
-        XCTAssertEqual(keyless.settingsCommand, .registerKey)
+        let keyless = HubTitle(id: "t", name: "T", launcher: launcher, requiresSerial: true, state: state)
+        XCTAssertEqual(keyless.launcherCommand, .registerKey)
+        // Without a launcher (the Game app is missing) there is nothing to register the key in.
+        XCTAssertNil(HubTitle(id: "t", name: "T", requiresSerial: true, state: state).launcherCommand)
         XCTAssertEqual(TitleCommand.registerKey.label, HubUIText.registerKeyButton)
-        XCTAssertEqual(TitleCommand.openSettings.label, "Open Settings App")
+        XCTAssertEqual(TitleCommand.openLauncher.label, "Open Launcher")
         XCTAssertFalse(HubViewModel.isEnabled(.play, for: keyless, busy: false, pendingOpens: []))
         XCTAssertEqual(HubViewModel.help(.play, for: keyless), HubUIText.cdKeyRequired)
     }
@@ -102,8 +105,10 @@ final class TitleCommandTests: XCTestCase {
         XCTAssertTrue(enabled(.play, false, []))
         XCTAssertFalse(enabled(.play, true, []))
         XCTAssertFalse(enabled(.play, false, [apps.game]))
-        XCTAssertTrue(enabled(.openSettings, false, [apps.game]))
-        XCTAssertFalse(enabled(.openSettings, false, [apps.settings]))
+        XCTAssertTrue(enabled(.openLauncher, false, [apps.game]))
+        XCTAssertFalse(enabled(.openLauncher, false, [HubViewModel.launcherOpenKey("t")]))
+        XCTAssertFalse(enabled(.openLauncher, true, []))
+        XCTAssertFalse(HubViewModel.isEnabled(.openLauncher, for: HubTitle(id: "t", name: "T"), busy: false, pendingOpens: []))
         XCTAssertFalse(enabled(.action(verify), true, []))
         XCTAssertTrue(enabled(.renameApps, false, []))
         XCTAssertFalse(enabled(.renameApps, true, []))
@@ -200,13 +205,14 @@ final class PrimaryControlTests: XCTestCase {
     private let uninstall = HubAction(id: "uninstall", label: "Uninstall…", kind: .destructive)
     private let apps = HubAction(id: "apps", label: "Create Apps", primary: true, kind: .apps)
     private let reinstall = HubAction(id: "install", label: "Reinstall", kind: .install)
-    private let appPaths = HubApps(game: "/Apps/Game.app", settings: "/Apps/Settings.app")
+    private let appPaths = HubApps(game: "/Apps/Game.app")
+    private let launcher = HubLauncher(label: "Open Launcher")
 
     func testFullyInstalledNationsForeverPlays() {
-        let title = HubTitle(id: "tmnf", name: "N", state: HubInstallationState(game: true, gameApp: true, settingsApp: true),
+        let title = HubTitle(id: "tmnf", name: "N", launcher: launcher, state: HubInstallationState(game: true, gameApp: true),
                              apps: appPaths, actions: [reinstall, uninstall])
         XCTAssertEqual(title.primaryControl, .play)
-        XCTAssertEqual(title.menu(locationExists: true).main, [.play, .openSettings])
+        XCTAssertEqual(title.menu(locationExists: true).main, [.play, .openLauncher])
     }
 
     func testPartlyInstalledNationsForeverLeadsWithItsPrimaryAction() {
@@ -224,19 +230,16 @@ final class PrimaryControlTests: XCTestCase {
         XCTAssertEqual(title.menu(locationExists: true).main, [.action(apps)])
     }
 
-    func testOnlyATitleWithoutAPrimaryActionHandsOverToSettings() {
-        let ready = HubInstallationState(settingsApp: true)
-        let title = HubTitle(id: "c", name: "C", state: ready, apps: appPaths, actions: [reinstall, uninstall])
+    func testOnlyATitleWithoutAPrimaryActionHandsOverToTheLauncher() {
+        let title = HubTitle(id: "c", name: "C", launcher: launcher, apps: appPaths, actions: [reinstall, uninstall])
         XCTAssertNil(title.primaryControl)
-        XCTAssertEqual(title.menu(locationExists: false).main, [.openSettings])
+        XCTAssertEqual(title.menu(locationExists: false).main, [.openLauncher])
     }
 
-    func testSettingsLabelNamesTheButtonAndMenuItem() {
-        let plain = HubTitle(id: "t", name: "T")
-        XCTAssertEqual(plain.settingsButtonLabel, "Settings")
-        XCTAssertEqual(TitleCommand.openSettings.label(for: plain), "Open Settings App")
-        let connect = HubTitle(id: "c", name: "C", settingsLabel: "Ubisoft Connect")
-        XCTAssertEqual(connect.settingsButtonLabel, "Open Ubisoft Connect")
-        XCTAssertEqual(TitleCommand.openSettings.label(for: connect), "Open Ubisoft Connect")
+    func testLauncherLabelNamesTheButtonAndMenuItem() {
+        XCTAssertEqual(TitleCommand.openLauncher.label(for: HubTitle(id: "t", name: "T")), "Open Launcher")
+        let connect = HubTitle(id: "c", name: "C", launcher: HubLauncher(label: "Open Ubisoft Connect"))
+        XCTAssertEqual(TitleCommand.openLauncher.label(for: connect), "Open Ubisoft Connect")
+        XCTAssertEqual(TitleCommand.registerKey.label(for: connect), HubUIText.registerKeyButton)
     }
 }

@@ -3,13 +3,13 @@ import AppKit
 /// Something any surface (detail page, Game menu, sidebar context menu, Dock menu) can do to a
 /// title. Hub actions come from the snapshot; the others are the hub's own.
 enum TitleCommand: Equatable, Identifiable {
-    case play, openSettings, registerKey, showInFinder, renameApps, openLogsFolder
+    case play, openLauncher, registerKey, showInFinder, renameApps, openLogsFolder
     case action(HubAction)
 
     var id: String {
         switch self {
         case .play: "play"
-        case .openSettings: "open-settings"
+        case .openLauncher: "open-launcher"
         case .registerKey: "register-key"
         case .showInFinder: "show-in-finder"
         case .renameApps: "rename-apps"
@@ -18,22 +18,24 @@ enum TitleCommand: Equatable, Identifiable {
         }
     }
 
-    /// The menu item text. The detail page's Settings button keeps its shorter label.
+    /// The menu item text; `label(for:)` names the launcher after the title's own.
     var label: String {
         switch self {
         case .play: String(localized: "Play")
-        case .openSettings: String(localized: "Open Settings App")
+        case .openLauncher: String(localized: "Open Launcher")
         case .registerKey: HubUIText.registerKeyButton
         case .showInFinder: String(localized: "Show in Finder")
-        case .renameApps: String(localized: "Rename Apps…")
+        case .renameApps: String(localized: "Rename App…")
         case .openLogsFolder: String(localized: "Open Logs Folder")
         case let .action(action): action.label
         }
     }
 
-    /// The menu item text for a title; the Settings app item is named after the title's own app.
+    /// The menu item text for a title; the launcher item uses the backend's label, such as
+    /// "Open Ubisoft Connect".
     func label(for title: HubTitle) -> String {
-        self == .openSettings ? title.openSettingsMenuLabel : label
+        if self == .openLauncher, let launcher = title.launcher { return launcher.label }
+        return label
     }
 
     var isDestructive: Bool {
@@ -44,12 +46,12 @@ enum TitleCommand: Equatable, Identifiable {
 
 /// A title's commands in the order every menu lists them.
 struct TitleMenu: Equatable {
-    /// Play or the primary action, then Register Player Key or Open Settings App.
+    /// Play or the primary action, then Register Player Key or Open Launcher.
     var main: [TitleCommand] = []
     /// True when the install location exists on disk.
     var showsInFinder = false
     var setup: [TitleCommand] = []
-    /// Maintenance actions, then Rename Apps… when the title reports app names.
+    /// Maintenance actions, then Rename App… when the title reports app names.
     var maintenance: [TitleCommand] = []
     var destructive: [TitleCommand] = []
 
@@ -67,7 +69,7 @@ struct TitleMenu: Equatable {
         return [first, finder, setup, maintenance + [.openLogsFolder], destructive]
     }
 
-    /// A sidebar row's context menu: Play or the primary action, without the Settings app.
+    /// A sidebar row's context menu: Play or the primary action, without the launcher.
     var contextGroups: [[TitleCommand]] {
         [Array(main.prefix(1)), finder, setup, maintenance + [.openLogsFolder], destructive]
     }
@@ -96,19 +98,10 @@ enum TitleRequest: Identifiable, Equatable {
 }
 
 extension HubTitle {
-    /// The detail page's button label for the Settings app. Titles with their own app name it.
-    var settingsButtonLabel: String {
-        settingsLabel == "Settings" ? String(localized: "Settings") : String(localized: "Open \(settingsLabel)")
-    }
-
-    var openSettingsMenuLabel: String {
-        settingsLabel == "Settings" ? String(localized: "Open Settings App") : String(localized: "Open \(settingsLabel)")
-    }
-
-    /// The button beside Play: Register Player Key while the key is missing, else the Settings app.
-    var settingsCommand: TitleCommand? {
-        if registerKeyTarget != nil { return .registerKey }
-        return state.settingsApp?.ready == true ? .openSettings : nil
+    /// The button beside Play: Register Player Key while the key is missing, else the game's launcher.
+    var launcherCommand: TitleCommand? {
+        guard launcher != nil else { return nil }
+        return showsRegisterKey ? .registerKey : .openLauncher
     }
 
     /// `locationExists` stands in for the disk check, so tests need no files.
@@ -119,7 +112,7 @@ extension HubTitle {
         case let .action(action): menu.main.append(.action(action))
         case nil: break
         }
-        if let settingsCommand { menu.main.append(settingsCommand) }
+        if let launcherCommand { menu.main.append(launcherCommand) }
         menu.showsInFinder = installLocationPath != nil && locationExists
         let groups = moreActionGroups
         menu.setup = groups.setup.map(TitleCommand.action)
@@ -149,8 +142,8 @@ extension HubViewModel {
         switch command {
         case .play:
             return !busy && title.playEnabled && !pendingOpens.contains(title.apps.game)
-        case .openSettings, .registerKey:
-            return !busy && !pendingOpens.contains(title.apps.settings)
+        case .openLauncher, .registerKey:
+            return !busy && title.launcher != nil && !pendingOpens.contains(launcherOpenKey(title.id))
         case .renameApps:
             return !busy && title.appNames != nil && title.renameAppsLock == nil
         case .showInFinder:
@@ -187,8 +180,8 @@ extension HubViewModel {
         switch command {
         case .play:
             openApp(at: title.apps.game, for: title)
-        case .openSettings, .registerKey:
-            openApp(at: title.apps.settings, for: title)
+        case .openLauncher, .registerKey:
+            openLauncher(for: title)
         case .showInFinder:
             if let path = title.installLocationPath { reveal(path: path) }
         case .openLogsFolder:

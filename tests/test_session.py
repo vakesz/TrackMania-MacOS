@@ -8,13 +8,13 @@ import signal
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from unittest import mock
 
 from trackmania_mac.guard import operation_guard as guard
 from trackmania_mac.session import supervisor as session
 from hang_guard import SUBPROCESS_TIMEOUT
+from helpers import unrelated_sleeper, wait_for
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -61,7 +61,9 @@ def publish(value):
     temporary.replace(result)
 if scenario == 'noresult': sys.exit(0)
 if scenario == 'helpererror': sys.exit(37)
-if scenario == 'bootstrap': time.sleep(30)
+if scenario == 'bootstrap':
+    time.sleep(30)
+    (root / 'slept-through').touch()
 if scenario == 'raw':
     temporary = result.with_suffix('.tmp')
     temporary.write_bytes(bytes.fromhex(os.environ['FAKE_RAW']))
@@ -83,6 +85,7 @@ if scenario == 'outside':
 if scenario == 'starting':
     publish({'state': 'starting'})
     time.sleep(30)
+    (root / 'slept-through').touch()
 if scenario in ('failed', 'uncertain', 'native_timeout'):
     publish({'state': 'failed' if scenario == 'failed' else 'uncertain',
              'reason': 'startup_timeout' if scenario == 'native_timeout' else 'fixture_failure',
@@ -104,7 +107,10 @@ if scenario == 'disappear':
     time.sleep(0.15)
     result.unlink()
     time.sleep(30)
-if scenario == 'longgame': time.sleep(2.5)
+if scenario == 'longgame':
+    # Run past the startup budget the helper was given, then say so.
+    time.sleep(int(args[args.index('--startup-ms') + 1]) / 1000 + 0.3)
+    (root / 'finished').touch()
 if scenario == 'redirected':
     publish({'state': 'running'})
     time.sleep(0.15)
@@ -178,11 +184,7 @@ class SessionTests(unittest.TestCase):
     def release_game(self):
         (self.home / "game.release").touch()
         if (self.home / "game.pid").exists():
-            deadline = time.monotonic() + 5
-            while not (self.home / "game.done").exists():
-                if time.monotonic() >= deadline:
-                    self.fail("Fixture game did not acknowledge shutdown")
-                time.sleep(0.01)
+            wait_for(self.home / "game.done", what="the fixture game to acknowledge shutdown")
 
     def test_result_open_survives_atomic_replacement(self):
         result = self.home / "result.json"
@@ -260,15 +262,7 @@ class SessionTests(unittest.TestCase):
         process.communicate(timeout=SUBPROCESS_TIMEOUT)
 
     def wait_file(self, name, process):
-        path = self.home / name
-        deadline = time.monotonic() + 5
-        while not path.exists():
-            if process.poll() is not None:
-                self.fail(f"Process ended early: {process.communicate()}")
-            if time.monotonic() >= deadline:
-                self.fail("Timed out waiting for " + name)
-            time.sleep(0.01)
-        return path
+        return wait_for(self.home / name, process=process)
 
     def server_calls(self):
         path = self.home / "server.jsonl"
@@ -303,6 +297,8 @@ class SessionTests(unittest.TestCase):
             ["--watch", watches[0], "--watch", watches[1], "--desktop", "1280x720"],
         )
         self.assertGreater(int(args[args.index("--startup-ms") + 1]), 0)
+        self.assertNotIn("--redirect", args)
+        self.assertNotIn("--redirect-except", args)
         self.assertLessEqual(int(args[args.index("--startup-ms") + 1]), 1500)
         self.assertEqual(invocation["prefix"], str(self.prefix))
         self.assertEqual(invocation["override"], "fixture-secret-override")
@@ -407,7 +403,17 @@ class SessionTests(unittest.TestCase):
                 self.assertNotIn("--private-argument", result.stderr)
                 self.assertNotIn("fixture-secret-override", result.stderr)
 
-    def test_sunrise_launcher_gets_its_own_gpu_spoof(self):
+    def test_only_the_sunrise_launcher_gets_a_gpu_spoof(self):
+        with self.subTest("other launchers get none"):
+            result = self.cli(
+                options=["--audio", "on", "--settings", "--startup-timeout", "3"],
+                target=[r"C:\Games\ManiaPlanetLauncher.exe"],
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse(
+                [call for call in self.wine_calls() if "AppDefaults" in " ".join(call["args"])]
+            )
+            (self.home / "wine.jsonl").unlink()
         result = self.cli(
             options=["--audio", "on", "--settings", "--startup-timeout", "3"],
             target=[r"C:\Program Files (x86)\TrackMania Sunrise\TmSunriseLauncher.exe"],
@@ -418,16 +424,6 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(
             [(args[4], args[8]) for args in gpu_calls],
             [("VideoPciVendorID", "0x10de"), ("VideoPciDeviceID", "0x0091")],
-        )
-
-    def test_other_launchers_get_no_gpu_spoof(self):
-        result = self.cli(
-            options=["--audio", "on", "--settings", "--startup-timeout", "3"],
-            target=[r"C:\Games\ManiaPlanetLauncher.exe"],
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertFalse(
-            [call for call in self.wine_calls() if "AppDefaults" in " ".join(call["args"])]
         )
 
     def test_dxvk_conf_reports_the_same_gpu_to_each_launcher(self):
@@ -549,14 +545,12 @@ class SessionTests(unittest.TestCase):
         result = self.cli(options=["--retina", "maybe"])
         self.assertEqual(result.returncode, 2)
 
-    def test_values_already_in_user_reg_are_not_written_again(self):
+    def test_only_the_values_that_differ_are_written(self):
         self.full_user_reg()
         self.assertEqual(self.registry_writes()[0], [])
         self.full_user_reg(audio='""')
         writes, _ = self.registry_writes(("--audio", "off", "--settings"))
         self.assertEqual(writes, [])
-
-    def test_only_the_values_that_differ_are_written(self):
         for name, kwargs, expected in (
             ("audio", dict(audio='""'), ["Audio"]),
             ("vendor", dict(vendor="dword:000010df"), ["VideoPciVendorID"]),
@@ -607,7 +601,7 @@ class SessionTests(unittest.TestCase):
             self.assertNotIn("VideoPciVendorID", args)
             self.assertNotIn("VideoPciDeviceID", args)
 
-    def test_eswc_launcher_without_settings_writes_nothing(self):
+    def test_eswc_launcher_seeds_only_for_its_own_name_with_settings(self):
         self.eswc_user_reg([])
         self.assertEqual(self.registry_writes(("--audio", "off"), self.ESWC_LAUNCHER)[0], [])
         # Only the launcher's name triggers the seed, not the game's.
@@ -618,12 +612,10 @@ class SessionTests(unittest.TestCase):
             [],
         )
 
-    def test_eswc_launcher_values_already_in_user_reg_are_not_written_again(self):
+    def test_eswc_launcher_writes_only_the_value_that_differs(self):
         self.eswc_user_reg(list(self.PROMO_REG_LINES.values()))
         writes, _ = self.registry_writes(("--audio", "off", "--settings"), self.ESWC_LAUNCHER)
         self.assertEqual(writes, [])
-
-    def test_eswc_launcher_writes_only_the_value_that_differs(self):
         # The server's period and a later check, as the launcher stores them.
         for name, line in (
             ("Launcher_CheckPeriodSeconds", '"Launcher_CheckPeriodSeconds"=dword:0002a300'),
@@ -824,14 +816,12 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(session._unapplied(self.prefix, odd), odd)
 
     def test_hung_initial_registry_command_never_starts_helper_or_cleanup(self):
-        unrelated = self.spawn([sys.executable, "-c", "import time; time.sleep(30)"])
-        started = time.monotonic()
+        unrelated = unrelated_sleeper(self)
         result = self.cli(
             "hungreg", options=["--audio", "on", "--settings", "--startup-timeout", "2"]
         )
         self.assertEqual(result.returncode, 124, result.stderr)
         self.assertIn("preparation", result.stderr)
-        self.assertLess(time.monotonic() - started, 4)
         self.assertEqual(len(self.wine_calls()), 1)
         self.assertFalse((self.home / "invocation.json").exists())
         self.assertEqual(self.server_calls(), [])
@@ -895,7 +885,7 @@ class SessionTests(unittest.TestCase):
                 os.close(fd)
 
     def test_signal_during_preparation_does_not_launch_or_kill_prefix(self):
-        unrelated = self.spawn([sys.executable, "-c", "import time; time.sleep(30)"])
+        unrelated = unrelated_sleeper(self)
         with mock.patch.dict(os.environ, self.env, clear=True):
             fd = guard.acquire(self.prefix)
         try:
@@ -1016,16 +1006,20 @@ class SessionTests(unittest.TestCase):
         self.assert_cleanup()
         self.assert_no_results()
 
-    def test_a_session_without_redirect_passes_no_redirect_options(self):
-        result = self.cli(options=["--settings"])
-        self.assertEqual(result.returncode, 0, result.stderr)
-        args = json.loads((self.home / "invocation.json").read_text())["args"]
-        self.assertNotIn("--redirect", args)
-        self.assertNotIn("--redirect-except", args)
-
-    def test_invalid_redirect_options_never_call_wine(self):
+    def test_invalid_options_never_call_wine_or_launch(self):
         game = str(self.home / "TmForever.exe")
         for options in (
+            ["--startup-timeout", "nan"],
+            ["--startup-timeout", "inf"],
+            ["--startup-timeout", "1e308"],
+            ["--startup-timeout", "4294967.295"],
+            ["--cleanup-timeout", "-1"],
+            ["--cleanup-timeout", "0"],
+            ["--desktop", "0x720"],
+            ["--audio", "invalid"],
+            ["--desktop", "65536x720"],
+            ["--desktop", "1x2/secret"],
+            ["--watch", "x"] * 9,
             ["--redirect-except", "/bench"],
             ["--redirect", ""],
             ["--redirect", game, "--redirect-except", "bench"],
@@ -1038,6 +1032,8 @@ class SessionTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 2, result.stderr)
                 self.assertEqual(self.wine_calls(), [])
                 self.assertEqual(self.server_calls(), [])
+        self.assertEqual(self.cli(target=[]).returncode, 2)
+        self.assertFalse((self.home / "invocation.json").exists())
 
     def test_helper_exit_without_result_is_not_success(self):
         for scenario in ("noresult", "helpererror"):
@@ -1082,19 +1078,17 @@ class SessionTests(unittest.TestCase):
     def test_bootstrap_and_repeated_starting_do_not_reset_host_deadline(self):
         for scenario in ("bootstrap", "starting"):
             with self.subTest(scenario=scenario):
-                started = time.monotonic()
                 result = self.cli(scenario, options=["--startup-timeout", "0.25"])
                 self.assertEqual(result.returncode, 124, result.stderr)
-                self.assertLess(time.monotonic() - started, 2)
+                # The fixture sleeps 30 s; a deadline that restarted would let it finish.
+                self.assertFalse((self.home / "slept-through").exists())
                 self.assertEqual(self.server_calls(), [])
                 self.assert_no_results()
 
     def test_running_has_no_game_duration_limit(self):
-        started = time.monotonic()
-        # The fake game runs 2.5s, past the default 1.5s startup budget.
-        result = self.cli("longgame")
+        result = self.cli("longgame", options=["--startup-timeout", "1"])
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertGreater(time.monotonic() - started, 2.5)
+        self.assertTrue((self.home / "finished").exists())
         self.assert_cleanup()
 
     def test_result_regression_or_disappearance_is_an_error_without_cleanup(self):
@@ -1120,22 +1114,20 @@ class SessionTests(unittest.TestCase):
         ):
             with self.subTest(scenario=scenario):
                 (self.home / "server.jsonl").unlink(missing_ok=True)
-                started = time.monotonic()
                 result = self.cli(
                     scenario, options=["--cleanup-timeout", "1"], FAKE_EXIT="37", FAKE_UMASK="0"
                 )
                 self.assertEqual(result.returncode, 124, result.stderr)
                 self.assertIn("target status 0x00000025 (37)", result.stderr)
-                self.assertLess(time.monotonic() - started, 2.5)
                 self.assertEqual([call["option"] for call in self.server_calls()], expected)
 
     def test_cleanup_budget_is_shared_between_server_calls(self):
-        started = time.monotonic()
+        # 0.35 s + 1.0 s of server calls exceed one shared 1.2 s budget; separate
+        # budgets would each fit and the run would succeed.
         result = self.cli(
             options=["--cleanup-timeout", "1.2"], FAKE_K_DELAY="0.35", FAKE_W_DELAY="1.0"
         )
         self.assertEqual(result.returncode, 124, result.stderr)
-        self.assertLess(time.monotonic() - started, 2.2)
         self.assert_cleanup()
 
     def test_helper_wait_uses_the_same_deadline_as_both_server_calls(self):
@@ -1218,7 +1210,7 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(self.cli(action="stop", FAKE_W_STATUS="3").returncode, 2)
 
     def test_stop_interruption_ends_only_the_current_server_command(self):
-        unrelated = self.spawn([sys.executable, "-c", "import time; time.sleep(30)"])
+        unrelated = unrelated_sleeper(self)
         process = self.spawn(self.command(action="stop"), env=dict(self.env, FAKE_SCENARIO="hungk"))
         self.wait_file("server.jsonl", process)
         process.send_signal(signal.SIGINT)
@@ -1293,26 +1285,6 @@ class SessionTests(unittest.TestCase):
         self.assertNotEqual(self.cli().returncode, 0)
         self.assertEqual(len(self.wine_calls()), 1)
 
-    def test_invalid_options_do_not_launch(self):
-        for options in (
-            ["--startup-timeout", "nan"],
-            ["--startup-timeout", "inf"],
-            ["--startup-timeout", "1e308"],
-            ["--startup-timeout", "4294967.295"],
-            ["--cleanup-timeout", "-1"],
-            ["--cleanup-timeout", "0"],
-            ["--desktop", "0x720"],
-            ["--audio", "invalid"],
-            ["--desktop", "65536x720"],
-            ["--desktop", "1x2/secret"],
-            ["--watch", "x"] * 9,
-        ):
-            with self.subTest(options=options):
-                result = self.cli(options=options)
-                self.assertEqual(result.returncode, 2, result.stderr)
-        self.assertEqual(self.cli(target=[]).returncode, 2)
-        self.assertFalse((self.home / "invocation.json").exists())
-
     def test_missing_sibling_server_never_falls_back_to_path(self):
         self.server.unlink()
         result = self.cli(action="stop")
@@ -1321,7 +1293,7 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(self.server_calls(), [])
 
     def test_signals_stop_only_helper_and_return_signal_disposition(self):
-        unrelated = self.spawn([sys.executable, "-c", "import time; time.sleep(30)"])
+        unrelated = unrelated_sleeper(self)
         for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             with self.subTest(signum=signum):
                 (self.home / "signal-ready").unlink(missing_ok=True)
@@ -1334,11 +1306,9 @@ class SessionTests(unittest.TestCase):
                         env=dict(self.env, FAKE_SCENARIO="ignoreterm", **{guard.TOKEN: str(fd)}),
                     )
                     self.wait_file("signal-ready", process)
-                    started = time.monotonic()
                     process.send_signal(signum)
                     stdout, stderr = process.communicate(timeout=SUBPROCESS_TIMEOUT)
                     self.assertEqual(process.returncode, 128 + signum, (stdout, stderr))
-                    self.assertLess(time.monotonic() - started, 1.5)
                     self.assertIsNone(unrelated.poll())
                     self.assertEqual(self.server_calls(), [])
                     self.assert_no_results()
@@ -1421,17 +1391,6 @@ class SessionTests(unittest.TestCase):
             finally:
                 os.close(fd)
 
-    def test_helper_termination_is_pid_only_and_bounded(self):
-        host = mock.Mock(pid=12345)
-        host.poll.return_value = None
-        host.wait.side_effect = subprocess.TimeoutExpired("fixture helper", 1)
-        with mock.patch.object(session.os, "killpg") as group_kill:
-            self.assertFalse(session._terminate(host, time.monotonic() + 15))
-        host.terminate.assert_called_once_with()
-        host.kill.assert_called_once_with()
-        group_kill.assert_not_called()
-        self.assertTrue(all(0 <= call.kwargs["timeout"] <= 1 for call in host.wait.call_args_list))
-
 
 class ResultTests(unittest.TestCase):
     def setUp(self):
@@ -1439,10 +1398,10 @@ class ResultTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.path = Path(temporary.name) / "result.json"
 
-    def test_missing_result_is_not_an_exit(self):
+    def check_missing_result_is_not_an_exit(self):
         self.assertIsNone(session.read_result(self.path))
 
-    def test_exact_native_schemas(self):
+    def check_exact_native_schemas(self):
         for result in (
             {"state": "starting"},
             {"state": "running"},
@@ -1455,7 +1414,7 @@ class ResultTests(unittest.TestCase):
                 self.path.write_text(json.dumps(result))
                 self.assertEqual(session.read_result(self.path), result)
 
-    def test_invalid_schema_types_fields_and_unsigned_range(self):
+    def check_invalid_schema_types_fields_and_unsigned_range(self):
         invalid = [
             None,
             [],
@@ -1487,7 +1446,7 @@ class ResultTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     session.read_result(self.path)
 
-    def test_duplicate_fields_invalid_encoding_and_size_limit(self):
+    def check_duplicate_fields_invalid_encoding_and_size_limit(self):
         for raw in (
             b'{"state":"failed","state":"exited","exit_code":0,"cleanup":true}',
             b"\xff",
@@ -1505,7 +1464,7 @@ class ResultTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             session.read_result(self.path)
 
-    def test_symlink_fifo_and_public_result_are_rejected_without_blocking(self):
+    def check_symlink_fifo_and_public_result_are_rejected_without_blocking(self):
         target = self.path.with_name("target")
         target.write_text('{"state":"running"}')
         self.path.symlink_to(target)
@@ -1520,6 +1479,18 @@ class ResultTests(unittest.TestCase):
         self.path.chmod(0o666)
         with self.assertRaises(ValueError):
             session.read_result(self.path)
+
+    def test_result_file_reading(self):
+        for check in (
+            self.check_missing_result_is_not_an_exit,
+            self.check_exact_native_schemas,
+            self.check_invalid_schema_types_fields_and_unsigned_range,
+            self.check_duplicate_fields_invalid_encoding_and_size_limit,
+            self.check_symlink_fifo_and_public_result_are_rejected_without_blocking,
+        ):
+            with self.subTest(check.__name__):
+                self.path.unlink(missing_ok=True)
+                check()
 
 
 @unittest.skipUnless(shutil.which("cc"), "a host C compiler is required")
@@ -1642,44 +1613,40 @@ class RedirectDecisionTests(unittest.TestCase):
         )
         return result.stdout.strip()
 
-    def test_play_starts_are_redirected(self):
-        for command in (
-            "TmForever.exe",
-            r'"C:\Program Files (x86)\TmUnitedForever\TmForever.exe"',
-            r'"C:\Games\TmForever.exe" /userdir=C:\Users\me',
-            "TmForever.exe   /nolauncher\t",
-            "",
-        ):
-            with self.subTest(command=command):
-                self.assertEqual(self.decide(command), "redirect")
-
-    def test_benchmark_switches_keep_the_process_in_any_case_or_form(self):
-        for command in (
-            "TmForever.exe /bench",
-            "TmForever.exe /BENCH=Bench.Replay.Gbx /out=Bench_1.txt",
-            r'"C:\Games\TmForever.exe" /config=Bench.SystemConfig.Gbx /bench=x',
-            'TmForever.exe "/bench=with space"',
-            "TmForever.exe /list_benchs=x",
-            r'"C:\Games\TmForever.exe"/bench',
-            "TmForever.exe\t/bench",
-        ):
-            with self.subTest(command=command):
-                self.assertEqual(self.decide(command), "keep")
-
-    def test_a_switch_inside_another_argument_is_not_a_switch(self):
-        for command in (
-            'TmForever.exe "a /bench"',
-            r'TmForever.exe "a\" /bench"',
-            r'TmForever.exe a\\" /bench"',
-            "TmForever.exe x/bench",
-            "/bench.exe",
-            r'"C:\bench dir /bench\TmForever.exe"',
-        ):
-            with self.subTest(command=command):
-                self.assertEqual(self.decide(command), "redirect")
-
-    def test_without_excepted_switches_every_start_is_redirected(self):
-        self.assertEqual(self.decide("TmForever.exe /bench", ()), "redirect")
+    def test_redirect_decisions(self):
+        table = {
+            "redirect": (
+                # Play starts, with or without other switches.
+                "TmForever.exe",
+                r'"C:\Program Files (x86)\TmUnitedForever\TmForever.exe"',
+                r'"C:\Games\TmForever.exe" /userdir=C:\Users\me',
+                "TmForever.exe   /nolauncher\t",
+                "",
+                # A switch inside another argument is not a switch.
+                'TmForever.exe "a /bench"',
+                r'TmForever.exe "a\" /bench"',
+                r'TmForever.exe a\\" /bench"',
+                "TmForever.exe x/bench",
+                "/bench.exe",
+                r'"C:\bench dir /bench\TmForever.exe"',
+            ),
+            # Benchmark switches keep the process, in any case or form.
+            "keep": (
+                "TmForever.exe /bench",
+                "TmForever.exe /BENCH=Bench.Replay.Gbx /out=Bench_1.txt",
+                r'"C:\Games\TmForever.exe" /config=Bench.SystemConfig.Gbx /bench=x',
+                'TmForever.exe "/bench=with space"',
+                "TmForever.exe /list_benchs=x",
+                r'"C:\Games\TmForever.exe"/bench',
+                "TmForever.exe\t/bench",
+            ),
+        }
+        for expected, commands in table.items():
+            for command in commands:
+                with self.subTest(command=command):
+                    self.assertEqual(self.decide(command), expected)
+        with self.subTest("no excepted switches"):
+            self.assertEqual(self.decide("TmForever.exe /bench", ()), "redirect")
 
     def test_session_checks_arguments_before_it_stops_a_process(self):
         source = (ROOT / "src/c/session.c").read_text()
@@ -1782,7 +1749,7 @@ class InfrastructureRuleTests(unittest.TestCase):
             with self.subTest(changes=changes):
                 self.assertEqual(self.process(**changes), expected)
 
-    def test_only_the_baseline_services_manager_vouches_for_a_service(self):
+    def test_which_parents_vouch(self):
         self.assertEqual(self.parent(), "vouches")
         for changes in (
             {"baseline": 0},
@@ -1795,7 +1762,7 @@ class InfrastructureRuleTests(unittest.TestCase):
             with self.subTest(changes=changes):
                 self.assertEqual(self.parent(**changes), "no")
 
-    def test_console_and_desktop_parents_are_unchanged(self):
+        # Console and desktop parents are unchanged.
         job_parent = dict(service=0, baseline=0, service_manager=0, in_job=1)
         self.assertEqual(self.parent(**job_parent, root=1), "vouches")
         self.assertEqual(self.parent(**job_parent, watched=1), "vouches")

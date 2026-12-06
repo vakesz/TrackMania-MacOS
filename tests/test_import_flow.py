@@ -436,22 +436,37 @@ class ImportFlowTests(unittest.TestCase):
             self.assertEqual(steps[4], f"setup {source}")
             self.assertEqual(steps[-2:], ["save-links", "pack"])
 
-    def test_the_track_pack_is_off_unless_asked_for(self):
-        for value in (None, "off"):
-            with self.subTest(value=value), tempfile.TemporaryDirectory() as directory:
+    def test_no_pack_step_runs_unless_it_is_on_and_new(self):
+        cases = {
+            "unset": dict(track_pack=None),
+            "off": dict(track_pack="off"),
+            "recorded": dict(track_pack="on", recorded=True),
+            "a title without a pack": dict(track_pack="on", title=PLAIN),
+        }
+        for label, options in cases.items():
+            with self.subTest(label), tempfile.TemporaryDirectory() as directory:
                 home = Path(directory)
-                source = home / "TmSunriseSetup.exe"
+                title = options.get("title", "tm-sunrise-extreme")
+                source = home / "Setup.exe"
                 source.touch()
+                if options.get("recorded"):
+                    self.installed_game(home)
+                    (home / "pinned").touch()
+                    marker = self.pack_marker(home)
+                    marker.parent.mkdir(parents=True)
+                    marker.write_text(self.PACK_SHA + "\n")
                 result = self.run_import(
-                    "tm-sunrise-extreme",
+                    title,
                     source,
                     home,
                     self.UPDATE_STUBS + self.PACK_STUBS,
-                    track_pack=value,
+                    track_pack=options["track_pack"],
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertNotIn(self.PACK_DOWNLOAD, self.steps(home))
                 self.assertNotIn("pack", self.steps(home))
+                if title == PLAIN:
+                    self.assertEqual(self.steps(home), [f"setup {source}"])
 
     def test_an_unknown_track_pack_value_stops_the_import(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -508,38 +523,6 @@ class ImportFlowTests(unittest.TestCase):
             self.assertIn(self.PACK_DOWNLOAD, self.steps(home))
             steps = [step for step in self.steps(home) if not step.startswith("download")]
             self.assertEqual(steps, ["verify-file TmSunrise.exe", "save-links", "pack"])
-
-    def test_a_recorded_pack_is_not_downloaded_again(self):
-        with tempfile.TemporaryDirectory() as directory:
-            home = Path(directory)
-            source = home / "TmSunriseSetup.exe"
-            source.touch()
-            self.installed_game(home)
-            (home / "pinned").touch()
-            marker = self.pack_marker(home)
-            marker.parent.mkdir(parents=True)
-            marker.write_text(self.PACK_SHA + "\n")
-            result = self.run_import(
-                "tm-sunrise-extreme",
-                source,
-                home,
-                self.UPDATE_STUBS + self.PACK_STUBS,
-                track_pack="on",
-            )
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertNotIn(self.PACK_DOWNLOAD, self.steps(home))
-            self.assertNotIn("pack", self.steps(home))
-
-    def test_a_title_without_a_pack_ignores_the_choice(self):
-        with tempfile.TemporaryDirectory() as directory:
-            home = Path(directory)
-            source = home / "Setup.exe"
-            source.touch()
-            result = self.run_import(
-                PLAIN, source, home, self.UPDATE_STUBS + self.PACK_STUBS, track_pack="on"
-            )
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(self.steps(home), [f"setup {source}"])
 
     def test_a_failed_overlay_stops_the_import(self):
         with tempfile.TemporaryDirectory() as directory:

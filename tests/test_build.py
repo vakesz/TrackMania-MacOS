@@ -606,21 +606,23 @@ class BuildTests(unittest.TestCase):
                 self.main()
                 build.verify_completed()
 
-    def test_session_toolchain_only_probes_64_bit_mingw(self):
-        with (
-            mock.patch.object(build, "run", return_value="gcc fixture") as run,
-            mock.patch.object(build.shutil, "which", return_value="/fixture/gcc"),
-        ):
-            identity = build.toolchain_identity("session")
-        run.assert_called_once_with("x86_64-w64-mingw32-gcc", "--version", capture=True)
-        self.assertEqual(
-            identity,
-            {
-                "tools": {
-                    "x86_64-w64-mingw32-gcc": {"path": "/fixture/gcc", "version": "gcc fixture"}
-                }
-            },
-        )
+    def test_mingw_helpers_only_probe_the_64_bit_mingw(self):
+        for action in ("session", "connect-idle"):
+            with (
+                self.subTest(action),
+                mock.patch.object(build, "run", return_value="gcc fixture") as run,
+                mock.patch.object(build.shutil, "which", return_value="/fixture/gcc"),
+            ):
+                identity = build.toolchain_identity(action)
+            run.assert_called_once_with("x86_64-w64-mingw32-gcc", "--version", capture=True)
+            self.assertEqual(
+                identity,
+                {
+                    "tools": {
+                        "x86_64-w64-mingw32-gcc": {"path": "/fixture/gcc", "version": "gcc fixture"}
+                    }
+                },
+            )
 
     def test_session_compiles_unicode_64_bit_helper_and_copies_to_runtime(self):
         binary = build.WORK / "session/trackmania-mac-session.exe"
@@ -724,15 +726,6 @@ class BuildTests(unittest.TestCase):
         self.assertTrue((build.WORK / "connect-idle/.trackmania-mac-work.json").is_file())
         self.assertFalse((build.WORK / ".trackmania-mac-work.json").exists())
         self.assertFalse(build.DEPS.exists())
-
-    def test_connect_idle_toolchain_only_probes_64_bit_mingw(self):
-        with (
-            mock.patch.object(build, "run", return_value="gcc fixture") as run,
-            mock.patch.object(build.shutil, "which", return_value="/fixture/gcc"),
-        ):
-            identity = build.toolchain_identity("connect-idle")
-        run.assert_called_once_with("x86_64-w64-mingw32-gcc", "--version", capture=True)
-        self.assertEqual(list(identity["tools"]), ["x86_64-w64-mingw32-gcc"])
 
     def test_dxvk_builds_each_component_and_copies_both_dlls(self):
         sources = {name: build.SOURCES / name for name in ("dxvk-x32", "dxvk-x64")}

@@ -32,6 +32,41 @@ def short_limits(name: str, source: str) -> list[str]:
     return [line for _, line in sorted(found)]
 
 
+CLOCKS = ("monotonic", "perf_counter", "time.time")
+UPPER_BOUNDS = {"assertLess": 0, "assertLessEqual": 0, "assertGreater": 1, "assertGreaterEqual": 1}
+
+
+def _reads_clock(node: ast.AST) -> bool:
+    for part in ast.walk(node):
+        if isinstance(part, ast.Call) and ast.unparse(part.func).endswith(CLOCKS):
+            return True
+        if isinstance(part, ast.Name) and part.id == "elapsed":
+            return True
+    return False
+
+
+def wallclock_upper_bounds(name: str, source: str) -> list[str]:
+    """Asserts that a measured duration stays under a limit.
+
+    Those fail on an oversubscribed runner although nothing is wrong. Assert on
+    a marker, a return code or an order instead. Lower bounds are fine: a real
+    wait cannot end early.
+    """
+    found = []
+    for node in ast.walk(ast.parse(source, name)):
+        if not isinstance(node, ast.Call):
+            continue
+        method = ast.unparse(node.func).rsplit(".", 1)[-1]
+        if method in UPPER_BOUNDS and len(node.args) > UPPER_BOUNDS[method]:
+            if _reads_clock(node.args[UPPER_BOUNDS[method]]):
+                found.append(f"{name}:{node.lineno}: {ast.unparse(node)[:60]}")
+        elif method in ("assertTrue", "assertFalse") and node.args:
+            test = node.args[0]
+            if isinstance(test, ast.Compare) and _reads_clock(test):
+                found.append(f"{name}:{node.lineno}: {ast.unparse(node)[:60]}")
+    return sorted(found)
+
+
 class HangGuardTests(unittest.TestCase):
     def test_subprocess_limits_use_the_shared_hang_guard(self):
         found = [
@@ -44,6 +79,33 @@ class HangGuardTests(unittest.TestCase):
             [],
             "use hang_guard.SUBPROCESS_TIMEOUT: CI oversubscribes its runner, so a "
             "short literal limit fails healthy commands",
+        )
+
+    def test_no_wall_clock_upper_bounds(self):
+        found = [
+            line
+            for path in sorted(TESTS.glob("test_*.py"))
+            for line in wallclock_upper_bounds(path.name, path.read_text())
+        ]
+        self.assertEqual(
+            found,
+            [],
+            "a duration limit fails healthy runs on a loaded runner: wait for a marker "
+            "(helpers.wait_for) and assert on results, not on elapsed time",
+        )
+
+    def test_detects_clock_upper_bounds_only(self):
+        source = (
+            "self.assertLess(time.monotonic() - started, 4)\n"
+            "self.assertLessEqual(elapsed, 30)\n"
+            "self.assertGreater(2, time.perf_counter() - t)\n"
+            "self.assertTrue(time.monotonic() - t < 3)\n"
+            "self.assertGreaterEqual(time.monotonic() - started, 0.9)\n"
+            "self.assertLess(early, settled)\n"
+        )
+        self.assertEqual(
+            [line.split(":")[1] for line in wallclock_upper_bounds("probe.py", source)],
+            ["1", "2", "3", "4"],
         )
 
     def test_detects_short_literals_in_calls_and_defaults(self):

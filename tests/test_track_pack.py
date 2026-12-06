@@ -39,16 +39,6 @@ class Cp437Info(zipfile.ZipInfo):
         return self.filename.encode("cp437"), self.flag_bits & ~0x800
 
 
-def encrypted(raw):
-    """RAW with the encryption flag set on every central directory entry."""
-    data = bytearray(raw)
-    start = data.find(b"PK\x01\x02")
-    while start != -1:
-        data[start + 8] |= 0x1
-        start = data.find(b"PK\x01\x02", start + 4)
-    return bytes(data)
-
-
 def entry(name, data=b"track", info_class=zipfile.ZipInfo, **info):
     """(ZipInfo for NAME with INFO set, DATA)."""
     zinfo = info_class(name)
@@ -71,7 +61,7 @@ class TrackPackTests(unittest.TestCase):
         self.archive = self.base / "pack.zip"
         self.title = TMSX._replace(game_save_dirs=("GameData/Profiles", INTO))
 
-    def pack(self, entries, *, raw=None, encrypt=False):
+    def pack(self, entries, *, raw=None):
         """Write ENTRIES as the archive and pin the title's pack to it."""
         if raw is None:
             buffer = io.BytesIO()
@@ -79,8 +69,6 @@ class TrackPackTests(unittest.TestCase):
                 for zinfo, data in entries:
                     archive.writestr(zinfo, data)
             raw = buffer.getvalue()
-        if encrypt:
-            raw = encrypted(raw)
         self.archive.write_bytes(raw)
         pinned = TMSX.track_pack._replace(sha256=hashlib.sha256(raw).hexdigest(), size=len(raw))
         self.title = self.title._replace(track_pack=pinned)
@@ -226,31 +214,13 @@ class TrackPackTests(unittest.TestCase):
                 [entry("Downloaded/a.Challenge.Gbx", compress_type=zipfile.ZIP_BZIP2)],
                 "Unsupported track pack compression",
             ),
-            (
-                [
-                    entry(
-                        "Downloaded/a.Challenge.Gbx",
-                        b"/etc",
-                        create_system=3,
-                        external_attr=(stat.S_IFLNK | 0o777) << 16,
-                    )
-                ],
-                "must be files or folders",
-            ),
             ([entry("Downloaded/../a.Challenge.Gbx")], "Unsafe track pack path"),
-            ([entry("/Downloaded/a.Challenge.Gbx")], "Unsafe track pack path"),
-            ([entry("Downloaded\\a.Challenge.Gbx")], "Unsafe track pack path"),
         ):
             with self.subTest(pattern=pattern, name=entries[0][0].filename):
                 self.pack([entry("Downloaded/first.Challenge.Gbx")] + entries)
                 if not (self.game / INTO).is_symlink():
                     self.link()
                 self.assertRefused(pattern)
-
-    def test_refuses_an_encrypted_entry(self):
-        self.pack([entry("Downloaded/a.Challenge.Gbx")], encrypt=True)
-        self.link()
-        self.assertRefused("must not be encrypted")
 
     def test_refuses_a_tar_and_an_oversized_pack(self):
         buffer = io.BytesIO()

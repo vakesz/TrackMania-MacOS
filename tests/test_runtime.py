@@ -235,7 +235,18 @@ class RuntimeInstall(unittest.TestCase):
         self.package()
         self.assert_rejected(self.install())
 
-    def test_required_files_cannot_be_omitted_even_from_complete_manifest(self):
+    def test_a_missing_required_file_is_refused_even_with_a_complete_manifest(self):
+        # End to end for one file; verify_runtime itself is checked for all of them.
+        name = "lib/wine/x86_64-windows/wineboot.exe"
+        (self.bundle / name).unlink()
+        self.write_manifest()
+        self.package()
+        result = self.install()
+        self.assert_rejected(result)
+        self.assertIn("Missing required runtime file: " + name, result.stderr)
+
+    def test_verify_runtime_needs_every_required_file(self):
+        runtime_manifest.verify_runtime(self.bundle, self.version)
         for name in runtime_manifest.REQUIRED_FILES + runtime_manifest.EXECUTABLES:
             with self.subTest(name=name):
                 path = self.bundle / name
@@ -244,11 +255,8 @@ class RuntimeInstall(unittest.TestCase):
                 path.unlink()
                 try:
                     self.write_manifest()
-                    self.package()
-                    result = self.install()
-                    self.assert_rejected(result)
-                    if name == "lib/wine/x86_64-windows/wineboot.exe":
-                        self.assertIn("Missing required runtime file: " + name, result.stderr)
+                    with self.assertRaises(ValueError):
+                        runtime_manifest.verify_runtime(self.bundle, self.version)
                 finally:
                     if target is not None:
                         path.symlink_to(target)
@@ -286,8 +294,8 @@ class RuntimeInstall(unittest.TestCase):
         ):
             with self.subTest(manifest=manifest[-100:]):
                 path.write_text(manifest)
-                self.package()
-                self.assert_rejected(self.install())
+                with self.assertRaises(ValueError):
+                    runtime_manifest.verify_runtime(self.bundle, self.version)
 
     def test_shipped_manifest_and_shasum_binary_format_are_accepted(self):
         (self.bundle / "licenses/name with spaces.txt").write_text("fixture")
@@ -302,7 +310,37 @@ class RuntimeInstall(unittest.TestCase):
         result = self.install()
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_archive_bad_names_are_rejected(self):
+    def assert_archive_refused(self, members):
+        """extract_archive raises before it writes anything, whatever the members."""
+        self.package(members)
+        staging = Path(tempfile.mkdtemp(dir=self.root))
+        digest = hashlib.sha256(self.archive.read_bytes()).hexdigest()
+        with self.assertRaises(ValueError):
+            runtime_manifest.extract_archive(self.archive, staging, digest)
+        self.assertEqual(list(staging.iterdir()), [])
+        self.assertFalse((self.root / "escape").exists())
+
+    def test_a_refused_archive_installs_nothing(self):
+        # End to end for two members; the tables below call extract_archive directly.
+        escaping = tarfile.TarInfo("runtime/../../escape")
+        escaping.size = 1
+        link = tarfile.TarInfo("runtime/link")
+        link.type, link.linkname = tarfile.SYMTYPE, "../../escape"
+        dangling = tarfile.TarInfo("runtime/dangling")
+        dangling.type, dangling.linkname = tarfile.SYMTYPE, "missing"
+        for member in (escaping, link, dangling):
+            with self.subTest(name=member.name):
+                self.package([member])
+                self.assert_rejected(self.install())
+
+    def test_archive_unsafe_members_are_refused(self):
+        def named(name, kind=None, link="", size=1):
+            member = tarfile.TarInfo(name)
+            member.size = size
+            if kind is not None:
+                member.type, member.linkname, member.size = kind, link, 0
+            return member
+
         for name in (
             "runtime/../../escape",
             "/runtime/escape",
@@ -316,13 +354,7 @@ class RuntimeInstall(unittest.TestCase):
             "runtime/BIN/extra",
         ):
             with self.subTest(name=name):
-                member = tarfile.TarInfo(name)
-                member.size = 1
-                self.package([member])
-                self.assert_rejected(self.install())
-                self.assertFalse((self.root / "escape").exists())
-
-    def test_archive_unsafe_links_are_rejected(self):
+                self.assert_archive_refused([named(name)])
         for kind in (tarfile.SYMTYPE, tarfile.LNKTYPE):
             for target in (
                 "/tmp/outside",
@@ -333,37 +365,25 @@ class RuntimeInstall(unittest.TestCase):
                 "bad\\name",
                 "missing",
             ):
+                if (kind, target) == (tarfile.SYMTYPE, "missing"):
+                    continue  # extracts; the runtime check refuses it (see the end to end test)
                 with self.subTest(kind=kind, target=target):
-                    link = tarfile.TarInfo("runtime/link")
-                    link.type, link.linkname = kind, target
-                    self.package([link])
-                    self.assert_rejected(self.install())
-
-    def test_archive_cannot_write_through_a_symlink(self):
-        target = self.root / "unrelated"
-        target.mkdir()
-        (target / "keep").write_bytes(b"original")
-        for link_target in (str(target), "licenses"):
-            with self.subTest(target=link_target):
-                link = tarfile.TarInfo("runtime/link")
-                link.type, link.linkname = tarfile.SYMTYPE, link_target
-                member = tarfile.TarInfo("runtime/link/keep")
-                member.size = 1
-                self.package([link, member])
-                self.assert_rejected(self.install())
-                self.assertEqual((target / "keep").read_bytes(), b"original")
-
-    def test_archive_special_files_and_root_links_are_rejected(self):
+                    self.assert_archive_refused([named("runtime/link", kind, target)])
         for kind, name in (
             (tarfile.FIFOTYPE, "runtime/fifo"),
             (tarfile.CHRTYPE, "runtime/device"),
             (tarfile.SYMTYPE, "runtime"),
         ):
             with self.subTest(kind=kind):
-                member = tarfile.TarInfo(name)
-                member.type, member.linkname = kind, "licenses"
-                self.package([member])
-                self.assert_rejected(self.install())
+                self.assert_archive_refused([named(name, kind, "licenses")])
+        for link_target in (str(self.root / "unrelated"), "licenses"):
+            with self.subTest(through=link_target):
+                self.assert_archive_refused(
+                    [
+                        named("runtime/link", tarfile.SYMTYPE, link_target),
+                        named("runtime/link/keep"),
+                    ]
+                )
 
     def test_internal_hard_links_are_supported(self):
         os.link(self.bundle / "bin/wine", self.bundle / "bin/wine-hardlink")

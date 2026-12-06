@@ -1176,7 +1176,24 @@ class ShellRelinkTests(Base):
         self.assertIn("uses another launcher", result.stderr)
 
 
-class InjectedSettingsTests(ShellRelinkTests):
+class RelinkVariant:
+    """Mixin for ShellRelinkTests variants: only what depends on the home spelling or the launcher layout runs again.
+
+    A variant inherits every ShellRelinkTests case; this mixin comes first. The ones set to None below do
+    not read the home folder's spelling, the old locale or the LAYOUT: a launcher
+    that points elsewhere, the two interrupted-relink orders and the marker
+    conversion behave the same in every variant, so the base class covers them.
+    What stays is the recorded config (quoted by the old locale, named by the
+    layout) and the renamed wrappers (paths with spaces and non-ASCII names).
+    """
+
+    test_a_wrapper_using_another_launcher_is_left_alone = None  # type: ignore[assignment]
+    test_an_interrupted_marker_conversion_leaves_the_app_ours = None  # type: ignore[assignment]
+    test_stopped_before_the_plist_is_replaced_the_old_executable_still_runs = None  # type: ignore[assignment]
+    test_stopped_before_the_old_executable_is_removed_the_new_one_runs = None  # type: ignore[assignment]
+
+
+class InjectedSettingsTests(RelinkVariant, ShellRelinkTests):
     def test_a_setting_line_carrying_a_command_is_never_run(self):
         config = self.legacy.support / "launchers/tmnf/config/installation.sh"
         marker = self.home / "injected"
@@ -1192,20 +1209,17 @@ class InjectedSettingsTests(ShellRelinkTests):
         self.assertIn("not in the expected form", result.stderr)
 
     test_launcher_config_and_wrappers_follow_the_move = None  # type: ignore[assignment]
-    test_a_wrapper_using_another_launcher_is_left_alone = None  # type: ignore[assignment]
-    test_an_interrupted_marker_conversion_leaves_the_app_ours = None  # type: ignore[assignment]
-    test_stopped_before_the_plist_is_replaced_the_old_executable_still_runs = None  # type: ignore[assignment]
-    test_stopped_before_the_old_executable_is_removed_the_new_one_runs = None  # type: ignore[assignment]
+    test_renamed_wrappers_are_relinked_at_their_names = None  # type: ignore[assignment]
 
 
-class NonAsciiHomeRelinkTests(ShellRelinkTests):
+class NonAsciiHomeRelinkTests(RelinkVariant, ShellRelinkTests):
     """A home folder name outside ASCII, with settings quoted as $'...' by a C locale."""
 
     HOME_NAME = "zo\u00eb caf\u00e9"
     OLD_LOCALE = "C"
 
 
-class NewLayoutRelinkTests(ShellRelinkTests):
+class NewLayoutRelinkTests(RelinkVariant, ShellRelinkTests):
     """A launcher that already carries this release's package and CLI."""
 
     LAYOUT = ("trackmania_mac", CLI.name, "TRACKMANIA_MAC_")

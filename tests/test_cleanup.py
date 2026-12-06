@@ -44,25 +44,19 @@ class SweepStaleTests(unittest.TestCase):
             home=self.root,
         )
 
-    def test_removes_old_matching_dirs(self):
+    def test_removes_only_old_matching_dirs(self):
         stale = self.dir / ".staging.abc"
         (stale / "inner").mkdir(parents=True)
-        age(stale)
+        fresh = self.dir / ".staging.new"
+        fresh.mkdir()
+        other = self.dir / "keepme"
+        other.mkdir()
+        for path in (stale, other):
+            age(path)
         result = self.sweep()
         self.assertIn("rc=0", result.stdout)
         self.assertFalse(stale.exists())
-
-    def test_keeps_fresh_dirs(self):
-        fresh = self.dir / ".staging.new"
-        fresh.mkdir()
-        self.sweep()
         self.assertTrue(fresh.exists())
-
-    def test_keeps_non_matching_names(self):
-        other = self.dir / "keepme"
-        other.mkdir()
-        age(other)
-        self.sweep()
         self.assertTrue(other.exists())
 
     def test_does_not_follow_symlinks(self):

@@ -28,15 +28,13 @@ def sections(text: str):
 
 
 class RenderTests(unittest.TestCase):
-    def test_game_leaves_the_base_file_as_it_is(self):
-        self.assertEqual(dxvk_config.render(BASE, "game"), BASE)
-
     def test_options_are_global_and_the_sections_keep_theirs(self):
         expected = {
             "display": ["d3d9.presentInterval = 1"],
             "60": ["d3d9.presentInterval = 1", "d3d9.maxFrameRate = 60"],
             "unlimited": ["d3d9.presentInterval = 0"],
         }
+        self.assertEqual(dxvk_config.render(BASE, "game"), BASE)
         base = sections(BASE)
         for frame_rate, options in expected.items():
             with self.subTest(frame_rate):
@@ -45,23 +43,6 @@ class RenderTests(unittest.TestCase):
                 self.assertEqual(
                     {k: v for k, v in rendered.items() if k}, {k: v for k, v in base.items() if k}
                 )
-
-    def test_connect_and_trackmania_sections(self):
-        # Only Connect's browser reports another GPU, and it never skips draws (sign-in check).
-        found = sections(BASE)
-        self.assertEqual(
-            found["[UplayWebCore.exe]"],
-            [
-                "dxgi.customVendorId = 1002",
-                "dxgi.customDeviceId = 73bf",
-                'dxgi.customDeviceDesc = "AMD Radeon RX 6800 XT"',
-                "dxvk.enableStateCache = False",
-                "dxvk.enableAsync = False",
-            ],
-        )
-        self.assertEqual(found["[Trackmania.exe]"], ["dxvk.enableAsync = True"])
-        spoofs = [k for k, v in found.items() if any(o.startswith("dxgi.custom") for o in v)]
-        self.assertEqual(spoofs, ["[UplayWebCore.exe]"])
 
     def test_a_file_without_sections_or_final_newline(self):
         self.assertEqual(

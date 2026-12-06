@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from trackmania_mac.app import icon
+from hang_guard import SUBPROCESS_TIMEOUT
 
 ROOT = Path(__file__).resolve().parents[1]
 RAW, RVA = 0x200, 0x1000
@@ -152,7 +153,7 @@ class IconResources(unittest.TestCase):
         data[RAW + 437] = 32
         self.assertEqual(set(icon.best_images(data)), {256})
 
-    def test_cli_failure_allows_callers_generic_icon_fallback(self):
+    def test_cli_failures_exit_cleanly_so_callers_use_the_generic_icon(self):
         no_icons = executable()
         struct.pack_into("<I", no_icons, RAW + 16, 1)
         struct.pack_into("<I", no_icons, RAW + 24, 2)
@@ -174,15 +175,13 @@ class IconResources(unittest.TestCase):
                         capture_output=True,
                         text=True,
                         check=False,
+                        timeout=SUBPROCESS_TIMEOUT,
                     )
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn(message, result.stderr)
                     self.assertNotIn("Traceback", result.stderr)
                     self.assertFalse(output.exists())
-
-    def test_unsupported_image_conversion_exits_cleanly(self):
-        with tempfile.TemporaryDirectory() as work:
-            exe, output = Path(work) / "game.exe", Path(work) / "App.icns"
+            # A conversion tool that fails exits cleanly too.
             exe.write_bytes(executable())
             with (
                 patch.object(sys, "argv", ["icon.py", str(exe), str(output)]),

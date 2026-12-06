@@ -175,7 +175,7 @@ class PeFlagsTests(unittest.TestCase):
     def pending(self, sha, name):
         return pe_flags.pending_nx(sha, str(self.game / name))
 
-    def test_pending_nx_is_a_pure_check(self):
+    def test_pending_nx_is_a_pure_check_and_refuses_what_is_not_pe(self):
         data = make_pe(flags=0x8000)
         flagged = make_pe(flags=0x8100)
         path = self.put("a.exe", data)
@@ -187,18 +187,13 @@ class PeFlagsTests(unittest.TestCase):
         self.assertEqual(path.read_bytes(), data)
         self.assertEqual(path.stat().st_mtime_ns, before.st_mtime_ns)
         self.assertEqual(os.listdir(self.game), ["a.exe"])
-
-    def test_pending_nx_is_false_when_the_flag_is_already_set(self):
-        flagged = make_pe(flags=0x8100)
-        self.put("a.exe", flagged)
-        self.assertFalse(self.pending(hashlib.sha256(flagged).hexdigest(), "a.exe"))
-
-    def test_pending_nx_refuses_files_that_are_not_pe(self):
-        self.put("a.exe", b"nope" * 64)
-        with self.assertRaisesRegex(ValueError, "^Not a PE file"):
-            self.pending("0" * 64, "a.exe")
-        with self.assertRaisesRegex(ValueError, "^Cannot open"):
-            self.pending("0" * 64, "missing.exe")
+        # Nothing is pending once the flag is set.
+        self.put("b.exe", flagged)
+        self.assertFalse(self.pending(hashlib.sha256(flagged).hexdigest(), "b.exe"))
+        self.put("c.exe", b"nope" * 64)
+        for name, message in (("c.exe", "^Not a PE file"), ("missing.exe", "^Cannot open")):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, message):
+                self.pending("0" * 64, name)
 
     def run_main(self, *names):
         out, err = io.StringIO(), io.StringIO()
@@ -206,19 +201,17 @@ class PeFlagsTests(unittest.TestCase):
             code = pe_flags.main(["nx-compat", str(self.game), *names])
         return code, out.getvalue(), err.getvalue()
 
-    def test_main_patches_several_files_quietly(self):
+    def test_main_patches_what_it_can_and_reports_what_it_cannot(self):
         self.put("a.exe", make_pe(flags=0))
         self.put("b.dll", make_pe(flags=0))
         self.assertEqual(self.run_main("a.exe", "b.dll"), (0, "", ""))
         self.assertEqual((self.flags("a.exe"), self.flags("b.dll")), (0x0100, 0x0100))
-
-    def test_main_reports_an_error_and_exits_nonzero(self):
-        self.put("a.exe", make_pe(flags=0))
+        self.put("c.exe", make_pe(flags=0))
         self.put("bad.dll", b"nope" * 64)
-        code, out, err = self.run_main("a.exe", "bad.dll", "c.dll")
+        code, out, err = self.run_main("c.exe", "bad.dll", "d.dll")
         self.assertEqual((code, out), (1, ""))
         self.assertRegex(err, r"^error: Not a PE file")
-        self.assertEqual(self.flags("a.exe"), 0x0100)
+        self.assertEqual(self.flags("c.exe"), 0x0100)
 
 
 if __name__ == "__main__":

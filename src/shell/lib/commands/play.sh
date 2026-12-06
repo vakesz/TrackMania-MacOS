@@ -77,6 +77,7 @@ play_target() {
   test -f "$executable" || die "Required executable is missing. Run src/shell/cli/install.sh first: $executable"
   wine_bin="$(wine_binary)" || die "Wine is not installed. Run src/shell/cli/install.sh first."
   helper="$(session_helper "$wine_bin")" || exit 1
+  prepare_dock_bundles "$wine_bin"
   case "$TRACKMANIA_MAC_RENDERER" in
     d9vk)
       overrides='d3d9=n'

@@ -294,6 +294,22 @@ ownership marker, so only the pinned installer, its partial downloads and its un
 staging are removed, and the folder only once it is empty. When
 it finishes, the snapshot shows the title as not installed.
 
+## Dock names
+
+The Dock names a Wine program after the app folder in its executable's path, so
+every program would show as "wine". Before each Wine start that shows a window
+(Play, the settings launcher, a Connect session) the CLI rebuilds
+`.trackmania-mac-dock` in the title's prefix and sets `WINE_APP_BUNDLES` to it
+for the patched Wine. The folder holds one `<name>.app` per display name, whose
+`Contents/MacOS/wine` links to the runtime's Wine loader, and a link per
+executable (lowercased, such as `trackmania.exe`) to its app. The names are the
+title's current Game and Settings app names (so `rename-apps` applies); a
+Ubisoft Connect title also names Connect's own programs "Ubisoft Connect", and
+a Competition Patch title shows ModLoader as the game. Other programs, such as
+installers, keep "wine". The folder is part of the prefix, so uninstalling the
+title removes it. If it cannot be built, the CLI warns and the Dock shows
+"wine".
+
 ## Moving from an earlier release
 
 Earlier releases kept files in `~/Games/TMNF` and in `TMNF` folders under

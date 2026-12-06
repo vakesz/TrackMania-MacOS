@@ -33,6 +33,11 @@ connect_env() {
     "DXVK_STATE_CACHE_PATH=Z:${TRACKMANIA_MAC_PREFIX//\//\\}" \
     "DXVK_LOG_LEVEL=warn" \
     "DXVK_LOG_PATH=none"
+  # connect_session rebuilds the Dock-name folder; a forwarding start only
+  # uses the folder that is there.
+  if test -d "$(dock_bundles_dir)"; then
+    printf '%s\n' "WINE_APP_BUNDLES=$(dock_bundles_dir)"
+  fi
 }
 
 # connect_forward_if_running MODE — hand MODE to a Connect session that is
@@ -92,6 +97,7 @@ connect_session() {
   trap "connect_session_done $$" EXIT
   trap 'exit 1' HUP INT TERM
   wine_bin="$(wine_binary)" || die "Wine is not installed."
+  prepare_dock_bundles "$wine_bin"
   while IFS= read -r line; do environment+=("$line"); done < <(connect_env)
   say "$(date -u +%Y-%m-%dT%H:%M:%SZ) Ubisoft Connect session (${mode}) pid $$"
   idle="$(dirname "$(dirname "$wine_bin")")/libexec/trackmania-mac-connect-idle.exe"

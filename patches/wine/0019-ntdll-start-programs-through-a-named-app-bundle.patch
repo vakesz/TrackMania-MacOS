@@ -1,0 +1,200 @@
+Subject: ntdll: Start programs through a named app bundle.
+
+The macOS Dock names a process after the .app folder in the path it was started
+from, and every Wine process is started from .../x86_64-unix/wine, so the Dock
+calls each of them "wine". It ignores CFBundleName and does not resolve
+symlinks, so the only way to change the name is to start the loader from a path
+inside a bundle.
+
+When WINE_APP_BUNDLES is an absolute directory and <dir>/<exe file name in
+lowercase> is a symlink to <Name>.app in the same directory, the loader is
+started as <dir>/<Name>.app/Contents/MacOS/wine instead. That file is normally a
+symlink to the loader. It is used only if its real path is the loader Wine was
+going to start, so a bundle left over from another runtime or for another
+architecture is never used, and the alternate loader is checked on its own. Any
+failure starts the loader as before.
+
+The first process takes the name from its command line in reexec_loader();
+child processes take it from the image path in spawn_process(), because the
+command line is whatever the parent passed. The path is set before the
+x87sidecar branch from patch 0008, which execs the loader path it is given.
+
+Leaving WINE_APP_BUNDLES unset or empty turns this off. Builds with a preloader
+are not changed. smoke-app-bundles.sh checks a 32-bit and a 64-bit parent and
+child, and a stale bundle.
+
+diff --git a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
+index d81e0b3..17d63ce 100644
+--- a/dlls/ntdll/unix/loader.c
++++ b/dlls/ntdll/unix/loader.c
+@@ -438,11 +438,73 @@ char *get_alternate_wineloader( WORD machine )
+ }
+ 
+ 
+-static void preloader_exec( char **argv )
++/* Lowercase the file name at the end of a Windows or Unix path into name.
++ * Returns FALSE for a name that is empty, too long, "." or "..", or not ASCII. */
++static BOOL get_app_bundle_name( const char *path, char *name, size_t size )
+ {
++    const char *p;
++    size_t len = 0;
++
++    if (!path) return FALSE;
++    for (p = path; *p; p++) if (*p == '/' || *p == '\\' || *p == ':') path = p + 1;
++    for (p = path; *p; p++)
++    {
++        unsigned char c = *p;
++        if (c >= 0x80 || len + 1 >= size) return FALSE;
++        name[len++] = (c >= 'A' && c <= 'Z') ? c + 'a' - 'A' : c;
++    }
++    name[len] = 0;
++    return len && strcmp( name, "." ) && strcmp( name, ".." );
++}
++
++/* If $WINE_APP_BUNDLES/<lowercase exe name> is a symlink to <Name>.app in the
++ * same directory, and <Name>.app/Contents/MacOS/wine resolves to the loader we
++ * were going to start, return that path, so that the Dock names the process
++ * after the bundle instead of "wine". Anything else returns NULL. */
++static char *get_app_bundle_loader( const char *loader, const char *exe )
++{
++#if defined(__APPLE__) && !defined(HAVE_WINE_PRELOADER)
++    const char *dir = getenv( "WINE_APP_BUNDLES" );
++    char name[256], target[256], *link, *path = NULL, *real_loader, *real_path;
++    ssize_t len;
++
++    if (!dir || dir[0] != '/' || !loader) return NULL;
++    if (!get_app_bundle_name( exe, name, sizeof(name) )) return NULL;
++    if (asprintf( &link, "%s/%s", dir, name ) == -1) return NULL;
++    len = readlink( link, target, sizeof(target) - 1 );
++    free( link );
++    if (len <= 4 || (size_t)len >= sizeof(target) - 1) return NULL;
++    target[len] = 0;
++    if (strcmp( target + len - 4, ".app" ) || strchr( target, '/' ) || strstr( target, ".." )) return NULL;
++    if (asprintf( &path, "%s/%s/Contents/MacOS/wine", dir, target ) == -1) return NULL;
++
++    real_loader = realpath( loader, NULL );
++    real_path = realpath( path, NULL );
++    if (!real_loader || !real_path || strcmp( real_loader, real_path ))
++    {
++        free( path );
++        path = NULL;
++    }
++    free( real_loader );
++    free( real_path );
++    return path;
++#else
++    return NULL;
++#endif
++}
++
++
++static void preloader_exec( char **argv, const char *exe )
++{
++    char *bundle = get_app_bundle_loader( argv[1], exe );
+ #if defined(__APPLE__) && defined(__x86_64__)
+     const char *sidecar = getenv( "ROSETTA_X87_PATH" );
++#endif
+ 
++    /* Before the sidecar branch, which passes argv[1] on unchanged. */
++    if (bundle) argv[1] = bundle;
++
++#if defined(__APPLE__) && defined(__x86_64__)
+     /* Opt-in cooperative translation. The final loader receives NOEXEC from
+      * loader_exec(), so the handshake below does not re-enter this wrapper.
+      * An alternate loader may not exist; let loader_exec try its next path. */
+@@ -479,16 +541,16 @@ static void preloader_exec( char **argv )
+ }
+ 
+ /* exec the appropriate wine loader for the specified machine */
+-static NTSTATUS loader_exec( char **argv, WORD machine )
++static NTSTATUS loader_exec( char **argv, WORD machine, const char *exe )
+ {
+     static char noexec[] = "WINELOADERNOEXEC=1";
+ 
+     putenv( noexec );
+ 
+-    if (((argv[1] = get_alternate_wineloader( machine )))) preloader_exec( argv );
++    if (((argv[1] = get_alternate_wineloader( machine )))) preloader_exec( argv, exe );
+ 
+     argv[1] = strdup( wineloader );
+-    preloader_exec( argv );
++    preloader_exec( argv, exe );
+     return STATUS_INVALID_IMAGE_FORMAT;
+ }
+ 
+@@ -497,11 +559,28 @@ static NTSTATUS loader_exec( char **argv, WORD machine )
+  *           exec_wineloader
+  *
+  * argv[0] and argv[1] must be reserved for the preloader and loader respectively.
++ * image is the Windows path of the program, used to find its app bundle.
+  */
+-NTSTATUS exec_wineloader( char **argv, int socketfd, const struct pe_image_info *pe_info )
++NTSTATUS exec_wineloader( char **argv, int socketfd, const struct pe_image_info *pe_info,
++                          const UNICODE_STRING *image )
+ {
+     WORD machine = pe_info->machine;
+-    char preloader_reserve[64], socket_env[64];
++    char preloader_reserve[64], socket_env[64], exe[256];
++    unsigned int i, start = 0, len = 0;
++
++    /* file name of the image; one that is not ASCII or too long leaves exe empty */
++    if (image && image->Buffer)
++    {
++        for (i = 0; i < image->Length / sizeof(WCHAR); i++)
++            if (image->Buffer[i] == '\\' || image->Buffer[i] == '/') start = i + 1;
++        for (i = start; i < image->Length / sizeof(WCHAR) && len < sizeof(exe) - 1; i++)
++        {
++            if (image->Buffer[i] >= 0x80 || !image->Buffer[i]) break;
++            exe[len++] = image->Buffer[i];
++        }
++        if (i < image->Length / sizeof(WCHAR)) len = 0;
++    }
++    exe[len] = 0;
+ 
+     if (pe_info->image_flags & IMAGE_FLAGS_ComPlusNativeReady)
+         machine = is_machine_64bit( native_machine ) ? IMAGE_FILE_MACHINE_AMD64 : native_machine;
+@@ -518,7 +597,7 @@ NTSTATUS exec_wineloader( char **argv, int socketfd, const struct pe_image_info
+         putenv( preloader_reserve );
+     }
+ 
+-    return loader_exec( argv, machine );
++    return loader_exec( argv, machine, exe );
+ }
+ 
+ 
+@@ -2031,7 +2110,7 @@ static void reexec_loader( int argc, char *argv[], char *extra_arg )
+     /* default to 32-bit loader to support 32-bit prefixes */
+     if (machine == IMAGE_FILE_MACHINE_AMD64) machine = IMAGE_FILE_MACHINE_I386;
+ 
+-    loader_exec( new_argv, machine );
++    loader_exec( new_argv, machine, new_argv[2] );
+     fatal_error( "could not exec the wine loader\n" );
+ }
+ 
+diff --git a/dlls/ntdll/unix/process.c b/dlls/ntdll/unix/process.c
+index 1d10948..25aa74b 100644
+--- a/dlls/ntdll/unix/process.c
++++ b/dlls/ntdll/unix/process.c
+@@ -441,7 +441,7 @@ static NTSTATUS spawn_process( const RTL_USER_PROCESS_PARAMETERS *params, int so
+             }
+             argv = build_argv( &params->CommandLine, 2 );
+ 
+-            exec_wineloader( argv, socketfd, pe_info );
++            exec_wineloader( argv, socketfd, pe_info, &params->ImagePathName );
+             _exit(1);
+         }
+ 
+diff --git a/dlls/ntdll/unix/unix_private.h b/dlls/ntdll/unix/unix_private.h
+index 3d1fd6f..a1a5110 100644
+--- a/dlls/ntdll/unix/unix_private.h
++++ b/dlls/ntdll/unix/unix_private.h
+@@ -244,7 +244,8 @@ extern void *create_startup_info( const UNICODE_STRING *nt_image, ULONG process_
+                                   const RTL_USER_PROCESS_PARAMETERS *params,
+                                   const struct pe_image_info *pe_info, DWORD *info_size );
+ extern char *get_alternate_wineloader( WORD machine );
+-extern NTSTATUS exec_wineloader( char **argv, int socketfd, const struct pe_image_info *pe_info );
++extern NTSTATUS exec_wineloader( char **argv, int socketfd, const struct pe_image_info *pe_info,
++                                 const UNICODE_STRING *image );
+ extern NTSTATUS load_builtin( struct pe_mapping_info *pe_mapping, USHORT machine,
+                               SECTION_IMAGE_INFORMATION *info, void **module, SIZE_T *size,
+                               ULONG_PTR limit_low, ULONG_PTR limit_high, off_t offset );

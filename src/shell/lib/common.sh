@@ -673,6 +673,36 @@ wine_binary() {
   fi
 }
 
+# dock_bundles_dir — where prepare_dock_bundles builds the Dock-name bundles.
+# Inside the prefix, so it belongs to the title and uninstall removes it with it.
+dock_bundles_dir() {
+  printf '%s\n' "${TRACKMANIA_MAC_PREFIX}/.trackmania-mac-dock"
+}
+
+# prepare_dock_bundles WINE_BIN — rebuild the folder the patched Wine reads
+# (WINE_APP_BUNDLES) to show the title's app names in the Dock instead of "wine",
+# and export it. Only cosmetic: any failure unsets it and warns. Call it with the
+# prefix owned and the layout checked (the folder is written inside the prefix).
+prepare_dock_bundles() {
+  local wine_bin="$1" loader dir game settings
+  local loader_exe=()
+  unset WINE_APP_BUNDLES
+  loader="$(dirname "$(dirname "$wine_bin")")/lib/wine/x86_64-unix/wine"
+  test -f "$loader" || return 0
+  dir="$(dock_bundles_dir)"
+  game="$(basename "$TRACKMANIA_MAC_APP" .app)"
+  settings="$(basename "$TRACKMANIA_MAC_SETTINGS_APP" .app)"
+  if title_has competition-patch; then
+    loader_exe=(--loader-exe "${TMLOADER_EXE_REL##*/}")
+  fi
+  if TRACKMANIA_MAC_TITLES_DIR="$TRACKMANIA_MAC_TITLES_DIR" trackmania_mac_python -m trackmania_mac.session.dock_bundles build \
+    "$TRACKMANIA_MAC_TITLE" "$dir" "$loader" "$game" "$settings" ${loader_exe[@]+"${loader_exe[@]}"}; then
+    export WINE_APP_BUNDLES="$dir"
+  else
+    warn "Could not set up the Dock names; the Dock shows wine."
+  fi
+}
+
 session_helper() {
   local wine_bin="$1" helper
   helper="$(dirname "$(dirname "$wine_bin")")/libexec/trackmania-mac-session.exe"

@@ -21,6 +21,7 @@ order to the exact revisions in `config/sources.json`.
 | Wine 0010 | Preserve certificate rejection errors and report WinHTTP secure-failure callbacks | Loopback WinHTTP certificate and callback probe (`smoke-network.sh`) |
 | Wine 0011 | Preserve unignored certificate errors and prevent reuse under a different validation policy | Connection-reuse checks in the same probe |
 | Wine 0012 | Compile SM2/SM3 loops bounded by an int uniform to `rep i#`, with the uniform in an integer register the game sets, so the car-skin vertex shader compiles | Shader probes |
+| Wine 0019 | Start a program through an app bundle named for it, so the Dock shows that name instead of "wine" (see [Names in the Dock](#names-in-the-dock)) | 32-bit and 64-bit parent and child started through their bundles, and a bundle for a different loader ignored (`smoke-app-bundles.sh`) |
 | D9VK 0003 | Correct promoted volume-texture destination slice stride | Manual GPU volume red/green and packed-format readback probe; no automated test |
 | D9VK 0004 | Preserve the eye vector in `texm3x3vspec` | Manual GPU volume/cube reflection check; no automated test |
 | MoltenVK 0001 | Reuse the dependency sources supplied in a source release | Source archive preparation |
@@ -39,6 +40,31 @@ and a vs_2_0 loop bounded by an int uniform, the form used by the car-skin light
 loops: it looks for `rep` on the uniform's INT4 register and native's
 `{n, 0, 1, 0}` default. Known limit: Wine's FX2 PixelShader assignment emission
 still blocks full effect output, and neither the profile nor the GPU tests hide it.
+
+## Names in the Dock
+
+The Dock names a process after the `.app` folder in the path it was started
+from. It ignores `CFBundleName` and does not follow symlinks. Every Wine process
+is started from `lib/wine/x86_64-unix/wine`, so without a change the Dock calls
+Ubisoft Connect and every game "wine".
+
+Wine 0019 adds `WINE_APP_BUNDLES`, an absolute folder. When a program starts,
+Wine looks for a symlink in that folder named after the program's file name in
+lower case, such as `tmforever.exe` or `upc.exe`. If it points to `<Name>.app` in
+the same folder, Wine starts its loader as `<Name>.app/Contents/MacOS/wine`
+instead, which is a symlink to the loader, and the Dock shows `<Name>`. This
+covers the first program and every program it starts, with or without
+x87sidecar. Wine uses the bundle only if that `wine` leads to the same file as the
+loader it would have started, so a bundle left over from another runtime version
+is ignored. Anything else, including an unset or empty `WINE_APP_BUNDLES`, starts
+the loader as before.
+
+The launcher builds this folder at `<prefix>/.trackmania-mac-dock/` each time
+Play, Settings or Ubisoft Connect starts, and sets `WINE_APP_BUNDLES` to it. It
+maps the title's game executable and `TMLoader.exe` to the game's app name, the
+settings launcher to the settings app's name, and, for Ubisoft Connect titles,
+`upc.exe`, `ubisoftconnect.exe` and `ubisoftgamelauncher.exe` to "Ubisoft
+Connect". Other programs keep the name "wine".
 
 ## Numeric limits
 

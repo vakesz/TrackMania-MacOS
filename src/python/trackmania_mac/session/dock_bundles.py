@@ -11,6 +11,8 @@ the runtime's loader, and one link per executable. Only the launchers' own
 names are used: the title's game and settings app names (which follow
 `app-name`) and Ubisoft Connect's executables. It is rebuilt on every start,
 so renames and runtime changes apply; a failure only costs the Dock name.
+Each bundle is an LSUIElement app, so Wine still gives the process the
+program's own icon and menu when its first window appears.
 
     python -m trackmania_mac.session.dock_bundles build TITLE_ID DIR LOADER \\
         GAME_NAME SETTINGS_NAME [--loader-exe NAME]
@@ -111,6 +113,10 @@ def build(directory: Path, title_id: str, loader: Path, mapping: dict[str, str])
                             "CFBundleIdentifier": f"local.trackmania-mac.{title_id}.dock.{_slug(name)}",
                             "CFBundleName": name,
                             "CFBundlePackageType": "APPL",
+                            # Starts as a background app, like the bare loader:
+                            # Wine sets the program's icon and menu only when it
+                            # makes a background process a regular app.
+                            "LSUIElement": True,
                         },
                         stream,
                     )

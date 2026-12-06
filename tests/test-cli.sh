@@ -99,13 +99,19 @@ else
         sleep 0.05
       done
     fi
-  elif test "${1##*/}" = OpenplanetUninstall.exe; then
-    # NSIS run in place: `/S _?=C:\...` names the game folder.
-    test "${2:-}" = /S
-    game_dir="${3#_?=C:\\}"
-    test "$game_dir" != "${3:-}"
-    game_dir="${WINEPREFIX}/drive_c/${game_dir//\\//}"
-    rm -rf -- "${game_dir}/Openplanet.dll" "${game_dir}/dinput8.dll" "${game_dir}/Openplanet"
+  elif test "${1:-}" = cmd && test "${2:-}" = /c; then
+    # A batch file holding one exact command line (connect_wine_line).
+    test "${3:-}" = 'C:\trackmania-mac-run.bat'
+    line="$(sed -n 2p "${WINEPREFIX}/drive_c/trackmania-mac-run.bat" | tr -d '\r')"
+    printf 'line=%s\n' "$line" >>"$TRACKMANIA_MAC_TEST_LOG"
+    case "$line" in
+      *'OpenplanetUninstall.exe" /S _?=C:\'*)
+        # NSIS run in place: `/S _?=C:\...` names the game folder.
+        game_dir="${line#*_?=C:\\}"
+        game_dir="${WINEPREFIX}/drive_c/${game_dir//\\//}"
+        rm -rf -- "${game_dir}/Openplanet.dll" "${game_dir}/dinput8.dll" "${game_dir}/Openplanet"
+        ;;
+    esac
   fi
   if test "${1##*/}" = trackmania-mac-session.exe; then
     shift
@@ -911,7 +917,8 @@ touch "${CONNECT_GAME}/Trackmania.exe" "${CONNECT_GAME}/Openplanet.dll" "${CONNE
 off_output="$(tm2020_install --openplanet off)"
 grep -Fq 'Openplanet: off' <<<"$off_output"
 test "$(cat "${CONNECT_ROOT}/.trackmania-mac-openplanet-choice")" = off
-grep -Fq "args=<${CONNECT_GAME}/OpenplanetUninstall.exe></S><_?=C:\\Program Files (x86)\\Ubisoft\\Ubisoft Game Launcher\\games\\Trackmania>" "$CALL_LOG"
+grep -Fq 'line="C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\games\Trackmania\OpenplanetUninstall.exe" /S _?=C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\games\Trackmania' "$CALL_LOG"
+test ! -e "${CONNECT_PREFIX}/drive_c/trackmania-mac-run.bat"
 grep -Fq 'Removed Openplanet' <<<"$off_output"
 test ! -e "${CONNECT_GAME}/Openplanet.dll"
 test ! -e "${CONNECT_GAME}/OpenplanetUninstall.exe"

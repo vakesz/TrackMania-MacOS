@@ -146,7 +146,7 @@ openplanet_update() {
     return 1
   fi
   say "Installing Openplanet $version"
-  connect_wine_bounded "$OPENPLANET_SECONDS" "$installer" /S "/D=$(windows_path "$dir")" || status=$?
+  connect_wine_line "$OPENPLANET_SECONDS" "$installer" "/S /D=$(windows_path "$dir")" || status=$?
   if test "$status" -ne 0 || ! test -f "${dir}/Openplanet.dll"; then
     warn "Openplanet's installer did not finish (status $status)."
     return 1

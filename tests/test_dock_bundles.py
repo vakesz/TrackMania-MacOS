@@ -48,6 +48,7 @@ class DockBundlesTests(unittest.TestCase):
         self.assertEqual(info["CFBundleExecutable"], "wine")
         self.assertEqual(info["CFBundleName"], "Nations")
         self.assertEqual(info["CFBundlePackageType"], "APPL")
+        self.assertIs(info["LSUIElement"], True)
         self.assertEqual(info["CFBundleIdentifier"], "local.trackmania-mac.tmnf.dock.nations")
 
     def test_names_follow_the_apps_names(self):

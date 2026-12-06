@@ -79,6 +79,31 @@ connect_wineserver_wait() {
   connect_wineserver -w
 }
 
+# connect_wine_line SECONDS EXE ARGS — connect_wine_bounded for EXE with ARGS as
+# its exact command line. Wine quotes an argument that holds a space, and NSIS
+# reads /D= and _?= only unquoted and last, so the line goes through a batch
+# file, which cmd passes on as written. EXE is a Unix path.
+connect_wine_line() {
+  local seconds="$1" exe="$2" args="$3" bat status=0 char
+  if test "${exe#"${TRACKMANIA_MAC_PREFIX}/drive_c/"}" != "$exe"; then
+    exe="$(windows_path "$exe")"
+  else
+    exe="Z:${exe//\//\\}"
+  fi
+  # cmd's own characters stay literal: ^ first, then the rest; % doubles.
+  for char in '^' '&' '|' '<' '>'; do
+    exe="${exe//"$char"/^$char}"
+    args="${args//"$char"/^$char}"
+  done
+  exe="${exe//%/%%}"
+  args="${args//%/%%}"
+  bat="${TRACKMANIA_MAC_PREFIX}/drive_c/trackmania-mac-run.bat"
+  printf '@echo off\r\n"%s" %s\r\nexit /b %%errorlevel%%\r\n' "$exe" "$args" >"$bat"
+  connect_wine_bounded "$seconds" cmd /c 'C:\trackmania-mac-run.bat' || status=$?
+  rm -f -- "$bat"
+  return "$status"
+}
+
 # connect_reg_present KEY VALUE — user.reg already has VALUE under KEY (as
 # written by reg add; KEY uses single backslashes below HKCU).
 connect_reg_present() {
@@ -230,7 +255,7 @@ remove_openplanet() {
     return 0
   fi
   say "Removing Openplanet"
-  connect_wine_bounded "$OPENPLANET_SECONDS" "$uninstaller" /S "_?=$(windows_path "$dir")" || status=$?
+  connect_wine_line "$OPENPLANET_SECONDS" "$uninstaller" "/S _?=$(windows_path "$dir")" || status=$?
   if test -f "${dir}/Openplanet.dll"; then
     warn "Openplanet's uninstaller did not remove it (status $status). To remove it, delete Openplanet.dll, dinput8.dll and the Openplanet folder from ${dir}."
     return 0

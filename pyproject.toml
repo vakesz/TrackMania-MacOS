@@ -5,7 +5,7 @@
 # with `uv lock`, run with `uv run --frozen --group <name> ...`.
 [project]
 name = "trackmania-mac"
-version = "0.9.0"
+version = "0.10.0"
 description = "TrackMania for Apple Silicon"
 requires-python = ">=3.12"
 

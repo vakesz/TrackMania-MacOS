@@ -354,7 +354,7 @@ next Update; only the paths they record change.
 | United Forever (`tmu`) | pinned official retail installer; asks for a serial key | Competition Patch and CoreMod | supported |
 | Trackmania (2020) (`tm-2020`) | Ubisoft Connect, which downloads and updates the game | Ubisoft Connect, then the game | supported |
 | Original (`tm-original`) | the community repack zip of the installed game (kind `archive`; the hub downloads it from archive.org, trusted only through its pinned size and hash) and a 101 MB zip pack of about 24,700 community tracks; asks for a serial key | its own game executable | supported |
-| Sunrise eXtreme (`tm-sunrise-extreme`) | pinned copy of the Sunrise disc image on archive.org (you click through its setup), then the pinned official eXtreme 1.5.0 update and 1.5.1 patch, a community StarForce-free build and about 9,000 community tracks; asks for a serial key | its own game executable | supported |
+| Sunrise eXtreme (`tm-sunrise-extreme`) | pinned copy of the Sunrise disc image on archive.org (its setup runs silently), then the pinned official eXtreme 1.5.0 update and 1.5.1 patch, a community StarForce-free build and about 9,000 community tracks; asks for a serial key | its own game executable | supported |
 | TrackMania 2 Canyon (`tm-canyon`) | pinned official ManiaPlanet trial | its own game executable | unsupported |
 | Turbo (`tm-turbo`) | existing Steam game folder | its own game executable | unsupported |
 | Nations ESWC (`tmn-eswc`) | pinned official free installer (you click through its setup), official 1.7.9 update and community StarForce-free 1.8.0 build | its own game executable | supported |
@@ -559,9 +559,9 @@ runs the one setup program (`*setup*.exe`, any case) at the top of the disc;
 it stops when it finds none or more than one, so choose the `.exe` then. The
 retail installer runs interactively in that title's managed prefix; choose its
 game install location and the hub checks for the expected executable when
-setup closes. For Sunrise eXtreme the known Sunrise disc setup runs as a copy
+setup closes. For Sunrise eXtreme the known Sunrise disc setup runs silently, as a copy
 whose last page does not offer to start the game (see "Setups without a launch
-option" in `docs/runtime.md`); another setup runs unchanged. A Steam copy takes its game folder. Steam copies are copied into the managed prefix
+option" in `docs/runtime.md`); another setup runs unchanged, clicked through. A Steam copy takes its game folder. Steam copies are copied into the managed prefix
 without following symlinks. Serial keys are entered in the game and are never
 stored by this project.
 

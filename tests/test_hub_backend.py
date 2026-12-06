@@ -84,11 +84,16 @@ class HubBackendTests(unittest.TestCase):
     def setUp(self):
         # An empty HOME unless a test sets its own: the real one may hold
         # files of an earlier release, and then every action would wait for them.
+        # Its Applications folder too: apps in the real /Applications would offer Uninstall.
         temporary = tempfile.TemporaryDirectory(
             dir="/private/tmp", prefix="trackmania-mac-hub-home-"
         )
         self.addCleanup(temporary.cleanup)
-        patcher = mock.patch.dict(os.environ, HOME=temporary.name)
+        patcher = mock.patch.dict(
+            os.environ,
+            HOME=temporary.name,
+            TRACKMANIA_MAC_APPS_DIR=str(Path(temporary.name) / "Applications"),
+        )
         patcher.start()
         self.addCleanup(patcher.stop)
 

@@ -589,6 +589,8 @@ class ImportFlowTests(unittest.TestCase):
         '*) step patch-failed; echo "error: boom" >&2; return 1;; esac; }; '
         'run_interactive_installer() { step interactive "$1"; '
         'mkdir -p "$(dirname "$GAME_EXE")"; touch "$GAME_EXE"; TRACKMANIA_MAC_INSTALLER_PID=0; }; '
+        'run_released_installer() { step silent "$1"; '
+        'mkdir -p "$(dirname "$GAME_EXE")"; touch "$GAME_EXE"; TRACKMANIA_MAC_INSTALLER_PID=0; }; '
     )
 
     def staging(self, home):
@@ -603,7 +605,7 @@ class ImportFlowTests(unittest.TestCase):
         )
         return source, result
 
-    def test_the_pinned_disc_setup_runs_as_a_patched_copy(self):
+    def test_the_pinned_disc_setup_runs_silently_as_a_patched_copy(self):
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory)
             source, result = self.patched_import(home, "ok")
@@ -611,9 +613,9 @@ class ImportFlowTests(unittest.TestCase):
             copy = self.staging(home) / "TmSunriseSetup.exe"
             steps = self.steps(home)
             self.assertIn(f"patch {source}", steps)
-            self.assertIn(f"interactive {copy}", steps)
-            self.assertNotIn(f"interactive {source}", steps)
-            self.assertIn("does not offer to start the game", result.stdout)
+            self.assertIn(f"silent {copy}", steps)
+            self.assertFalse([step for step in steps if step.startswith("interactive")])
+            self.assertIn("known disc setup silently", result.stdout)
             # The copy is gone once the setup ends; the disc setup is unchanged.
             self.assertFalse(self.staging(home).exists())
             self.assertEqual(source.read_bytes(), self.INNO_MARKER)

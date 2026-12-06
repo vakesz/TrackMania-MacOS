@@ -148,6 +148,7 @@ main() {
   fi
 
   "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/cli/trackmania-mac" d9vk
+  wait_prefix_idle
   if test "${1:-}" = "setup"; then
     # The prefix now holds this runtime's D9VK, so apps installed by an earlier
     # release, which still use that release's runtime, could no longer start

@@ -177,6 +177,7 @@ validate_launch_options() { :; }; migrate_legacy_install() { :; }
 validate_managed_layout() { :; }; trackmania_mac_python() { :; }
 guard_prefix_operation() { :; }; require_macos() { :; }; install_rosetta() { :; }
 install_wine_runtime() { :; }; initialize_prefix() { :; }; install_directx_runtime() { :; }
+wait_prefix_idle() { printf 'idle\\n' >>"$CLI_LOG"; }
 main setup"""
         for installed in (True, False):
             with self.subTest(installed=installed):
@@ -193,7 +194,7 @@ main setup"""
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn("Platform setup complete", result.stdout)
-                expected = ["d9vk", "app"] if installed else ["d9vk"]
+                expected = ["d9vk", "idle", "app"] if installed else ["d9vk", "idle"]
                 self.assertEqual(log.read_text().splitlines(), expected)
 
     def test_refresh_carries_a_bundled_python_into_installed_app_support(self):

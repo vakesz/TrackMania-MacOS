@@ -492,8 +492,11 @@ registry's `source_patch` also holds the disc setup's own size and SHA-256
 the setup it found (on the mounted disc image, in the disc folder, or the `.exe`
 you chose); hashing the 531 MB setup takes a few seconds. When it matches, the
 copy goes into a `<setup name>.inner` folder in the title's cache folder (a
-disc image is mounted read-only) and runs instead, and the folder is removed
-when the setup ends, as for Nations ESWC. Another setup, from a different
+disc image is mounted read-only) and runs instead, silently (`/VERYSILENT`, which
+skips its licence page, so nothing is clicked); the folder is removed when the
+setup ends, as for Nations ESWC. The Nations ESWC setup cannot run silently: its
+licence page is a custom page from the setup's own script, which keeps Next off
+until you accept, and a silent run aborts on it. Another setup, from a different
 printing or language, runs unchanged with one line saying that its last page
 may offer to start the game: leave that unticked. Setup stops every Wine process
 in the prefix when it closes anyway. If the copy cannot be written, the import

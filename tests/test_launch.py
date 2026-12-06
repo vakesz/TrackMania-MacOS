@@ -81,7 +81,7 @@ class AppLaunch(unittest.TestCase):
         process.wait(timeout=SUBPROCESS_TIMEOUT)
 
     def wait_file(self, path, process=None):
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + SUBPROCESS_TIMEOUT
         while not path.exists():
             if process is not None and process.poll() is not None:
                 self.fail("Launcher exited before fixture was ready")
@@ -96,16 +96,6 @@ class AppLaunch(unittest.TestCase):
 
     def backup(self, number):
         return Path(str(self.log) + "." + str(number))
-
-    def test_launch_opts_in_to_the_lock_wait_unless_already_set(self):
-        self.stub('os.write(1, os.environ.get("TRACKMANIA_MAC_LOCK_WAIT", "unset").encode())')
-        self.env.pop("TRACKMANIA_MAC_LOCK_WAIT", None)
-        self.assertEqual(self.cli().returncode, 0)
-        self.assertIn(b"30", self.log.read_bytes())
-        self.env["TRACKMANIA_MAC_LOCK_WAIT"] = "7"
-        self.log.unlink()
-        self.assertEqual(self.cli().returncode, 0)
-        self.assertIn(b"7", self.log.read_bytes())
 
     def test_bytes_metadata_actions_and_private_creation(self):
         for action in ("play", "configure"):

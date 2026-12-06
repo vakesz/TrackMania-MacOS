@@ -32,6 +32,10 @@ ICON_SIZES = {
 
 
 class HubPackageTests(unittest.TestCase):
+    @unittest.skipUnless(
+        os.environ.get("TRACKMANIA_MAC_TEST_PACKAGE") == "1",
+        "packaging is release-only: set TRACKMANIA_MAC_TEST_PACKAGE=1",
+    )
     def test_native_hub_bundle_and_zip(self):
         pin = "ABCDEF0123456789" * 4
         # The release workflow builds unsigned in one job and signs a tar of

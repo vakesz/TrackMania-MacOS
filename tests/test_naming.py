@@ -115,7 +115,11 @@ class NamingTests(unittest.TestCase):
             )
             (root / "src/legacy.sh").write_text("TMNF_FOO\n")
             (root / "notes.md").write_text("TMNF_FOO\n")
-            found = scan(root, ["src/tool.sh", "src/module.py", "src/port.py", "notes.md"])
+            # The title id itself, and what derives from it, is not an old name.
+            (root / "src/title.py").write_text('title = "tmnf"\npath = "games/tmnf/prefix"\nTMNF\n')
+            found = scan(
+                root, ["src/tool.sh", "src/module.py", "src/port.py", "src/title.py", "notes.md"]
+            )
         self.assertEqual(
             found,
             [
@@ -130,12 +134,6 @@ class NamingTests(unittest.TestCase):
                 "src/tool.sh:2: marker or tombstone",
             ],
         )
-
-    def test_the_title_id_itself_is_not_an_old_name(self):
-        with tempfile.TemporaryDirectory(prefix="trackmania-mac-naming-") as directory:
-            root = Path(directory)
-            (root / "a.py").write_text('title = "tmnf"\npath = "games/tmnf/prefix"\nTMNF\n')
-            self.assertEqual(scan(root, ["a.py"]), [])
 
 
 if __name__ == "__main__":

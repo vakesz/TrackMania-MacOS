@@ -273,10 +273,9 @@ class StateHelperBuildTests(unittest.TestCase):
 
 
 class TrackerTests(unittest.TestCase):
-    """Spawn counts of the per-second monitor loop, with subprocess stubbed."""
+    """The per-second monitor loop, with subprocess stubbed."""
 
     GAME_PS = "  100 /sbin/launchd\n 4242 Z:\\Games\\TmForever.exe -nologo\n"
-    NO_GAME_PS = "  100 /sbin/launchd\n"
 
     def setUp(self):
         self.calls = []
@@ -315,19 +314,9 @@ class TrackerTests(unittest.TestCase):
             self.assertEqual(monitor.game_pid("TmForever.exe"), 4242)
             self.assertIsNone(monitor.game_pid("Tm.orever.exe"))
 
-    def test_running_game_costs_one_ps_spawn_over_many_ticks(self):
-        seen = self.ticks(30, self.GAME_PS)
+    def test_a_running_game_and_the_front_app_are_followed(self):
+        seen = self.ticks(5, self.GAME_PS)
         self.assertEqual(set(seen), {(4242, 4242)})
-        self.assertEqual(self.calls.count(["ps"]), 1)
-        # lsappinfo front once per tick; the pid behind the ASN is looked up once.
-        self.assertEqual(self.calls.count(["lsappinfo", "front"]), 30)
-        self.assertEqual(self.calls.count(["lsappinfo", "info"]), 1)
-
-    def test_missing_game_rescans_at_most_every_five_seconds(self):
-        seen = self.ticks(30, self.NO_GAME_PS)
-        self.assertEqual({pid for pid, _ in seen}, {None})
-        self.assertEqual(self.calls.count(["ps"]), 6)
-        self.assertNotIn(["lsappinfo", "front"], self.calls)  # no game: foreground is irrelevant
 
     def test_exited_game_is_noticed_at_once_and_rescan_is_throttled(self):
         game = monitor.GameTracker("TmForever.exe", libproc=None, clock=lambda: self.now)

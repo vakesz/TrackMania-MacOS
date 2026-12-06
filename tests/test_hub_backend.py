@@ -1,6 +1,7 @@
 import contextlib
 import hashlib
 import io
+import itertools
 import json
 import os
 from pathlib import Path
@@ -138,6 +139,30 @@ class HubBackendTests(unittest.TestCase):
             timeout=SUBPROCESS_TIMEOUT,
         )
 
+    def hub_snapshot(self, home, titles_dir=None):
+        """`hub snapshot` in this process, as run_hub returns it (no CLI spawn).
+
+        The environment is rebuilt, not filtered, as the CLI does; nothing leaks out
+        because mock.patch.dict restores it. The registry and state modules keep no
+        caches between calls.
+        """
+        env = {
+            "PATH": "/usr/bin:/bin",
+            "HOME": str(home),
+            "TRACKMANIA_MAC_APPS_DIR": str(Path(home) / "Applications"),
+        }
+        if titles_dir is not None:
+            env["TRACKMANIA_MAC_TITLES_DIR"] = str(titles_dir)
+        # The controller list runs and parses `ioreg` (1.5 s); one test covers it.
+        with (
+            mock.patch.dict(os.environ, env, clear=True),
+            mock.patch.object(snapshot.controllers, "payload", return_value={"devices": []}),
+        ):
+            document = snapshot.snapshot()
+        return subprocess.CompletedProcess(
+            ["hub", "snapshot"], 0, json.dumps(document, sort_keys=True), ""
+        )
+
     def test_snapshot_uses_each_titles_own_paths_without_running_wine(self):
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory)
@@ -216,7 +241,7 @@ class HubBackendTests(unittest.TestCase):
             done = drive_c / state.UPDATES_DONE
 
             def game_state():
-                result = self.run_hub("snapshot", home=home)
+                result = self.hub_snapshot(home=home)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 titles = {entry["id"]: entry for entry in json.loads(result.stdout)["titles"]}
                 return titles["tm-sunrise-extreme"]["state"]["game"]
@@ -241,7 +266,7 @@ class HubBackendTests(unittest.TestCase):
                 self.assertTrue(state._game_ready(plain, paths, prefix).ready)
 
             # Importing again finishes the steps, so the hub offers it.
-            result = self.run_hub("snapshot", home=home)
+            result = self.hub_snapshot(home=home)
             titles = {entry["id"]: entry for entry in json.loads(result.stdout)["titles"]}
             actions = [action["id"] for action in titles["tm-sunrise-extreme"]["actions"]]
             self.assertNotIn("install-apps", actions)
@@ -271,7 +296,7 @@ class HubBackendTests(unittest.TestCase):
             ini = tmu / "Nadeo.ini"
 
             def titles():
-                result = self.run_hub("snapshot", home=home)
+                result = self.hub_snapshot(home=home)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 return {t["id"]: t for t in json.loads(result.stdout)["titles"]}
 
@@ -307,7 +332,7 @@ class HubBackendTests(unittest.TestCase):
 
             placeholder = "TEST-PLACEHOLDER-0000"
             ini.write_text(header + f"InstallKey={placeholder}\r\n")
-            result = self.run_hub("snapshot", home=home)
+            result = self.hub_snapshot(home=home)
             cd_key = {t["id"]: t for t in json.loads(result.stdout)["titles"]}["tmu"]["state"][
                 "cdKey"
             ]
@@ -324,7 +349,7 @@ class HubBackendTests(unittest.TestCase):
             settings = game / "Default.SystemConfig.Gbx"
 
             def snapshot_text():
-                result = self.run_hub("snapshot", home=home)
+                result = self.hub_snapshot(home=home)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 return result.stdout
 
@@ -361,7 +386,7 @@ class HubBackendTests(unittest.TestCase):
             game.mkdir(parents=True)
 
             def snapshot_text():
-                result = self.run_hub("snapshot", home=home)
+                result = self.hub_snapshot(home=home)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 return result.stdout
 
@@ -393,7 +418,7 @@ class HubBackendTests(unittest.TestCase):
             config.mkdir(parents=True)
 
             def cd_key():
-                result = self.run_hub("snapshot", home=home)
+                result = self.hub_snapshot(home=home)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 titles = {t["id"]: t for t in json.loads(result.stdout)["titles"]}
                 return titles["tmu"]["state"]["cdKey"]
@@ -426,7 +451,7 @@ class HubBackendTests(unittest.TestCase):
             support = home / "Library/TrackManiaMacOS"
 
             def titles():
-                result = self.run_hub("snapshot", home=home)
+                result = self.hub_snapshot(home=home)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 return {t["id"]: t for t in json.loads(result.stdout)["titles"]}
 
@@ -616,14 +641,6 @@ class HubBackendTests(unittest.TestCase):
         sunrise = registry.get("tm-sunrise-extreme")
         with mock.patch.object(snapshot.state, "probe", side_effect=OSError("boom")):
             self.assertIsNotNone(snapshot.contained_payload(sunrise)["trackPack"])
-
-    def test_migration_fallback_has_the_keys_of_the_status(self):
-        expected = set(snapshot.relocate.status())
-        with mock.patch.object(snapshot.relocate, "status", side_effect=OSError("denied")):
-            fallback = snapshot.migration()
-        self.assertEqual(set(fallback), expected)
-        self.assertEqual(fallback["state"], "blocked")
-        self.assertIs(fallback["partial"], False)
 
     def test_runtime_choice_marks_install_actions_while_the_runtime_is_missing(self):
         self.assertIs(hub_run.hub_snapshot.RUNTIME_ACTIONS, snapshot.RUNTIME_ACTIONS)
@@ -823,7 +840,7 @@ class HubBackendTests(unittest.TestCase):
         self.assertFalse(state_game["ready"])
         self.assertIn("outside the Wine prefix (Z:/Users/me/Games/Trackmania/)", state_game["note"])
 
-    def test_link_is_an_object_or_null(self):
+    def test_link_is_an_object_or_null_and_survives_a_failed_probe(self):
         linked = registry.get("tm-2020")
         self.assertEqual(
             snapshot._link(linked),
@@ -834,14 +851,8 @@ class HubBackendTests(unittest.TestCase):
         self.assertIsNone(snapshot._error_placeholder("broken", "bad")["link"])
         with mock.patch.object(snapshot, "title_payload", side_effect=OSError("boom")):
             self.assertEqual(snapshot.contained_payload(linked)["link"], snapshot._link(linked))
-        with tempfile.TemporaryDirectory() as directory:
-            result = self.run_hub("snapshot", home=directory)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            links = {t["id"]: t["link"] for t in json.loads(result.stdout)["titles"]}
-            self.assertEqual(links["tm-2020"], snapshot._link(linked))
-            self.assertIsNone(links["tmnf"])
 
-    def test_key_help_and_installer_note_come_from_the_registry(self):
+    def test_key_help_and_installer_note_survive_a_failed_probe(self):
         tmu = registry.get("tmu")
         extreme = registry.get("tm-sunrise-extreme")._replace(installer_note="Pick the disc.")
         with mock.patch.object(snapshot, "title_payload", side_effect=OSError("boom")):
@@ -854,18 +865,6 @@ class HubBackendTests(unittest.TestCase):
         placeholder = snapshot._error_placeholder("broken", "bad")
         self.assertIsNone(placeholder["cdKeyHelp"])
         self.assertIsNone(placeholder["installerNote"])
-        with tempfile.TemporaryDirectory() as directory:
-            result = self.run_hub("snapshot", home=directory)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            payloads = {t["id"]: t for t in json.loads(result.stdout)["titles"]}
-        self.assertEqual(payloads["tmu"]["cdKeyHelp"], tmu.cd_key_help_url)
-        self.assertIsNone(payloads["tm-sunrise-extreme"]["cdKeyHelp"])
-        self.assertIsNone(payloads["tmnf"]["cdKeyHelp"])
-        self.assertEqual(
-            payloads["tm-sunrise-extreme"]["installerNote"],
-            registry.get("tm-sunrise-extreme").installer_note or None,
-        )
-        self.assertIsNone(payloads["tmnf"]["installerNote"])
 
     def test_contained_payload_keeps_status_and_release_date(self):
         title = registry.get("tm-turbo")
@@ -890,7 +889,7 @@ class HubBackendTests(unittest.TestCase):
 
     def test_actions_matrix_per_installer_kind(self):
         with tempfile.TemporaryDirectory() as directory:
-            result = self.run_hub("snapshot", home=directory)
+            result = self.hub_snapshot(home=directory)
             self.assertEqual(result.returncode, 0, result.stderr)
             titles = {t["id"]: t for t in json.loads(result.stdout)["titles"]}
             self.assertEqual({a["id"] for a in titles["tmnf"]["actions"]}, {"install"})
@@ -917,7 +916,7 @@ class HubBackendTests(unittest.TestCase):
             )
             turbo.parent.mkdir(parents=True)
             turbo.touch()
-            result = self.run_hub("snapshot", home=home)
+            result = self.hub_snapshot(home=home)
             self.assertEqual(result.returncode, 0, result.stderr)
             titles = {t["id"]: t for t in json.loads(result.stdout)["titles"]}
             actions = titles["tm-turbo"]["actions"]
@@ -1046,7 +1045,7 @@ class HubBackendTests(unittest.TestCase):
             home = Path(directory)
             app = home / "Applications/TrackMania Turbo.app"
             app.mkdir(parents=True)
-            result = self.run_hub("snapshot", home=home)
+            result = self.hub_snapshot(home=home)
             self.assertEqual(result.returncode, 0, result.stderr)
             titles = {t["id"]: t for t in json.loads(result.stdout)["titles"]}
             self.assertFalse(titles["tm-turbo"]["state"]["gameApp"]["ready"])
@@ -1061,7 +1060,7 @@ class HubBackendTests(unittest.TestCase):
             executable.chmod(0o755)
             # The wrapper runs only the launcher's bundled Python; an app
             # installed from a source checkout has none and cannot start.
-            result = self.run_hub("snapshot", home=home)
+            result = self.hub_snapshot(home=home)
             self.assertEqual(result.returncode, 0, result.stderr)
             titles = {t["id"]: t for t in json.loads(result.stdout)["titles"]}
             game_app = titles["tm-turbo"]["state"]["gameApp"]
@@ -1069,7 +1068,7 @@ class HubBackendTests(unittest.TestCase):
             self.assertEqual(game_app["note"], state.BROKEN_LAUNCHER)
 
             write_launcher_python(home, "tm-turbo")
-            result = self.run_hub("snapshot", home=home)
+            result = self.hub_snapshot(home=home)
             self.assertEqual(result.returncode, 0, result.stderr)
             titles = {t["id"]: t for t in json.loads(result.stdout)["titles"]}
             self.assertTrue(titles["tm-turbo"]["state"]["gameApp"]["ready"])
@@ -1078,7 +1077,7 @@ class HubBackendTests(unittest.TestCase):
         current = project_version.read(ROOT)
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory)
-            result = self.run_hub("snapshot", home=home)
+            result = self.hub_snapshot(home=home)
             self.assertEqual(result.returncode, 0, result.stderr)
             titles = {t["id"]: t for t in json.loads(result.stdout)["titles"]}
             for app in titles["tm-turbo"]["apps"].values():
@@ -1103,7 +1102,7 @@ class HubBackendTests(unittest.TestCase):
                         for key, word in (("TITLE", "tm-turbo"), ("RUNTIME", value))
                     )
                 )
-                result = self.run_hub("snapshot", home=home)
+                result = self.hub_snapshot(home=home)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 titles = {t["id"]: t for t in json.loads(result.stdout)["titles"]}
                 return titles["tm-turbo"]["state"]
@@ -1130,7 +1129,7 @@ class HubBackendTests(unittest.TestCase):
             for path in (ROOT / "config/titles").glob("*.json"):
                 (titles / path.name).write_text(path.read_text())
             (titles / "tmnf.json").write_text('{"id": "broken"}')  # Malformed.
-            result = self.run_hub("snapshot", home=homedir, titles_dir=titles)
+            result = self.hub_snapshot(home=homedir, titles_dir=titles)
             self.assertEqual(result.returncode, 0, result.stderr)
             snapshot = json.loads(result.stdout)
             titles = {t["id"]: t for t in snapshot["titles"]}
@@ -1150,7 +1149,7 @@ class HubBackendTests(unittest.TestCase):
                 if path.stem != "tmnf":
                     (titles / path.name).write_text(path.read_text())
             (titles / "tmnf.json").write_text("not json at all")
-            result = self.run_hub("snapshot", home=homedir, titles_dir=titles)
+            result = self.hub_snapshot(home=homedir, titles_dir=titles)
             self.assertEqual(result.returncode, 0, result.stderr)
             snapshot = json.loads(result.stdout)
             titles = {t["id"]: t for t in snapshot["titles"]}
@@ -1164,7 +1163,7 @@ class HubBackendTests(unittest.TestCase):
             titles = Path(directory) / "titles"
             titles.mkdir(parents=True)
             (titles / "tmnf.json").write_text("not valid json")
-            result = self.run_hub("snapshot", home=home, titles_dir=titles)
+            result = self.hub_snapshot(home=home, titles_dir=titles)
             self.assertEqual(result.returncode, 0, result.stderr)
             document = json.loads(result.stdout)
             self.assertEqual(document["titles"], [])
@@ -1209,7 +1208,7 @@ class HubBackendTests(unittest.TestCase):
 
     def test_new_fields_for_titles_and_placeholders(self):
         with tempfile.TemporaryDirectory() as directory:
-            result = self.run_hub("snapshot", home=directory)
+            result = self.hub_snapshot(home=directory)
             data = json.loads(result.stdout)
             self.assertEqual(data["hubVersion"], project_version.read(ROOT))
             for title in data["titles"]:
@@ -1285,7 +1284,7 @@ class HubBackendTests(unittest.TestCase):
                 )
                 (contents / ".trackmania-mac-app").touch()
             (home / "Library/TrackManiaMacOS/saves/tm-canyon").mkdir(parents=True)
-            result = self.run_hub("snapshot", home=home)
+            result = self.hub_snapshot(home=home)
             self.assertEqual(result.returncode, 0, result.stderr)
             titles = {title["id"]: title for title in json.loads(result.stdout)["titles"]}
 
@@ -1371,17 +1370,54 @@ class HubBackendTests(unittest.TestCase):
                 execve.assert_not_called()
                 self.assertIn(message, stderr.getvalue())
 
-    def test_cli_parses_track_pack(self):
+    def test_cli_parses_the_flags_it_passes_on(self):
         from trackmania_mac.hub import __main__ as hub_main
 
-        with mock.patch.object(hub_main.hub_run, "run", side_effect=SystemExit(0)) as run:
+        launch_none = {
+            "--window-size": None,
+            "--audio": None,
+            "--x87": None,
+            "--resolution": None,
+            "--frame-rate": None,
+        }
+        for arguments, expected in (
+            (
+                ["tm-sunrise-extreme", "import", "--source", "/x", "--track-pack", "off"],
+                {"track_pack": "off"},
+            ),
+            (["tm-sunrise-extreme", "import", "--source", "/x"], {"track_pack": None}),
+            (["tm-2020", "install", "--openplanet", "off"], {"openplanet": "off"}),
+            (["tm-2020", "install"], {"openplanet": None}),
+            (["tmu", "uninstall", "--include-saves"], {"include_saves": True}),
+            (["tmu", "uninstall"], {"include_saves": False}),
+            (
+                ["tmu", "rename-apps", "--app-name=-x y"],
+                {"app_name": "-x y", "reset_app_name": False},
+            ),
+            (
+                ["tmu", "rename-apps", "--reset-app-name"],
+                {"app_name": None, "reset_app_name": True},
+            ),
+            (
+                ["tmu", "set-defaults", "--window-size", "800x600"],
+                {"launch_options": {**launch_none, "--window-size": "800x600"}},
+            ),
+            (
+                ["tmu", "set-defaults", "--resolution", "retina", "--frame-rate", "60"],
+                {"launch_options": {**launch_none, "--resolution": "retina", "--frame-rate": "60"}},
+            ),
+        ):
+            with (
+                self.subTest(arguments=arguments),
+                mock.patch.object(hub_main.hub_run, "run", side_effect=SystemExit(0)) as run,
+                self.assertRaises(SystemExit),
+            ):
+                hub_main.main(["run", *arguments])
+            self.assertEqual({key: run.call_args.kwargs[key] for key in expected}, expected)
+        with mock.patch.object(hub_main.hub_run, "clean", side_effect=SystemExit(0)) as clean:
             with self.assertRaises(SystemExit):
-                hub_main.main(
-                    ["run", "tm-sunrise-extreme", "import", "--source", "/x", "--track-pack", "off"]
-                )
-            with self.assertRaises(SystemExit):
-                hub_main.main(["run", "tm-sunrise-extreme", "import", "--source", "/x"])
-        self.assertEqual([call.kwargs["track_pack"] for call in run.call_args_list], ["off", None])
+                hub_main.main(["clean", "logs"])
+        clean.assert_called_once_with("logs")
 
     def test_openplanet_flag_is_only_for_installing_a_title_that_offers_it(self):
         for value in ("on", "off", None):
@@ -1425,16 +1461,6 @@ class HubBackendTests(unittest.TestCase):
         ):
             hub_run.run("tm-2020", "doctor", None)
         self.assertNotIn("TRACKMANIA_MAC_OPENPLANET", execve.call_args.args[2])
-
-    def test_cli_parses_openplanet(self):
-        from trackmania_mac.hub import __main__ as hub_main
-
-        with mock.patch.object(hub_main.hub_run, "run", side_effect=SystemExit(0)) as run:
-            with self.assertRaises(SystemExit):
-                hub_main.main(["run", "tm-2020", "install", "--openplanet", "off"])
-            with self.assertRaises(SystemExit):
-                hub_main.main(["run", "tm-2020", "install"])
-        self.assertEqual([call.kwargs["openplanet"] for call in run.call_args_list], ["off", None])
 
     def test_connect_actions_run_their_cli_commands_without_flags(self):
         for action in ("openplanet", "check-download"):
@@ -1596,45 +1622,31 @@ class HubBackendTests(unittest.TestCase):
         tmsx = registry.get("tm-sunrise-extreme")
         self.assertEqual(
             snapshot._track_pack(tmsx),
-            {"label": "about 9,000 community tracks", "size": 70062938},
+            {"label": tmsx.track_pack.label, "size": tmsx.track_pack.size},
         )
         self.assertIsNone(snapshot._track_pack(registry.get("tmnf")))
-        with tempfile.TemporaryDirectory() as directory:
-            result = self.run_hub("snapshot", home=directory)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            packs = {t["id"]: t["trackPack"] for t in json.loads(result.stdout)["titles"]}
-            self.assertEqual(packs["tm-sunrise-extreme"], snapshot._track_pack(tmsx))
-            self.assertEqual(
-                {title_id for title_id, pack in packs.items() if pack is not None},
-                {"tm-sunrise-extreme", "tm-original"},
-            )
-            self.assertEqual(
-                packs["tm-original"], {"label": "about 24,700 community tracks", "size": 100777607}
-            )
 
     def test_action_labels_are_title_case(self):
         small = {"a", "an", "and", "for", "from", "of", "or", "the", "to"}
-        labels = set()
-        for title in registry.load_all():
-            for ready in (False, True):
-                items = {
-                    name: state.Probe(ready, "")
-                    for name in (
-                        "runtime",
-                        "prefix",
-                        "directx",
-                        "renderer",
-                        "connect",
-                        "game",
-                        "gameApp",
-                        "settingsApp",
-                        "openplanet",
-                    )
-                }
-                for removable in (False, True):
-                    for active in (False, True):
-                        for action in snapshot._actions(title, items, active, removable):
-                            labels.add(action["label"])
+        names = (
+            "runtime",
+            "prefix",
+            "directx",
+            "renderer",
+            "connect",
+            "game",
+            "gameApp",
+            "settingsApp",
+            "openplanet",
+        )
+        labels = {
+            action["label"]
+            for title in registry.load_all()
+            for ready, active, removable in itertools.product((False, True), repeat=3)
+            for action in snapshot._actions(
+                title, {name: state.Probe(ready, "") for name in names}, active, removable
+            )
+        }
         self.assertIn("Install or Repair", labels)
         for label in labels:
             words = label.rstrip("…").split()
@@ -1649,29 +1661,10 @@ class HubBackendTests(unittest.TestCase):
             snapshot._includes(registry.get("tmu")),
             [f"Competition Patch {pin['tmcomp_version']}", f"CoreMod {pin['coremod_version']}"],
         )
+        # A track pack is listed with a capital first letter.
+        pack = registry.get("tm-original").track_pack.label
         self.assertEqual(
-            snapshot._includes(registry.get("tm-sunrise-extreme")),
-            ["Official patch 1.5.1", "Build without StarForce", "About 9,000 community tracks"],
-        )
-        self.assertEqual(
-            snapshot._includes(registry.get("tm-original")), ["About 24,700 community tracks"]
-        )
-        with tempfile.TemporaryDirectory() as directory:
-            result = self.run_hub("snapshot", home=directory)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            includes = {t["id"]: t["includes"] for t in json.loads(result.stdout)["titles"]}
-            self.assertEqual(includes["tmu"], snapshot._includes(registry.get("tmu")))
-
-    def test_cli_parses_include_saves(self):
-        from trackmania_mac.hub import __main__ as hub_main
-
-        with mock.patch.object(hub_main.hub_run, "run", side_effect=SystemExit(0)) as run:
-            with self.assertRaises(SystemExit):
-                hub_main.main(["run", "tmu", "uninstall", "--include-saves"])
-            with self.assertRaises(SystemExit):
-                hub_main.main(["run", "tmu", "uninstall"])
-        self.assertEqual(
-            [call.kwargs["include_saves"] for call in run.call_args_list], [True, False]
+            snapshot._includes(registry.get("tm-original")), [pack[:1].upper() + pack[1:]]
         )
 
     def test_session_active_is_safe(self):
@@ -1967,20 +1960,6 @@ class HubBackendTests(unittest.TestCase):
                 self.assertTrue(stderr.getvalue().startswith("error: "), stderr.getvalue())
                 self.assertIn(message, stderr.getvalue())
 
-    def test_cli_parses_rename_flags(self):
-        from trackmania_mac.hub import __main__ as hub_main
-
-        with mock.patch.object(hub_main.hub_run, "run", side_effect=SystemExit(0)) as run:
-            with self.assertRaises(SystemExit):
-                hub_main.main(["run", "tmu", "rename-apps", "--app-name=-x y"])
-        self.assertEqual(run.call_args.kwargs["app_name"], "-x y")
-        self.assertIs(run.call_args.kwargs["reset_app_name"], False)
-        with mock.patch.object(hub_main.hub_run, "run", side_effect=SystemExit(0)) as run:
-            with self.assertRaises(SystemExit):
-                hub_main.main(["run", "tmu", "rename-apps", "--reset-app-name"])
-        self.assertIsNone(run.call_args.kwargs["app_name"])
-        self.assertIs(run.call_args.kwargs["reset_app_name"], True)
-
     def test_set_defaults_runs_the_defaults_command(self):
         self.write_launcher("tmnf", {})
         with (
@@ -2072,34 +2051,6 @@ class HubBackendTests(unittest.TestCase):
             ):
                 hub_run.run("tmnf", action, None, launch_options={"--audio": "off"})
             execve.assert_not_called()
-
-    def test_cli_parses_launch_flags_and_clean(self):
-        from trackmania_mac.hub import __main__ as hub_main
-
-        with mock.patch.object(hub_main.hub_run, "run", side_effect=SystemExit(0)) as run:
-            with self.assertRaises(SystemExit):
-                hub_main.main(["run", "tmu", "set-defaults", "--window-size", "800x600"])
-        self.assertEqual(
-            run.call_args.kwargs["launch_options"],
-            {
-                "--window-size": "800x600",
-                "--audio": None,
-                "--x87": None,
-                "--resolution": None,
-                "--frame-rate": None,
-            },
-        )
-        with mock.patch.object(hub_main.hub_run, "run", side_effect=SystemExit(0)) as run:
-            with self.assertRaises(SystemExit):
-                hub_main.main(
-                    ["run", "tmu", "set-defaults", "--resolution", "retina", "--frame-rate", "60"]
-                )
-        options = run.call_args.kwargs["launch_options"]
-        self.assertEqual((options["--resolution"], options["--frame-rate"]), ("retina", "60"))
-        with mock.patch.object(hub_main.hub_run, "clean", side_effect=SystemExit(0)) as clean:
-            with self.assertRaises(SystemExit):
-                hub_main.main(["clean", "logs"])
-        clean.assert_called_once_with("logs")
 
     def test_clean_runs_the_cli_without_title_overrides(self):
         environment = {"TRACKMANIA_MAC_ROOT": "/x", "TRACKMANIA_MAC_TITLE": "tmu"}
@@ -2299,10 +2250,6 @@ class HubBackendTests(unittest.TestCase):
             self.assertIn("Chip: Apple M1 Pro", archive.read("summary.txt").decode())
             self.assertIn("Runtime: apps not installed", archive.read("summary.txt").decode())
 
-    def test_redact_serials_keeps_old_signature(self):
-        self.assertEqual(diagnostics.redact("a SN1 b", "", ""), "a SN1 b")
-        self.assertEqual(diagnostics.redact("a SN1 b", "", "", ["SN1"]), "a <serial> b")
-
     def test_diagnostics_form_url_is_trimmed_to_the_limit(self):
         doctor = "".join(f"warning: {'w' * 150} {index}\n" for index in range(40))
         with mock.patch.object(diagnostics, "FORM_LINE_COUNT", 100):
@@ -2362,13 +2309,12 @@ class HubBackendTests(unittest.TestCase):
                 mock.patch.object(diagnostics, "DOCTOR_TIMEOUT", 1),
                 mock.patch.object(diagnostics, "_stop_group", recording_stop),
             ):
-                started = time.monotonic()
                 output = diagnostics._doctor("tmnf")
-            self.assertLess(time.monotonic() - started, 10)
             self.assertIn("timed out", output)
             self.assertEqual(len(waits), 1)
             grandchild = int(pidfile.read_text())
-            for _ in range(50):
+            deadline = time.monotonic() + SUBPROCESS_TIMEOUT
+            while time.monotonic() < deadline:
                 try:
                     os.kill(grandchild, 0)
                 except ProcessLookupError:

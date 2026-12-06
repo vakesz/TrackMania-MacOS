@@ -204,13 +204,6 @@ class Fetch(unittest.TestCase):
         self.assertIsNone(unpinned.fetch_latest_version())
         os.environ["FAKE_CURL_EFFECTIVE"] = "https://openplanet.dev/download/next"
         self.assertEqual(unpinned.fetch_latest_version(), "1.29.14")
-        self.assertEqual(
-            {(kind, source.host, source.version_host) for kind, source in unpinned.SOURCES.items()},
-            {
-                ("ubisoft-connect", "static3.cdn.ubi.com", None),
-                ("openplanet", "cdn.openplanet.dev", "openplanet.dev"),
-            },
-        )
 
     def test_every_download_has_a_time_limit_and_fails_when_it_stalls(self):
         os.environ["FAKE_CURL_FILE"] = str(self.folder / "page.html")

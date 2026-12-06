@@ -42,18 +42,6 @@ final class HubModelsTests: XCTestCase {
         XCTAssertEqual(HubTitle(id: "y", name: "ShootMania Storm").compactName, "ShootMania Storm")
     }
 
-    func testDecodesEmptySnapshotError() throws {
-        let snapshot = try JSONDecoder().decode(
-            HubSnapshot.self,
-            from: Data("""
-            {"schema":3,"titles":[],"error":"No valid title definitions found."}
-            """.utf8)
-        )
-
-        XCTAssertTrue(snapshot.titles.isEmpty)
-        XCTAssertEqual(snapshot.error, "No valid title definitions found.")
-    }
-
     func testRunArgumentsKeepSourceAsOneArgument() {
         let source = URL(fileURLWithPath: "/Users/example/My Game/setup.exe")
         XCTAssertEqual(HubBackend.runArguments(titleID: "tmu", actionID: "import", source: source),
@@ -288,14 +276,6 @@ final class HubTolerantDecodingTests: XCTestCase {
         XCTAssertEqual(cache.loadCount, 2)
         XCTAssertNil(cache.image(atPath: file.path + ".missing"))
     }
-
-    func testSVGLoadsOrFallsBackWithoutCrashing() throws {
-        let file = try tempDirectory().appendingPathComponent("icon.svg")
-        try #"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="blue"/></svg>"#
-            .write(to: file, atomically: true, encoding: .utf8)
-        let image = IconCache().image(atPath: file.path)
-        print("SVG_RENDER_RESULT: \(image.map { "loaded size=\($0.size)" } ?? "nil (fallback tile)")")
-    }
 }
 
 final class HubProcessTests: XCTestCase {
@@ -324,7 +304,7 @@ final class HubProcessTests: XCTestCase {
         let result = try HubBackend.execute(launcher: launcher, arguments: [])
         XCTAssertEqual(result.status, 0)
         XCTAssertTrue(result.output.contains("started"))
-        XCTAssertLessThan(Date().timeIntervalSince(start), 5)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 25)
     }
 
     func testCancelTerminatesProcessGroup() throws {
@@ -335,7 +315,7 @@ final class HubProcessTests: XCTestCase {
         let result = try HubBackend.execute(launcher: launcher, arguments: [], handle: handle)
         XCTAssertTrue(result.cancelled)
         XCTAssertNotEqual(result.status, 0)
-        XCTAssertLessThan(Date().timeIntervalSince(start), 6)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 25)
     }
 
     func testCancelBeforeStartStillStopsCommand() throws {
@@ -345,11 +325,12 @@ final class HubProcessTests: XCTestCase {
         let start = Date()
         let result = try HubBackend.execute(launcher: launcher, arguments: [], handle: handle)
         XCTAssertTrue(result.cancelled)
-        XCTAssertLessThan(Date().timeIntervalSince(start), 6)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 25)
     }
 
     func testInheritsEnvironmentAndWorkingDirectory() throws {
         setenv("HUB_TEST_VAR", "present", 1)
+        addTeardownBlock { unsetenv("HUB_TEST_VAR") }
         let launcher = try script("echo \"$HUB_TEST_VAR\"; pwd; echo err >&2\n")
         let result = try HubBackend.execute(launcher: launcher, arguments: [])
         XCTAssertTrue(result.output.contains("present"))

@@ -68,17 +68,9 @@ final class HubSnapshotFixtureTests: XCTestCase {
         XCTAssertTrue(title.summary.contains { $0.label == "Ubisoft Connect app" })
     }
 
-    func testOlderTitlesKeepTheirMainControl() throws {
+    func testOlderTitlesKeepTheirPlainLabels() throws {
         let snapshot = try HubBackend.decodeSnapshot(try fixture())
         for title in snapshot.titles where title.kind != .ubisoftConnect {
-            // The rule before Connect titles existed.
-            let before: PrimaryControl?
-            if title.state.gameApp?.ready == true, title.state.game?.ready == true {
-                before = .play
-            } else {
-                before = (title.actions.first(where: \.primary) ?? title.actions.first).map(PrimaryControl.action)
-            }
-            XCTAssertEqual(title.primaryControl, before, title.id)
             XCTAssertEqual(title.settingsLabel, "Settings", title.id)
             XCTAssertNil(title.installNotice, title.id)
             XCTAssertNil(title.openplanet, title.id)

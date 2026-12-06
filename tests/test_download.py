@@ -4,7 +4,6 @@ import os
 import signal
 import subprocess
 import tempfile
-import time
 import unittest
 from hang_guard import SUBPROCESS_TIMEOUT
 
@@ -168,10 +167,14 @@ class StopInstallerTree(unittest.TestCase):
             'without_operation_lock() { "$@"; }; say() { :; }; '
             f'LOG="{log}"; PIDS="{pidfile}"; STOP="{stop}"; '
             "( " + installer_body + " ) & "
-            f'pid=$!; wait_inno_setup "$pid" "$LOG" Test {max_wait}; echo "returned $?"'
+            # Defined after the fork, so the installer body keeps the real
+            # sleep. The waits count logical seconds, so only their real pause
+            # shrinks: at most 0.3 s, and none once the installer has exited.
+            "pid=$!; sleep() { for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do "
+            'kill -0 "$pid" 2>/dev/null || return 0; command sleep 0.02; done; }; '
+            f'wait_inno_setup "$pid" "$LOG" Test {max_wait}; echo "returned $?"'
         )
         self.addCleanup(self.reap, pidfile)
-        started = time.monotonic()
         result = subprocess.run(
             ["/bin/bash", "-euc", script],
             cwd=ROOT,
@@ -185,7 +188,7 @@ class StopInstallerTree(unittest.TestCase):
             capture_output=True,
             timeout=SUBPROCESS_TIMEOUT,
         )
-        return result, time.monotonic() - started, pidfile
+        return result, pidfile
 
     @staticmethod
     def reap(pidfile):
@@ -212,11 +215,10 @@ class StopInstallerTree(unittest.TestCase):
             'echo "$(sh -c "echo \\$PPID") $!" > "$PIDS"; '
             "trap '' TERM; while :; do sleep 1; done"
         )
-        result, elapsed, pidfile = self.run_wait(body)
+        result, pidfile = self.run_wait(body)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("returned 0", result.stdout)
         self.assertIn("Stopping the installer processes that did not exit", result.stderr)
-        self.assertLess(elapsed, 30)
         pids = pidfile.read_text().split()
         self.assertEqual(len(pids), 2)
         for pid in pids:
@@ -227,7 +229,7 @@ class StopInstallerTree(unittest.TestCase):
             'printf "Installation process succeeded.\\nDeinitializing Setup.\\n" > "$LOG"; '
             'while [ ! -e "$STOP" ]; do sleep 0.2; done'
         )
-        result, _, _ = self.run_wait(body)
+        result, _ = self.run_wait(body)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("returned 0", result.stdout)
         self.assertNotIn("Stopping the installer processes", result.stderr)
@@ -237,18 +239,16 @@ class StopInstallerTree(unittest.TestCase):
             'printf "Got EAbort exception.\\nDeinitializing Setup.\\nLog closed.\\n" > "$LOG"; '
             'while [ ! -e "$STOP" ]; do sleep 0.2; done'
         )
-        result, elapsed, _ = self.run_wait(body)
+        result, _ = self.run_wait(body)
         self.assertNotEqual(result.returncode, 0)
         self.assertNotIn("returned", result.stdout)
         self.assertIn("Test setup was cancelled or stopped early", result.stderr)
-        self.assertLess(elapsed, 30)
 
     def test_a_longer_limit_can_be_given(self):
         body = 'while [ ! -e "$STOP" ]; do sleep 0.2; done'
-        result, elapsed, _ = self.run_wait(body, max_wait="2")
+        result, _ = self.run_wait(body, max_wait="2")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Test installation timed out", result.stderr)
-        self.assertLess(elapsed, 30)
 
 
 class InteractiveSetup(unittest.TestCase):

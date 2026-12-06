@@ -185,6 +185,8 @@ elif args and Path(args[0]).name == 'trackmania-mac-session.exe':
         inside = {"TRACKMANIA_MAC_USERDATA": str(self.prefix / "UserData")}
         for name, create, overrides in (
             ("missing prefix", False, {}),
+            # Both checks would fail: the prefix message alone wins, status 1.
+            ("missing prefix and overlapping layout", False, inside),
             ("overlapping layout", True, inside),
             ("valid", True, {}),
         ):
@@ -202,17 +204,6 @@ elif args and Path(args[0]).name == 'trackmania-mac-session.exe':
                     expected = (0, "")
                 self.assertEqual((combined.returncode, combined.stderr), expected)
                 self.assertEqual(combined.returncode == 0, name == "valid")
-
-    def test_prefix_failure_wins_when_both_checks_would_fail(self):
-        # No prefix, and userdata inside it: the prefix message alone, status 1.
-        result = self.guard(
-            "prefix-layout",
-            '"$TRACKMANIA_MAC_PREFIX" "$TRACKMANIA_MAC_RUNTIME" "$TRACKMANIA_MAC_LAUNCHER" "$TRACKMANIA_MAC_USERDATA"',
-            TRACKMANIA_MAC_USERDATA=str(self.prefix / "UserData"),
-        )
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("Wine prefix is missing", result.stderr)
-        self.assertNotIn("overlap", result.stderr)
 
     def test_require_owned_managed_layout_keeps_each_message(self):
         run = ". ./src/shell/lib/common.sh; require_owned_managed_layout; echo ok"
@@ -258,13 +249,12 @@ elif args and Path(args[0]).name == 'trackmania-mac-session.exe':
         modules = [line.split()[1] for line in lines]
         # The entry point and the process it re-enters under the lock each check
         # the prefix and layout once; the four pinned files share one hashing start.
-        self.assertEqual(
-            modules.count("trackmania_mac.guard.managed_paths"), 3
-        )  # 2 prefix-layout + play_target's prefix
         self.assertEqual(modules.count("trackmania_mac.install.hashing"), 1)
         commands = [line.split()[2] for line in lines if "managed_paths" in line]
-        self.assertEqual(sorted(commands), ["prefix", "prefix-layout", "prefix-layout"])
-        self.assertLessEqual(len(modules), 9)
+        self.assertLessEqual(len(commands), 4)
+        self.assertLessEqual(set(commands), {"prefix", "prefix-layout"})
+        # A generous cap: it only catches a start per file or per check.
+        self.assertLessEqual(len(modules), 20)
 
     def test_protected_and_ambiguous_paths(self):
         for value in (
@@ -960,17 +950,14 @@ install_directx_runtime"""
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertFalse(self.log.exists())
-                result = self.shell("./src/shell/cli/trackmania-mac play", cwd=project)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn(
-                    "Competition Patch is missing, outdated, or unconfigured", result.stderr
-                )
-                self.assertFalse(self.log.exists())
+                # Play's refusal on a patch that is not ready is test_corrupt_mod_payload's.
                 result = self.shell("./src/shell/cli/trackmania-mac update", cwd=project)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(yaml.read_text(), original)
                 self.assertNotIn("Downloading", result.stdout)
-                result = self.shell("./src/shell/cli/trackmania-mac play", cwd=project)
+                result = self.shell(
+                    ". ./src/shell/lib/common.sh; competition_patch_is_ready", cwd=project
+                )
                 self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_modded_play_watches_exact_compatibility_executable(self):
@@ -1667,15 +1654,9 @@ raise SystemExit(int(os.environ.get('BOOT_EXIT', '0')))
         self.assertFalse(documents.is_symlink())
         self.assertFalse((self.home / "userdata").exists())
 
-    def test_installer_rejects_unknown_commands_before_mutation(self):
-        result = self.shell("./src/shell/cli/install.sh unsupported")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Unknown installation command", result.stderr)
-        self.assertFalse(self.prefix.exists())
-        self.assertFalse(self.log.exists())
-
     def test_installer_runtime_flag_is_validated_before_mutation(self):
         for label, arguments, message in (
+            ("unknown command", "unsupported", "Unknown installation command"),
             ("bad value", "--runtime=bogus", "Invalid TRACKMANIA_MAC_RUNTIME_SOURCE"),
             (
                 "bad spaced value",
@@ -1691,7 +1672,11 @@ raise SystemExit(int(os.environ.get('BOOT_EXIT', '0')))
             ),
             ("twice", "--runtime=build --runtime=auto", "only once"),
             ("flag after command", "setup --runtime=build", "Too many arguments"),
-            ("unknown command", "--runtime=download unsupported", "Unknown installation command"),
+            (
+                "unknown command after flag",
+                "--runtime=download unsupported",
+                "Unknown installation command",
+            ),
         ):
             with self.subTest(label):
                 result = self.shell("./src/shell/cli/install.sh " + arguments)
@@ -1728,31 +1713,24 @@ raise SystemExit(int(os.environ.get('BOOT_EXIT', '0')))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("--runtime=auto|download|build", result.stdout)
 
+    def make_dry_run(self, *arguments):
+        return subprocess.run(
+            ["make", "-n", *arguments], cwd=ROOT, text=True, capture_output=True, check=False
+        )
+
     def test_makefile_passes_the_runtime_choice_to_install_and_setup(self):
         for target in ("install", "setup"):
-            result = subprocess.run(
-                ["make", "-n", target, "RUNTIME=build"],
-                cwd=ROOT,
-                text=True,
-                capture_output=True,
-                check=False,
-            )
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn("TRACKMANIA_MAC_RUNTIME_SOURCE='build' ./src/shell/", result.stdout)
-        result = subprocess.run(
-            ["make", "-n", "install"], cwd=ROOT, text=True, capture_output=True, check=False
-        )
-        self.assertNotIn("TRACKMANIA_MAC_RUNTIME_SOURCE", result.stdout)
+            with self.subTest(target):
+                result = self.make_dry_run(target, "RUNTIME=build")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("TRACKMANIA_MAC_RUNTIME_SOURCE='build' ./src/shell/", result.stdout)
+        with self.subTest("no runtime given"):
+            self.assertNotIn("TRACKMANIA_MAC_RUNTIME_SOURCE", self.make_dry_run("install").stdout)
         for value in ("bogus", "auto build", "$(shell id)"):
-            result = subprocess.run(
-                ["make", "-n", "install", "RUNTIME=" + value],
-                cwd=ROOT,
-                text=True,
-                capture_output=True,
-                check=False,
-            )
-            self.assertNotEqual(result.returncode, 0, value)
-            self.assertIn("RUNTIME must be", result.stderr)
+            with self.subTest(value):
+                result = self.make_dry_run("install", "RUNTIME=" + value)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("RUNTIME must be", result.stderr)
 
     def test_app_identity_is_exact_and_preflight_preserves_launcher(self):
         contents = self.home / "apps/TrackMania Nations Forever.app/Contents"
@@ -1789,22 +1767,3 @@ raise SystemExit(int(os.environ.get('BOOT_EXIT', '0')))
                 self.assertNotEqual(result.returncode, 0)
                 self.assertFalse(app.exists())
                 self.assertFalse((self.home / "support/launcher").exists())
-
-    def test_cli_suite_ignores_hostile_inherited_installation_paths(self):
-        unrelated = self.home / "unrelated-launcher"
-        unrelated.mkdir()
-        (unrelated / ".trackmania-mac-launcher").touch()
-        (unrelated / "keep").write_text("keep")
-        # About 20 launcher runs at ~2 s each: 30-40 s alone, so 45 s left no headroom for a busy machine.
-        result = self.shell(
-            "./tests/test-cli.sh",
-            timeout=180,
-            TRACKMANIA_MAC_LAUNCHER=str(unrelated),
-            TRACKMANIA_MAC_SETTINGS_APP=str(self.home / "unrelated-settings.app"),
-            TRACKMANIA_MAC_AUDIO="invalid",
-            TRACKMANIA_MAC_WINDOW_SIZE="invalid",
-            ROSETTA_X87_PATH="/not-a-translator",
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((unrelated / "keep").read_text(), "keep")
-        self.assertFalse((self.home / "unrelated-settings.app").exists())

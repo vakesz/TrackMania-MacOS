@@ -7,12 +7,12 @@ import signal
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 
 from trackmania_mac.guard import operation_guard as guard
 from trackmania_mac.install import version as project_version
 from hang_guard import SUBPROCESS_TIMEOUT
+from helpers import wait_for
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -109,12 +109,7 @@ class AppInstallTests(unittest.TestCase):
             stderr=subprocess.PIPE,
         )
         try:
-            deadline = time.monotonic() + SUBPROCESS_TIMEOUT
-            while not ready.exists():
-                if process.poll() is not None:
-                    self.fail(str(process.communicate()))
-                self.assertLess(time.monotonic(), deadline, "Icon extractor did not start")
-                time.sleep(0.01)
+            wait_for(ready, what="the icon extractor to start", process=process)
             result = self.run_app(TRACKMANIA_MAC_PREFIX=str(self.home / "second-prefix"))
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("Another app installation", result.stderr)

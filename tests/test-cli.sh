@@ -917,9 +917,14 @@ test ! -e "${CONNECT_GAME}/Openplanet.dll"
 test ! -e "${CONNECT_GAME}/OpenplanetUninstall.exe"
 test ! -e "${CONNECT_PREFIX}/.trackmania-mac-openplanet"
 test -f "${CONNECT_GAME}/Trackmania.exe"
+# A repair without the flag keeps the recorded choice, and commands follow it.
+tm2020_install >/dev/null
+test "$(cat "${CONNECT_ROOT}/.trackmania-mac-openplanet-choice")" = off
+expect_refusal 'Openplanet is off. Choose Install or Repair and tick Openplanet to turn it on.' tm2020 "$cli" openplanet
 rm -f "${CONNECT_GAME}/Trackmania.exe"
 tm2020_install --openplanet on >/dev/null
 test "$(cat "${CONNECT_ROOT}/.trackmania-mac-openplanet-choice")" = on
+expect_refusal 'Install Trackmania (2020) in Ubisoft Connect first.' tm2020 "$cli" openplanet
 
 # Play hands the lock to a session keeper and returns at once; the keeper holds
 # it (and the Connect log's lock) until Connect's Wine server is gone. No Wine
@@ -933,7 +938,7 @@ grep -Fq "Started Ubisoft Connect; its output goes to ${CONNECT_LOG}." <<<"$play
 grep -Fq 'Openplanet was not updated: the game is not installed yet.' <<<"$play_output"
 keeper="$(cat "${CONNECT_ROOT}/.trackmania-mac-connect-session")"
 kill -0 "$keeper"
-wait_for_file "${CONNECT_TEST_DIR}/holder.pid" 'Connect never started its Wine server'
+wait_until 'Connect never started its Wine server' test -s "${CONNECT_TEST_DIR}/holder.pid"
 grep -Fq 'args=<C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\UbisoftConnect.exe><uplay://launch/5595/0>' "$CALL_LOG"
 busy_status=0
 tm2020 "$PYTHON" -c 'import sys; sys.path.insert(0, sys.argv[1]); from trackmania_mac.guard import operation_guard as g; sys.exit(0 if g.busy(sys.argv[2]) else 3)' \

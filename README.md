@@ -46,8 +46,9 @@ by you. They are not redistributed here.
    **Open Anyway**. You only have to do this once.
 4. **Pick a game** in the sidebar. If you're not sure, choose TrackMania
    Nations Forever, which is free, and click **Install or Repair**. United
-   Forever, Nations ESWC, Sunrise eXtreme and TrackMania Original are supported
-   too; United Forever, Sunrise eXtreme and TrackMania Original need your key.
+   Forever, Nations ESWC, Sunrise eXtreme, TrackMania Original and Trackmania
+   (2020) are supported too; United Forever, Sunrise eXtreme and TrackMania
+   Original need your key, and Trackmania (2020) needs a Ubisoft account.
    Choose **Download prebuilt (recommended)** when asked how to get the
    runtime. Downloading takes a few minutes; building it yourself takes hours.
    The other games ask for what they need: a retail installer, a disc image, a

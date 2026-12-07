@@ -90,6 +90,10 @@ struct HubCommands: Commands {
                 showWelcome()
             }
             Link("TrackMania Mac on GitHub", destination: HubLinks.repository)
+            Menu("Support TrackMania Mac") {
+                Link("GitHub Sponsors", destination: HubLinks.githubSponsors)
+                Link("Ko-fi", destination: HubLinks.kofi)
+            }
             Button("Report a Problem…") { model.reportProblem() }
                 .disabled(model.runningAction != nil)
         }
@@ -100,6 +104,8 @@ enum HubLinks {
     static let website = URL(string: "https://tmmac.vakesz.com/")!
     static let repository = URL(string: "https://github.com/vakesz/TrackMania-MacOS")!
     static let licenses = URL(string: "https://github.com/vakesz/TrackMania-MacOS/blob/main/licenses/README.md")!
+    static let githubSponsors = URL(string: "https://github.com/sponsors/vakesz")!
+    static let kofi = URL(string: "https://ko-fi.com/vakesz")!
     /// The blank bug report form.
     static let newIssue = URL(string: "https://github.com/vakesz/TrackMania-MacOS/issues/new?template=bug_report.yml")!
 }

@@ -168,4 +168,9 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(HubLinks.website.scheme, "https")
         XCTAssertEqual(HubLinks.licenses.scheme, "https")
     }
+
+    func testFundingLinks() {
+        XCTAssertEqual(HubLinks.githubSponsors.absoluteString, "https://github.com/sponsors/vakesz")
+        XCTAssertEqual(HubLinks.kofi.absoluteString, "https://ko-fi.com/vakesz")
+    }
 }

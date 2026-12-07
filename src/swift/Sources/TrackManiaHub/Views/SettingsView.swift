@@ -343,6 +343,13 @@ struct AboutSection: View {
             }
             LabeledContent("License", value: "MIT")
         }
+        Section("Support") {
+            Text("TrackMania Mac is free and open source. If you find it useful, you can support ongoing development and maintenance.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            Link("Sponsor on GitHub", destination: HubLinks.githubSponsors)
+            Link("Support on Ko-fi", destination: HubLinks.kofi)
+        }
         Section {
             Link("Website", destination: HubLinks.website)
             Link("GitHub Repository", destination: HubLinks.repository)

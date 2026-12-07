@@ -27,6 +27,9 @@ struct SettingsView: View {
             pane(.games) { GameDefaultsSection(model: model) }
                 .tabItem { Label("Games", systemImage: "gamecontroller") }
                 .tag(SettingsTab.games)
+            pane(.about) { AboutSection(model: model) }
+                .tabItem { Label("About", systemImage: "info.circle") }
+                .tag(SettingsTab.about)
         }
         .frame(width: 480)
         .confirmationDialog(confirmationTitle, isPresented: confirming, titleVisibility: .visible) {
@@ -307,7 +310,74 @@ struct GameDefaultsSection: View {
     }
 }
 
+/// Basic information about the hub app, shown on the last Settings tab.
+struct AboutSection: View {
+    @ObservedObject var model: HubViewModel
+
+    private var version: String {
+        AboutInfo.version(bundleVersion: UpdateChecker.bundleVersion, snapshotVersion: model.snapshot?.hubVersion)
+    }
+
+    private var runtime: String? {
+        AboutInfo.runtime(model.snapshot?.storage?.runtimes?.current)
+    }
+
+    var body: some View {
+        Section {
+            HStack(spacing: HubSpacing.small) {
+                HubIconView(size: 56)
+                VStack(alignment: .leading, spacing: HubSpacing.xxSmall) {
+                    Text("TrackMania Mac")
+                        .font(.title3.weight(.semibold))
+                    Text("One app for the TrackMania games on Apple Silicon.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.vertical, HubSpacing.xxSmall)
+        }
+        Section("Details") {
+            LabeledContent("Version", value: version)
+            if let runtime {
+                LabeledContent("Runtime", value: runtime)
+            }
+            LabeledContent("License", value: "MIT")
+        }
+        Section {
+            Link("Website", destination: HubLinks.website)
+            Link("GitHub Repository", destination: HubLinks.repository)
+            Link("Third-Party Licenses", destination: HubLinks.licenses)
+        } header: {
+            Text("Links")
+        } footer: {
+            Text("Independent community project, not affiliated with Nadeo or Ubisoft. Games and DirectX are downloaded from their original hosts or supplied by you.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// Formatting helpers for the About tab, kept separate from the view so they are testable.
+enum AboutInfo {
+    static func version(bundleVersion: String?, snapshotVersion: String?) -> String {
+        firstNonEmpty(bundleVersion, snapshotVersion) ?? String(localized: "Unknown")
+    }
+
+    static func runtime(_ current: String?) -> String? {
+        firstNonEmpty(current)
+    }
+
+    private static func firstNonEmpty(_ values: String?...) -> String? {
+        for value in values {
+            if let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty {
+                return trimmed
+            }
+        }
+        return nil
+    }
+}
+
 /// The tabs of the Settings window, remembered between openings.
-enum SettingsTab: String {
-    case general, storage, games
+enum SettingsTab: String, CaseIterable {
+    case general, storage, games, about
 }

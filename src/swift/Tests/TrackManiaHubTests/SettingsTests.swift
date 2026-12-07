@@ -156,4 +156,16 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(snapshot.gameDefaultTitles.map(\.id), ["a"])
         XCTAssertEqual(snapshot.diagnosticsTitles.map(\.id), ["a"])
     }
+
+    func testAboutTabIsLastAndFormatsBasicInfo() {
+        XCTAssertEqual(SettingsTab.allCases, [.general, .storage, .games, .about])
+        XCTAssertEqual(AboutInfo.version(bundleVersion: "0.10.0", snapshotVersion: "0.9.0"), "0.10.0")
+        XCTAssertEqual(AboutInfo.version(bundleVersion: "  ", snapshotVersion: "0.10.0"), "0.10.0")
+        XCTAssertEqual(AboutInfo.version(bundleVersion: nil, snapshotVersion: ""), "Unknown")
+        XCTAssertEqual(AboutInfo.runtime(" 0.10.0 "), "0.10.0")
+        XCTAssertNil(AboutInfo.runtime(""))
+        XCTAssertNil(AboutInfo.runtime(nil))
+        XCTAssertEqual(HubLinks.website.scheme, "https")
+        XCTAssertEqual(HubLinks.licenses.scheme, "https")
+    }
 }

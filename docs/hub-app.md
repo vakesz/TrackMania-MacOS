@@ -745,10 +745,12 @@ without opening the form.
 
 ## Settings
 
-The hub's Settings window (TrackMania Mac › Settings, or Cmd-comma) has three
+The hub's Settings window (TrackMania Mac › Settings, or Cmd-comma) has four
 tabs: **General** (update checks), **Storage** (the space the hub can free and
-the logs) and **Games** (each game's launch defaults). A title's page sums up its
-launch defaults and its controllers under **Game settings**, whose
+the logs), **Games** (each game's launch defaults) and **About** (app version,
+runtime version, license, project links and notice). **TrackMania Mac › About
+TrackMania Mac** opens Settings directly to the About tab. A title's page sums
+up its launch defaults and its controllers under **Game settings**, whose
 **Change in Settings…** opens the Games tab.
 
 ### Storage

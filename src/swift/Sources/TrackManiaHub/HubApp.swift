@@ -52,8 +52,16 @@ struct HubCommands: Commands {
     @ObservedObject var model: HubViewModel
     let showWelcome: () -> Void
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
+    @AppStorage(HubDefaults.settingsTab) private var settingsTab = SettingsTab.general
 
     var body: some Commands {
+        CommandGroup(replacing: .appInfo) {
+            Button("About TrackMania Mac") {
+                settingsTab = .about
+                openSettings()
+            }
+        }
         CommandGroup(after: .toolbar) {
             Button("Refresh") { model.reload() }
                 .keyboardShortcut("r")
@@ -89,7 +97,9 @@ struct HubCommands: Commands {
 }
 
 enum HubLinks {
+    static let website = URL(string: "https://tmmac.vakesz.com/")!
     static let repository = URL(string: "https://github.com/vakesz/TrackMania-MacOS")!
+    static let licenses = URL(string: "https://github.com/vakesz/TrackMania-MacOS/blob/main/licenses/README.md")!
     /// The blank bug report form.
     static let newIssue = URL(string: "https://github.com/vakesz/TrackMania-MacOS/issues/new?template=bug_report.yml")!
 }

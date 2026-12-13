@@ -60,6 +60,33 @@ final class ReportProblemTests: XCTestCase {
         XCTAssertNil(HubViewModel.reportableTitle(for: record("a", failed), in: nil, busy: false))
     }
 
+    func testFailureHintMatchesRemovedRuntimeFiles() {
+        // Issue #77: the detailed line, then the shell's generic line.
+        let transcript = """
+            error: SHA256SUMS inventory differs: missing=['lib/wine/i386-windows/aclui.dll'], \
+            unexpected=[]
+            error: The runtime is incomplete or has the wrong version.
+            """
+        let hint = HubViewModel.failureHint(in: transcript)
+        XCTAssertNotNil(hint)
+        XCTAssertTrue(hint?.contains("antivirus") == true)
+        XCTAssertNotNil(HubViewModel.failureHint(in: "error: Runtime file SHA-256 mismatch: bin/wine\n"))
+        XCTAssertNotNil(HubViewModel.failureHint(in: "error: Missing required runtime file: bin/wine\n"))
+        XCTAssertNotNil(HubViewModel.failureHint(in: "error: Runtime binary is not executable: bin/wine\n"))
+    }
+
+    func testFailureHintIgnoresUnrelatedFailures() {
+        XCTAssertNil(HubViewModel.failureHint(in: "error: no disk space\n"))
+        XCTAssertNil(HubViewModel.failureHint(
+            in: "error: The runtime is incomplete or has the wrong version.\n"))
+        XCTAssertNil(HubViewModel.failureHint(in: ""))
+    }
+
+    func testInstallLogNameMirrorsTheBackend() {
+        XCTAssertEqual(HubViewModel.installLogName(titleID: "tmnf"), "install.log")
+        XCTAssertEqual(HubViewModel.installLogName(titleID: "tmu"), "tmu-install.log")
+    }
+
     func testNewIssuePointsAtTemplate() {
         let parts = URLComponents(url: HubLinks.newIssue, resolvingAgainstBaseURL: false)
         XCTAssertEqual(parts?.path, HubLinks.repository.path + "/issues/new")

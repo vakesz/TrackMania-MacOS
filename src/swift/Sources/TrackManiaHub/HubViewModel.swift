@@ -22,6 +22,8 @@ struct RunRecord: Equatable {
     var reportPath: String?
     /// URL parsed from a diagnostics run's "Report form:" line.
     var reportFormURL: URL?
+    /// Plain-words next step for a recognised failure signature, shown above the log.
+    var failureHint: String?
     /// True when Report a Problem started the run, so finishing it opens the form.
     var opensReportForm = false
 }
@@ -237,6 +239,10 @@ final class HubViewModel: ObservableObject {
         flushOutput()
         if outcome == .cancelled { enqueue("Cancelled.\n"); flushOutput() }
         lastRun?.outcome = outcome
+        if case .failed = outcome {
+            lastRun?.failureHint = Self.failureHint(in: output.isEmpty ? activity.log.text : output)
+            persistInstallLog(title: title, action: action)
+        }
         if outcome == .succeeded {
             lastRun?.reportPath = Self.reportPath(in: output)
             lastRun?.reportFormURL = Self.reportFormURL(in: output)
@@ -491,6 +497,46 @@ extension HubViewModel {
 
     func reportableTitle(for run: RunRecord) -> HubTitle? {
         Self.reportableTitle(for: run, in: snapshot, busy: runningAction != nil)
+    }
+
+    /// A plain-words next step when the output shows a runtime file vanished or
+    /// changed after the archive's checksum already passed: antivirus software
+    /// removing Wine files is the usual cause (issue #77). The generic
+    /// incomplete-runtime line alone never matches, so unrelated failures get
+    /// no hint. The folder named is the default data folder; an environment
+    /// override makes it approximate, which is acceptable for a hint.
+    static func failureHint(in output: String) -> String? {
+        let signatures = [
+            "SHA256SUMS inventory differs",
+            "Runtime file SHA-256 mismatch",
+            "Missing required runtime file",
+            "Runtime binary is not executable"
+        ]
+        guard signatures.contains(where: output.contains) else { return nil }
+        return String(localized: """
+            A file may have been removed by antivirus software. Exclude \
+            ~/Library/TrackManiaMacOS in your antivirus settings, then install again.
+            """)
+    }
+
+    /// The install log's file name for a title, mirroring `hub_paths.log_name`
+    /// for the install action in `src/python/trackmania_mac/hub/paths.py`.
+    static func installLogName(titleID: String) -> String {
+        titleID == "tmnf" ? "install.log" : "\(titleID)-install.log"
+    }
+
+    /// Saves a failed install's output where the diagnostics report collects
+    /// it, so Report a Problem after a failed first install carries the error
+    /// that the ephemeral activity log would otherwise lose.
+    private func persistInstallLog(title: HubTitle, action: HubAction) {
+        guard action.id.hasPrefix("install") || action.id == "import",
+              let logs = title.locations?.logs,
+              !activity.log.text.isEmpty else { return }
+        let directory = URL(fileURLWithPath: logs)
+        let url = directory.appendingPathComponent(Self.installLogName(titleID: title.id))
+        try? FileManager.default.createDirectory(
+            at: directory, withIntermediateDirectories: true)
+        try? activity.log.text.write(to: url, atomically: true, encoding: .utf8)
     }
 }
 

@@ -235,6 +235,43 @@ class RuntimeInstall(unittest.TestCase):
         self.package()
         self.assert_rejected(self.install())
 
+    def test_missing_listed_file_is_named_missing_with_antivirus_note(self):
+        # A quarantined file is listed in SHA256SUMS but absent on disk.
+        path = self.bundle / "SHA256SUMS"
+        path.write_text(path.read_text() + "0" * 64 + "  lib/wine/i386-windows/quarantined.dll\n")
+        with self.assertRaises(ValueError) as caught:
+            runtime_manifest.verify_runtime(self.bundle, self.version)
+        message = str(caught.exception)
+        self.assertIn("missing=['lib/wine/i386-windows/quarantined.dll']", message)
+        self.assertIn("unexpected=[]", message)
+        self.assertIn("Antivirus or cleaner software may have removed it", message)
+        self.package()
+        result = self.install()
+        self.assert_rejected(result)
+        self.assertIn("antivirus software may have removed it", result.stderr)
+        self.assertIn("exclude ", result.stderr)
+        self.assertIn(" from scanning and install again.", result.stderr)
+
+    def test_extra_unlisted_file_is_named_unexpected_without_antivirus_note(self):
+        (self.bundle / "extra").write_text("not in manifest")
+        with self.assertRaises(ValueError) as caught:
+            runtime_manifest.verify_runtime(self.bundle, self.version)
+        message = str(caught.exception)
+        self.assertIn("missing=[]", message)
+        self.assertIn("unexpected=['extra']", message)
+        self.assertNotIn("Antivirus", message)
+
+    def test_missing_and_extra_files_get_no_antivirus_note(self):
+        (self.bundle / "extra").write_text("not in manifest")
+        path = self.bundle / "SHA256SUMS"
+        path.write_text(path.read_text() + "0" * 64 + "  quarantined.dll\n")
+        with self.assertRaises(ValueError) as caught:
+            runtime_manifest.verify_runtime(self.bundle, self.version)
+        message = str(caught.exception)
+        self.assertIn("missing=['quarantined.dll']", message)
+        self.assertIn("unexpected=['extra']", message)
+        self.assertNotIn("Antivirus", message)
+
     def test_a_missing_required_file_is_refused_even_with_a_complete_manifest(self):
         # End to end for one file; verify_runtime itself is checked for all of them.
         name = "lib/wine/x86_64-windows/wineboot.exe"

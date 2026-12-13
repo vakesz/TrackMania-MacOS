@@ -233,7 +233,7 @@ class HubBackendTests(unittest.TestCase):
             )
             self.assertEqual(
                 [(action["id"], action["label"]) for action in eswc["actions"]],
-                [("install", "Install or Repair")],
+                [("install", "Install or Repair"), ("diagnostics", "Create Diagnostics Report")],
             )
 
     def test_retail_game_is_not_ready_until_its_updates_are_recorded(self):
@@ -492,7 +492,7 @@ class HubBackendTests(unittest.TestCase):
             }
             with mock.patch.dict(os.environ, environment):
                 actions = hub_run.available_action_ids(registry.get("tmu"))
-            self.assertEqual(actions, {"install"})
+            self.assertEqual(actions, {"install", "diagnostics"})
 
     def test_state_ignores_the_environment_that_run_scrubs(self):
         scrubbed = {name: "/private/tmp/elsewhere" for name in hub_paths.TITLE_ENV}
@@ -667,8 +667,13 @@ class HubBackendTests(unittest.TestCase):
             actions = snapshot._actions(registry.get(title_id), items, removable=True)
             return {action["id"]: action["runtimeChoice"] for action in actions}
 
-        self.assertEqual(choices("tmnf"), {"install": True, "uninstall": False})
-        self.assertEqual(choices("tmnf", runtime=True), {"install": False, "uninstall": False})
+        self.assertEqual(
+            choices("tmnf"), {"install": True, "diagnostics": False, "uninstall": False}
+        )
+        self.assertEqual(
+            choices("tmnf", runtime=True),
+            {"install": False, "diagnostics": False, "uninstall": False},
+        )
         self.assertEqual(
             choices("tmnf", prefix=True),
             {
@@ -679,9 +684,13 @@ class HubBackendTests(unittest.TestCase):
                 "uninstall": False,
             },
         )
-        self.assertEqual(choices("tm-turbo"), {"install-platform": True, "uninstall": False})
         self.assertEqual(
-            choices("tm-turbo", runtime=True), {"install-platform": False, "uninstall": False}
+            choices("tm-turbo"),
+            {"install-platform": True, "diagnostics": False, "uninstall": False},
+        )
+        self.assertEqual(
+            choices("tm-turbo", runtime=True),
+            {"install-platform": False, "diagnostics": False, "uninstall": False},
         )
 
     def test_error_placeholders_report_no_icon_source(self):
@@ -771,6 +780,14 @@ class HubBackendTests(unittest.TestCase):
                     "label": "Check Download Server",
                     "primary": False,
                     "kind": "verify",
+                    "runtimeChoice": False,
+                    "openplanetChoice": False,
+                },
+                {
+                    "id": "diagnostics",
+                    "label": "Create Diagnostics Report",
+                    "primary": False,
+                    "kind": "maintenance",
                     "runtimeChoice": False,
                     "openplanetChoice": False,
                 },
@@ -905,12 +922,22 @@ class HubBackendTests(unittest.TestCase):
             result = self.hub_snapshot(home=directory)
             self.assertEqual(result.returncode, 0, result.stderr)
             titles = {t["id"]: t for t in json.loads(result.stdout)["titles"]}
-            self.assertEqual({a["id"] for a in titles["tmnf"]["actions"]}, {"install"})
-            self.assertEqual({a["id"] for a in titles["tmu"]["actions"]}, {"install"})
-            self.assertEqual({a["id"] for a in titles["tm-canyon"]["actions"]}, {"install"})
-            self.assertEqual({a["id"] for a in titles["tm-turbo"]["actions"]}, {"install-platform"})
             self.assertEqual(
-                {a["id"] for a in titles["tm-original"]["actions"]}, {"install-platform"}
+                {a["id"] for a in titles["tmnf"]["actions"]}, {"install", "diagnostics"}
+            )
+            self.assertEqual(
+                {a["id"] for a in titles["tmu"]["actions"]}, {"install", "diagnostics"}
+            )
+            self.assertEqual(
+                {a["id"] for a in titles["tm-canyon"]["actions"]}, {"install", "diagnostics"}
+            )
+            self.assertEqual(
+                {a["id"] for a in titles["tm-turbo"]["actions"]},
+                {"install-platform", "diagnostics"},
+            )
+            self.assertEqual(
+                {a["id"] for a in titles["tm-original"]["actions"]},
+                {"install-platform", "diagnostics"},
             )
             for title in titles.values():
                 for action in title["actions"]:
@@ -934,7 +961,8 @@ class HubBackendTests(unittest.TestCase):
             titles = {t["id"]: t for t in json.loads(result.stdout)["titles"]}
             actions = titles["tm-turbo"]["actions"]
             self.assertEqual(
-                [action["id"] for action in actions], ["install-platform", "install-apps"]
+                [action["id"] for action in actions],
+                ["install-platform", "install-apps", "diagnostics"],
             )
             self.assertTrue(actions[0]["primary"])
             self.assertFalse(actions[1]["primary"])
@@ -1248,7 +1276,7 @@ class HubBackendTests(unittest.TestCase):
         self.assertIsNone(placeholder["sourceSize"])
         self.assertIs(placeholder["sessionActive"], False)
 
-    def test_management_actions_need_a_ready_prefix(self):
+    def test_doctor_and_stop_need_a_ready_prefix_but_diagnostics_does_not(self):
         title = registry.get("tmnf")
         items = {
             name: state.Probe(False, "")
@@ -1265,7 +1293,7 @@ class HubBackendTests(unittest.TestCase):
         def ids(active=False):
             return [a["id"] for a in snapshot._actions(title, items, active)]
 
-        self.assertEqual(ids(True), ["install"])
+        self.assertEqual(ids(True), ["install", "diagnostics"])
         items["prefix"] = state.Probe(True, "")
         self.assertEqual(ids(), ["install", "update", "doctor", "diagnostics", "uninstall"])
         self.assertEqual(
@@ -2248,6 +2276,7 @@ class HubBackendTests(unittest.TestCase):
             logs = home / "Library/TrackManiaMacOS/logs"
             logs.mkdir(parents=True)
             (logs / "tmu-configure.log").write_text(f"line from {home} by alice\n")
+            (logs / "tmu-install.log").write_text(f"install failed for alice at {home}\n")
             # Only the logs the title's apps write count, not their backups or other files.
             for name in ("tmu-play.log.1", "tmu-other.log", "play.log"):
                 (logs / name).write_text("not this title's log")
@@ -2267,7 +2296,7 @@ class HubBackendTests(unittest.TestCase):
                 self.assertTrue({"summary.txt", "doctor.txt", "snapshot.json"} <= names)
                 self.assertEqual(
                     {n for n in names if n.startswith("logs/")},
-                    {"logs/tmu-play.log", "logs/tmu-configure.log"},
+                    {"logs/tmu-play.log", "logs/tmu-configure.log", "logs/tmu-install.log"},
                 )
                 for name in names:
                     body = archive.read(name).decode()

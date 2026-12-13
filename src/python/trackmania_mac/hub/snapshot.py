@@ -53,20 +53,23 @@ def _actions(
     removable: bool = False,
 ) -> list[dict]:
     actions = _base_actions(title, items)
+    diagnostics = {
+        "id": "diagnostics",
+        "label": "Create Diagnostics Report",
+        "primary": False,
+        "kind": "maintenance",
+    }
     if items["prefix"].ready:
         actions.append({"id": "doctor", "label": "Run Checks", "primary": False, "kind": "verify"})
-        actions.append(
-            {
-                "id": "diagnostics",
-                "label": "Create Diagnostics Report",
-                "primary": False,
-                "kind": "maintenance",
-            }
-        )
+        actions.append(diagnostics)
         if session_active:
             actions.append(
                 {"id": "stop", "label": "Stop Game", "primary": False, "kind": "maintenance"}
             )
+    else:
+        # A failed first install has no prefix yet, but its diagnostics
+        # report is exactly what Report a Problem needs then.
+        actions.append(diagnostics)
     # Offered whenever the title left anything behind: a prefix, its apps or
     # launcher, or only its saves after an uninstall that kept them.
     if removable or items["prefix"].ready:

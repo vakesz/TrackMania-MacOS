@@ -8,10 +8,10 @@
 # nothing.
 set -euo pipefail
 
-scripts=false swift=false c_helpers=false x87=false
+scripts=false swift=false c_helpers=false x87=false patch_apply=false
 
 every_job() {
-  scripts=true swift=true c_helpers=true x87=true
+  scripts=true swift=true c_helpers=true x87=true patch_apply=true
 }
 
 while IFS= read -r path; do
@@ -19,20 +19,33 @@ while IFS= read -r path; do
   case "$path" in
     .github/workflows/check.yml | .github/scripts/ci-areas.sh | Makefile)
       every_job ;;
+    # Swift also runs the scripts check: it carries the hub packaging test,
+    # which builds the app bundle the Swift job only compiles.
     src/swift/*)
-      swift=true ;;
+      scripts=true swift=true ;;
+    # runtime_builder holds the fetch logic the patch-apply test mirrors.
+    src/python/trackmania_mac/build/runtime_builder.py)
+      scripts=true c_helpers=true patch_apply=true ;;
     # The MinGW flags in check.yml mirror these two files, and the Python
     # tests read src/c too. The c-helpers job also checks only the Nations
     # ESWC particle patch against the code it is built from.
-    src/c/* | src/python/trackmania_mac/build/runtime_builder.py | src/python/trackmania_mac/session/monitor.py \
+    src/c/* | src/python/trackmania_mac/session/monitor.py \
       | src/python/trackmania_mac/build/sse_particles_builder.py | config/exe-patches/tmn-eswc/*)
       scripts=true c_helpers=true ;;
     # The Swift tests decode the snapshot fixture the Python tests emit.
     tests/fixtures/hub/*)
       scripts=true swift=true ;;
+    # A pin bump in config/sources.json can break any component's patches.
+    config/sources.json)
+      scripts=true x87=true patch_apply=true ;;
     # What the native x87sidecar test reads or runs under.
-    tests/test_x87_patch.py | patches/x87sidecar/* | config/sources.json | pyproject.toml | uv.lock)
+    tests/test_x87_patch.py | patches/x87sidecar/* | pyproject.toml | uv.lock)
       scripts=true x87=true ;;
+    # What the patch-apply test fetches and applies. x87sidecar stays out:
+    # its own test and job cover it.
+    patches/wine/* | patches/d9vk/* | patches/dxvk-x32/* | patches/dxvk-x64/* \
+      | patches/moltenvk/* | tests/test_runtime_patches.py)
+      scripts=true patch_apply=true ;;
     src/* | tests/* | config/* | patches/* | assets/*)
       scripts=true ;;
     # Tests read the website title artwork and the issue forms.
@@ -46,4 +59,5 @@ while IFS= read -r path; do
   esac
 done
 
-printf 'scripts=%s\nswift=%s\nc-helpers=%s\nx87=%s\n' "$scripts" "$swift" "$c_helpers" "$x87"
+printf 'scripts=%s\nswift=%s\nc-helpers=%s\nx87=%s\npatch-apply=%s\n' \
+  "$scripts" "$swift" "$c_helpers" "$x87" "$patch_apply"

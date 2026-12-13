@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import shutil
 import subprocess
+import tarfile
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -96,6 +100,129 @@ class ProbeCompileTests(unittest.TestCase):
 
     def test_connect_idle_compiles_with_the_build_flags(self):
         self.compile("x86_64", runtime_builder.CONNECT_IDLE_CFLAGS, "src/c/connect-idle.c")
+
+
+def _run(command, cwd=None):
+    return subprocess.run(command, cwd=cwd, capture_output=True, text=True, check=False)
+
+
+def _must_run(command, cwd=None):
+    result = _run(command, cwd=cwd)
+    if result.returncode:
+        raise AssertionError(f"{' '.join(map(str, command))} failed:\n{result.stderr}")
+    return result.stdout.strip()
+
+
+def _fetch_git(spec, dest):
+    dest.mkdir(parents=True)
+    _must_run(["git", "init", "-q", str(dest)])
+    fetched = None
+    for attempt in (1, 2, 3):
+        fetched = _run(["git", "fetch", "--depth=1", spec["git"], spec["revision"]], cwd=dest)
+        if not fetched.returncode:
+            break
+        if attempt < 3:
+            time.sleep(5)
+    if fetched.returncode:
+        raise AssertionError(
+            f"fetching {spec['git']} at {spec['revision']} failed:\n{fetched.stderr}"
+        )
+    _must_run(["git", "checkout", "-q", "--detach", "FETCH_HEAD"], cwd=dest)
+    if _must_run(["git", "rev-parse", "HEAD"], cwd=dest) != spec["revision"]:
+        raise AssertionError(f"wrong source revision fetched for {spec['git']}")
+    if spec.get("submodules"):
+        _must_run(["git", "submodule", "update", "--init", "--recursive", "--depth=1"], cwd=dest)
+
+
+def _reset(work, revision, submodules):
+    _must_run(["git", "reset", "--hard", "-q", revision], cwd=work)
+    _must_run(["git", "clean", "-fdq"], cwd=work)
+    if submodules:
+        _must_run(["git", "submodule", "update", "--init", "--recursive", "--depth=1"], cwd=work)
+
+
+def _apply_component(name, work, revision_label):
+    # Pristine tree, plain --check then apply, mirroring runtime_builder.apply_patches
+    # without its already-applied skip: a dirty tree must not false-pass here.
+    for patch in sorted((PATCHES / name).glob("*.patch")):
+        for command in (["git", "apply", "--check"], ["git", "apply"]):
+            result = _run([*command, str(patch)], cwd=work)
+            if result.returncode:
+                raise AssertionError(
+                    f"{name}: {patch.name} does not apply to {revision_label}:\n{result.stderr}"
+                )
+
+
+def _fetch_archive(name, spec, folder):
+    archive = folder / f"{name}.tar.gz"
+    _must_run(
+        [
+            "curl",
+            "-q",
+            "--fail",
+            "--location",
+            "--retry",
+            "3",
+            "--output",
+            str(archive),
+            spec["url"],
+        ]
+    )
+    digest = hashlib.sha256()
+    with archive.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(chunk)
+    if digest.hexdigest() != spec["sha256"]:
+        raise AssertionError(f"SHA-256 verification failed for {name}")
+    dest = folder / name
+    dest.mkdir()
+    with tarfile.open(archive) as tar:
+        tar.extractall(dest, filter="data")
+    children = list(dest.iterdir())
+    if len(children) != 1 or not children[0].is_dir():
+        raise AssertionError(f"Unexpected source archive layout: {name}")
+    work = folder / f"{name}-work"
+    children[0].rename(work)
+    return work
+
+
+@unittest.skipUnless(
+    os.environ.get("RUNTIME_PATCHES_REQUIRED") == "1",
+    "fetches pinned sources: set RUNTIME_PATCHES_REQUIRED=1 (the CI patch-apply job does)",
+)
+class PatchApplyTests(unittest.TestCase):
+    """Every patch applies, in sorted order, to its pinned source in config/sources.json."""
+
+    def test_every_patch_applies_to_its_pinned_source(self):
+        if shutil.which("git") is None or shutil.which("curl") is None:
+            self.fail("git and curl are required when RUNTIME_PATCHES_REQUIRED=1")
+        patched = [name for name in sorted(SOURCES) if (PATCHES / name).is_dir()]
+        self.assertEqual(
+            set(patched), {"wine", "d9vk", "dxvk-x32", "dxvk-x64", "moltenvk", "x87sidecar"}
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            git_groups = {}
+            for name in patched:
+                if name == "x87sidecar":
+                    continue  # test_x87_patch.py already applies these in CI.
+                spec = SOURCES[name]
+                if "git" in spec:
+                    git_groups.setdefault((spec["git"], spec["revision"]), []).append(name)
+                else:
+                    with self.subTest(component=name):
+                        work = _fetch_archive(name, spec, root)
+                        _apply_component(name, work, spec["sha256"][:12])
+            for (_url, revision), names in git_groups.items():
+                with self.subTest(components=",".join(names)):
+                    spec = SOURCES[names[0]]
+                    work = root / names[0]
+                    _fetch_git(spec, work)
+                    for index, name in enumerate(names):
+                        with self.subTest(component=name):
+                            if index:
+                                _reset(work, revision, bool(spec.get("submodules")))
+                            _apply_component(name, work, revision)
 
 
 if __name__ == "__main__":

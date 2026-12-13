@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / ".github/scripts/ci-areas.sh"
-JOBS = ("scripts", "swift", "c-helpers", "x87")
+JOBS = ("scripts", "swift", "c-helpers", "x87", "patch-apply")
 
 
 def areas(*paths: str) -> set[str]:
@@ -31,7 +31,8 @@ CASES = (
     (set(), ("website/index.html", "docs/runtime.md", "docs/images/hub.png", "README.md")),
     (set(), (".github/SECURITY.md", ".github/workflows/pages.yml")),
     (set(), ()),
-    ({"swift"}, ("src/swift/Sources/TrackManiaHub/HubApp.swift",)),
+    # Swift also runs scripts: the hub packaging test lives there.
+    ({"scripts", "swift"}, ("src/swift/Sources/TrackManiaHub/HubApp.swift",)),
     (
         SCRIPTS,
         (
@@ -39,13 +40,9 @@ CASES = (
             "src/shell/lib/commands/maintain.sh",
             "config/titles/tmu.json",
             "tests/fixtures/notes.md",
-            # Other executable patches and the runtime patches.
+            # Other executable patches.
             "src/python/trackmania_mac/build/tmo_version_call_builder.py",
             "config/exe-patches/tm-original/version-call.json",
-            "patches/wine/0013-wow64cpu-rosetta-far-call-return.patch",
-            "patches/dxvk-x32/0001-dxgi-copy-the-whole-adapter-description.patch",
-            "patches/dxvk-x64/0004-dxvk-fetch-descriptor-sets-in-batches.patch",
-            "patches/dxvk-x64/standin-shaders.c",
             # Files that tests read, and unknown files.
             "website/assets/titles/tmnf.svg",
             ".github/ISSUE_TEMPLATE/bug_report.yml",
@@ -55,24 +52,41 @@ CASES = (
         ),
     ),
     (
+        {"scripts", "patch-apply"},
+        (
+            # The runtime patches and the test that applies them.
+            "patches/wine/0013-wow64cpu-rosetta-far-call-return.patch",
+            "patches/dxvk-x32/0001-dxgi-copy-the-whole-adapter-description.patch",
+            "patches/dxvk-x64/0004-dxvk-fetch-descriptor-sets-in-batches.patch",
+            "patches/dxvk-x64/standin-shaders.c",
+            "tests/test_runtime_patches.py",
+        ),
+    ),
+    (
         {"scripts", "c-helpers"},
         (
             "src/c/session.c",
             "src/c/connect-idle.c",
-            "src/python/trackmania_mac/build/runtime_builder.py",
             "src/python/trackmania_mac/session/monitor.py",
             "src/c/eswc-sse-particles/entry.s",
             "src/python/trackmania_mac/build/sse_particles_builder.py",
             "config/exe-patches/tmn-eswc/sse-particles.json",
         ),
     ),
+    (
+        {"scripts", "c-helpers", "patch-apply"},
+        ("src/python/trackmania_mac/build/runtime_builder.py",),
+    ),
     ({"scripts", "swift"}, ("tests/fixtures/hub/snapshot.json",)),
+    (
+        {"scripts", "x87", "patch-apply"},
+        ("config/sources.json",),
+    ),
     (
         {"scripts", "x87"},
         (
             "tests/test_x87_patch.py",
             "patches/x87sidecar/0001-fix.patch",
-            "config/sources.json",
             "uv.lock",
         ),
     ),
@@ -89,7 +103,9 @@ class CiAreaTests(unittest.TestCase):
                     self.assertEqual(areas(*(path,) * bool(path)), expected)
 
     def test_a_mixed_change_runs_the_union(self):
-        self.assertEqual(areas("website/index.html", "src/swift/Sources/A.swift"), {"swift"})
+        self.assertEqual(
+            areas("website/index.html", "src/swift/Sources/A.swift"), {"scripts", "swift"}
+        )
         self.assertEqual(areas("src/c/session.c", "uv.lock"), {"scripts", "c-helpers", "x87"})
 
     def test_every_check_workflow_job_reads_an_area_output(self):

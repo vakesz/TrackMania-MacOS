@@ -1009,6 +1009,8 @@ diagnostics report** bundles the same checks with recent logs for the selected
 game. The app logs are in the `logs` folder of `~/Library/TrackManiaMacOS`:
 `play.log` and `configure.log` for Nations Forever. Other titles write
 `<title>-play.log` and `<title>-configure.log` there, so titles never share a log.
+A failed install in the hub also saves `install.log` there (`<title>-install.log`
+for other titles).
 
 `src/python/trackmania_mac/app/launch.py` serializes app log writers and rotates completed logs at
 launch, keeping three backups. Active or surviving writers retain direct file
@@ -1020,6 +1022,12 @@ diagnostics that execute a Windows probe. A missing or unmanaged prefix is
 reported without initializing it. These guards serialize commands from this
 launcher; external Wine invocations do not participate in its operation lock.
 
+- If install says a file listed in SHA256SUMS is missing after unpacking,
+  antivirus or cleaner software may have removed a Wine DLL. Exclude
+  `~/Library/TrackManiaMacOS` from scanning, then install again; the verified
+  cached runtime is reused. If it keeps failing, clear the downloads in
+  Settings > Storage and install again. A diagnostics report includes the
+  failed install's saved output (`install.log`, or `<title>-install.log`).
 - If settings need changing, close the game and click **Open Launcher** in the hub.
 - If x87sidecar's compatibility probe fails, the game still runs on stock
   Rosetta, which can be substantially slower on this game's math workload.

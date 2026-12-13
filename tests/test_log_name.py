@@ -45,7 +45,12 @@ class LogNameTests(unittest.TestCase):
             uninstall.log_names("tmu"),
             {
                 name + suffix
-                for name in ("tmu-play.log", "tmu-configure.log", "tmu-connect.log")
+                for name in (
+                    "tmu-play.log",
+                    "tmu-configure.log",
+                    "tmu-install.log",
+                    "tmu-connect.log",
+                )
                 for suffix in ("", ".1", ".2", ".3")
             },
         )

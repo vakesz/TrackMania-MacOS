@@ -75,8 +75,10 @@ def log_dir(home: pathlib.Path | None = None) -> pathlib.Path:
     return data_dir(home) / "logs"
 
 
-# The actions that write a log in log_dir(), one file per title and action.
-LOG_ACTIONS = ("play", "configure")
+# The actions that write a log in log_dir(), one file per title and action:
+# play and configure are written by the app wrappers, install by the hub after
+# a failed install, so a diagnostics report can carry what went wrong.
+LOG_ACTIONS = ("play", "configure", "install")
 # A Ubisoft Connect title's session log (`<id>-connect.log`): Connect's own output,
 # which can hold account details, so diagnostics never collect it.
 CONNECT_LOG_ACTION = "connect"

@@ -5,6 +5,8 @@ struct ActivityCard: View {
     @ObservedObject var model: HubViewModel
     @ObservedObject var activity: InstallerActivity
     @State private var showDetails = false
+    @Environment(\.openSettings) private var openSettings
+    @AppStorage(HubDefaults.settingsTab) private var settingsTab = SettingsTab.general
 
     private var isRunning: Bool { run.outcome == nil }
 
@@ -34,6 +36,14 @@ struct ActivityCard: View {
                 } else {
                     ProgressView().progressViewStyle(.linear)
                 }
+            }
+            if let hint = run.failureHint {
+                Text(hint).font(.callout).foregroundStyle(.secondary)
+                Button("Open Storage Settings…") {
+                    settingsTab = .storage
+                    openSettings()
+                }
+                .buttonStyle(.link)
             }
             let reportable = model.reportableTitle(for: run)
             if reportable != nil || run.reportPath != nil || run.reportFormURL != nil {

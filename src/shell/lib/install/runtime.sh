@@ -279,7 +279,7 @@ install_wine_runtime() {
     # itself, so a second pass here would hash the same unchanged tree twice.
     # (The copy of a local build is verified here, not the original beforehand.)
     if test ! -e "$TRACKMANIA_MAC_RUNTIME" && test ! -L "$TRACKMANIA_MAC_RUNTIME"; then
-      runtime_is_complete "$source" || die "The runtime is incomplete or has the wrong version."
+      runtime_is_complete "$source" || die "The runtime is incomplete or has the wrong version. If a file listed in SHA256SUMS is missing above, antivirus software may have removed it; exclude $TRACKMANIA_MAC_SUPPORT from scanning and install again."
       without_operation_lock "${source}/bin/wine" --version || die "Wine runtime probe failed."
       # An unsupported Rosetta only costs speed, so it must not block the install.
       if test "$TRACKMANIA_MAC_X87" = on && ! without_operation_lock "${source}/bin/x87sidecar" --probe; then
@@ -287,7 +287,7 @@ install_wine_runtime() {
       fi
     fi
     trackmania_mac_python -m trackmania_mac.install.runtime_manifest publish "$source" "$TRACKMANIA_MAC_RUNTIME" "$RUNTIME_VERSION" \
-      || die "Cannot publish runtime. Existing destinations are never replaced."
+      || die "Cannot publish runtime. Existing destinations are never replaced. If a file listed in SHA256SUMS is missing above, antivirus software may have removed it; exclude $TRACKMANIA_MAC_SUPPORT from scanning and install again."
     # Only a workspace this installer cloned is removed; a checkout keeps its .build.
     if test -n "$workspace"; then rm -rf -- "$workspace"; fi
   )

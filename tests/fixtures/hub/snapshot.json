@@ -49,6 +49,14 @@
           "openplanetChoice": false,
           "primary": true,
           "runtimeChoice": true
+        },
+        {
+          "id": "diagnostics",
+          "kind": "maintenance",
+          "label": "Create Diagnostics Report",
+          "openplanetChoice": false,
+          "primary": false,
+          "runtimeChoice": false
         }
       ],
       "appNames": null,
@@ -132,6 +140,14 @@
           "openplanetChoice": false,
           "primary": true,
           "runtimeChoice": true
+        },
+        {
+          "id": "diagnostics",
+          "kind": "maintenance",
+          "label": "Create Diagnostics Report",
+          "openplanetChoice": false,
+          "primary": false,
+          "runtimeChoice": false
         }
       ],
       "appNames": null,
@@ -214,6 +230,14 @@
           "openplanetChoice": false,
           "primary": true,
           "runtimeChoice": true
+        },
+        {
+          "id": "diagnostics",
+          "kind": "maintenance",
+          "label": "Create Diagnostics Report",
+          "openplanetChoice": false,
+          "primary": false,
+          "runtimeChoice": false
         }
       ],
       "appNames": null,
@@ -291,6 +315,14 @@
           "openplanetChoice": false,
           "primary": true,
           "runtimeChoice": true
+        },
+        {
+          "id": "diagnostics",
+          "kind": "maintenance",
+          "label": "Create Diagnostics Report",
+          "openplanetChoice": false,
+          "primary": false,
+          "runtimeChoice": false
         },
         {
           "id": "uninstall",
@@ -413,6 +445,14 @@
           "openplanetChoice": false,
           "primary": true,
           "runtimeChoice": true
+        },
+        {
+          "id": "diagnostics",
+          "kind": "maintenance",
+          "label": "Create Diagnostics Report",
+          "openplanetChoice": false,
+          "primary": false,
+          "runtimeChoice": false
         }
       ],
       "appNames": null,
@@ -491,6 +531,14 @@
           "openplanetChoice": false,
           "primary": true,
           "runtimeChoice": true
+        },
+        {
+          "id": "diagnostics",
+          "kind": "maintenance",
+          "label": "Create Diagnostics Report",
+          "openplanetChoice": false,
+          "primary": false,
+          "runtimeChoice": false
         }
       ],
       "appNames": null,
@@ -566,6 +614,14 @@
           "openplanetChoice": false,
           "primary": true,
           "runtimeChoice": true
+        },
+        {
+          "id": "diagnostics",
+          "kind": "maintenance",
+          "label": "Create Diagnostics Report",
+          "openplanetChoice": false,
+          "primary": false,
+          "runtimeChoice": false
         }
       ],
       "appNames": null,
@@ -641,6 +697,14 @@
           "openplanetChoice": false,
           "primary": true,
           "runtimeChoice": true
+        },
+        {
+          "id": "diagnostics",
+          "kind": "maintenance",
+          "label": "Create Diagnostics Report",
+          "openplanetChoice": false,
+          "primary": false,
+          "runtimeChoice": false
         }
       ],
       "appNames": null,
@@ -716,6 +780,14 @@
           "openplanetChoice": false,
           "primary": true,
           "runtimeChoice": true
+        },
+        {
+          "id": "diagnostics",
+          "kind": "maintenance",
+          "label": "Create Diagnostics Report",
+          "openplanetChoice": false,
+          "primary": false,
+          "runtimeChoice": false
         }
       ],
       "appNames": null,
@@ -791,6 +863,14 @@
           "openplanetChoice": false,
           "primary": true,
           "runtimeChoice": true
+        },
+        {
+          "id": "diagnostics",
+          "kind": "maintenance",
+          "label": "Create Diagnostics Report",
+          "openplanetChoice": false,
+          "primary": false,
+          "runtimeChoice": false
         }
       ],
       "appNames": null,
@@ -871,6 +951,14 @@
           "id": "check-download",
           "kind": "verify",
           "label": "Check Download Server",
+          "openplanetChoice": false,
+          "primary": false,
+          "runtimeChoice": false
+        },
+        {
+          "id": "diagnostics",
+          "kind": "maintenance",
+          "label": "Create Diagnostics Report",
           "openplanetChoice": false,
           "primary": false,
           "runtimeChoice": false

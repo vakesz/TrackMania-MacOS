@@ -694,7 +694,8 @@ next primary action.
 ## Diagnostics
 
 The action **Create Diagnostics Report** (`diagnostics`, in the **⋯** menu or
-the **Game** menu) is offered once a title's prefix exists. It writes one zip,
+the **Game** menu) is offered for every title, including before a prefix
+exists, so a failed first install can still report what went wrong. It writes one zip,
 `diagnostics-<id>-<stamp>.zip`, to the logs folder, and the report is meant to
 be attached to a bug report. It holds:
 
@@ -706,7 +707,9 @@ be attached to a bug report. It holds:
   does not stop the report.
 - `snapshot.json`: that title's entry from the hub snapshot.
 - `logs/`: up to the five most recent logs for that title only, each cut to its
-  last 2 MiB.
+  last 2 MiB. After a failed install the hub saves that install's output as
+  the install log (`install.log`, or `<title>-install.log` for other titles),
+  which is included the same way.
 
 Every file has the home folder replaced by `~`, the user name by `<user>` and
 the Mac's serial number by `<serial>` before it is zipped.
@@ -738,10 +741,10 @@ of a failed action, run the `diagnostics` action for that title. When it
 finishes, the hub shows the zip in Finder and opens the report form link in
 the browser. GitHub can't attach a file through a link, so the form asks the
 reporter to drag the zip in. The hub opens only a link to this repository's
-`issues/new`. The Help menu item uses the selected title. When that title
-has no `diagnostics` action yet (no prefix), it opens the blank bug report
-form instead. **Save diagnostics report…** in Settings writes the same zip
-without opening the form.
+`issues/new`. The Help menu item uses the selected title; every title offers
+the `diagnostics` action, so a failed first install reports the same way.
+**Save diagnostics report…** in Settings writes the same zip without opening
+the form.
 
 ## Settings
 

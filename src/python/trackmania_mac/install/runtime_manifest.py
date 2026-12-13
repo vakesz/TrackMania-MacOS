@@ -208,10 +208,20 @@ def verify_runtime(root, version):
         for name, item in inventory.items()
         if item[0] == "file" and name != "SHA256SUMS"
     }
-    if manifest.keys() != files.keys():
-        raise ValueError(
-            f"SHA256SUMS inventory differs: missing={sorted(files.keys() - manifest.keys())}, unexpected={sorted(manifest.keys() - files.keys())}"
-        )
+    missing = sorted(manifest.keys() - files.keys())
+    unexpected = sorted(files.keys() - manifest.keys())
+    if missing or unexpected:
+        message = f"SHA256SUMS inventory differs: missing={missing}, unexpected={unexpected}"
+        if missing and not unexpected:
+            # The archive matched its checksum before extraction, so a listed
+            # file that is absent now was removed after unpacking.
+            message += (
+                ". A file listed in SHA256SUMS is missing after unpacking, although"
+                " the archive matched its checksum. Antivirus or cleaner software"
+                " may have removed it. Exclude the TrackMania Mac folder from"
+                " scanning, then install again."
+            )
+        raise ValueError(message)
     for name, checksum in manifest.items():
         if files[name] != checksum:
             raise ValueError(f"Runtime file SHA-256 mismatch: {name}")

@@ -19,6 +19,7 @@ jobs:
     # macOS 26 for its Xcode: package-app.sh compiles the Icon Composer icon,
     # which needs actool from Xcode 26 or later.
     runs-on: macos-26
+    timeout-minutes: 120
     permissions:
       contents: read
     outputs:
@@ -101,6 +102,7 @@ jobs:
   sign:
     needs: build
     runs-on: macos-15
+    timeout-minutes: 90
     # Secrets live behind the "release" environment, so its protection rules
     # (required reviewers, tag-only branches) gate them.
     environment: release
@@ -208,6 +210,7 @@ jobs:
     # Tag builds only; a manual run on a branch never publishes.
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     # The only job allowed to write to the repository. It runs no repository
     # code (no checkout), and uploads without --clobber so a re-run of a tag
     # fails instead of replacing an asset that is already published.

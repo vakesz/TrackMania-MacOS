@@ -216,5 +216,28 @@ class ReleaseWorkflowSeparation(unittest.TestCase):
         self.assertNotIn("github.event.", self.text)
 
 
+class WorkflowPinning(unittest.TestCase):
+    """Every workflow pins actions and credentials the way the release one does."""
+
+    def test_all_workflows_pin_actions_and_do_not_persist_credentials(self):
+        for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
+            with self.subTest(workflow=path.name):
+                text = path.read_text()
+                uses = re.findall(r"uses:\s*(\S+)", text)
+                self.assertTrue(uses)
+                for action in uses:
+                    self.assertRegex(action, r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
+                self.assertEqual(
+                    text.count("persist-credentials: false"),
+                    text.count("actions/checkout@"),
+                )
+                self.assertIn("contents: read", text.split("jobs:")[0])
+
+    def test_release_jobs_have_timeouts(self):
+        for name, body in release_jobs().items():
+            with self.subTest(job=name):
+                self.assertIn("timeout-minutes:", body)
+
+
 if __name__ == "__main__":
     unittest.main()

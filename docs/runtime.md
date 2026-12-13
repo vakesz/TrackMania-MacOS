@@ -21,9 +21,19 @@ order to the exact revisions in `config/sources.json`.
 | Wine 0010 | Preserve certificate rejection errors and report WinHTTP secure-failure callbacks | Loopback WinHTTP certificate and callback probe (`smoke-network.sh`) |
 | Wine 0011 | Preserve unignored certificate errors and prevent reuse under a different validation policy | Connection-reuse checks in the same probe |
 | Wine 0012 | Compile SM2/SM3 loops bounded by an int uniform to `rep i#`, with the uniform in an integer register the game sets, so the car-skin vertex shader compiles | Shader probes |
+| Wine 0013 | Return from a 64-bit far call with a far return under Rosetta, so 32-bit browser processes do not crash | `smoke-connect.sh` runs a 32-bit Direct3D 11 probe both ways (`WINE_WOW64_FAR_JMP` off) |
+| Wine 0014 | Draw on another process's window through a local surface and send the changed pixels to the owner | `smoke-connect.sh` (Connect's main window); no switch, see [Trackmania (2020)](#trackmania-2020) |
+| Wine 0015 | Keep Connect's GPU process WebGL on D3D11 instead of SwiftShader | `smoke-connect.sh`; no switch, see [Trackmania (2020)](#trackmania-2020) |
+| Wine 0016 | Batch Vulkan calls that return nothing across the Unix boundary | `tests/vulkan-batch-draw.c` gives the same result both ways (`WINEVULKAN_NO_BATCH` off) |
+| Wine 0017 | Read the performance counter from `rdtsc` plus a per-process offset | `tests/qpc-counter.c` passes both ways (`WINE_QPC_NO_TSC` off) |
+| Wine 0018 | Answer an immediate queue wait from shared memory instead of asking wineserver | `tests/message-wait.c` gives the same answers both ways (`WINE_MSGWAIT_ASK_SERVER` off) |
 | Wine 0019 | Start a program through an app bundle named for it, so the Dock shows that name instead of "wine" (see [Names in the Dock](#names-in-the-dock)) | 32-bit and 64-bit parent and child started through their bundles, and a bundle for a different loader ignored (`smoke-app-bundles.sh`) |
 | D9VK 0003 | Correct promoted volume-texture destination slice stride | Manual GPU volume red/green and packed-format readback probe; no automated test |
 | D9VK 0004 | Preserve the eye vector in `texm3x3vspec` | Manual GPU volume/cube reflection check; no automated test |
+| DXVK 0001 (dxvk-x32 and dxvk-x64) | Copy the whole adapter description instead of half of it | `tests/dxgi-adapter.c` checks the full name through the 32-bit DLLs |
+| DXVK 0002 (dxvk-x64 only) | Avoid two shader forms Metal rejects | No automated test; see [Trackmania (2020)](#trackmania-2020) |
+| DXVK 0003 (dxvk-x64 only) | Stand-in vertex shaders for two geometry shaders | No automated test; source in `patches/dxvk-x64/standin-shaders.c` |
+| DXVK 0004 (dxvk-x64 only) | Fetch descriptor sets in batches | No automated test; see [Trackmania (2020)](#trackmania-2020) |
 | MoltenVK 0001 | Reuse the dependency sources supplied in a source release | Source archive preparation |
 | x87sidecar 0001 | Scoped PC24/PC53 arithmetic and float-store rounding within a binary64-backed implementation | Bit-exact numeric, allocator, host-state and interruption probes |
 | x87sidecar 0002 | Skip the scoped FPCR write when the guest rounds to nearest and the host FPCR already gives the same results | The same probes in all translator modes |
@@ -903,16 +913,13 @@ plain Sunrise 1.4.6 players, whose official servers are offline anyway.
 Applies to: `tm-2020`, the one title that runs Ubisoft Connect and a 64-bit game
 through DXVK's d3d11 and dxgi. Older titles keep their D3D9 path. The patches
 below come from Trackmania2020-MacOS, rebased onto this runtime's pinned Wine.
-Each has an off-switch, and `lib/common.sh` sets the switches in the environment
-of every title without the `wine_fast_paths` registry flag (all other titles), so
-those run as before. A value you set yourself wins. A smoke pass of every older
-title on this runtime is still needed.
-Each patch below has an off-switch, except 0014 and 0015, which only change
-what Ubisoft Connect does. `lib/common.sh` sets the four switches (to 1) in the
-environment of every title without the `wine_fast_paths` registry flag, which is
-every title but this one, so those titles run as before. A switch is "set to any
-value", and a value you set yourself wins. The full build, `make smoke` (which now
-includes `smoke-connect.sh`) and a play check of each older title still need a human.
+Each has an off-switch, except 0014 and 0015, which only change what Ubisoft
+Connect does. `lib/common.sh` sets the four switches (to 1) in the environment
+of every title without the `wine_fast_paths` registry flag, which is every
+title but this one, so those titles run as before. A switch is "set to any
+value", and a value you set yourself wins. The full build, `make smoke` (which
+now includes `smoke-connect.sh`) and a play check of each older title still
+need a human.
 
 ### Wine patches
 

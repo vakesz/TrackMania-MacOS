@@ -75,6 +75,10 @@ contains is in [runtime fixes](runtime.md).
 - Player portal (stats, download link): https://player.trackmania.com
 - Steam store: https://store.steampowered.com/app/7200/Trackmania_United_Forever
 - Installer: http://files.trackmaniaforever.com/tmunitedforever_setup.exe
+  - The hub fetches this over http because the vendor offers no https for it.
+    Integrity comes from the pinned SHA-256 and size below, not from the
+    transport: a hostile endpoint can withhold the file or waste bandwidth,
+    but a substituted file fails the hash check and is not run.
   - Version 2.11.26 (`TmForever.exe`, 2010-03-15)
   - MD5 `B9D749B4718B480C1F76196DB90970BD`
   - SHA-1 `C5E45181D9BFD96254616EC3C8C896DBDE7D3B23`
@@ -237,7 +241,12 @@ run. The check is in `src/python/trackmania_mac/install/authenticode.py`:
     refreshes it before Play, so the hash cannot be known in advance.
   - Not signed: the installer has no Authenticode signature, so it is trusted
     only through https, the host list and the "Windows program" check. This is a
-    labelled exception in `tests/test_supply_chain.py`.
+    labelled exception in `tests/test_supply_chain.py`. The residual risk is
+    accepted: whoever compromises `cdn.openplanet.dev` (or a certificate
+    authority for it) before a refresh gets unsigned code run in Wine, in
+    exchange for the hub being able to refresh Openplanet at all, since its
+    builds are unannounced and a pinned hash would stop the refresh within
+    weeks.
   - Only installed when you leave "Also install Openplanet" on.
 - The game itself is not downloaded by the hub. Ubisoft Connect downloads and
   updates it from Ubisoft's servers; **Check Download Server** tests whether your

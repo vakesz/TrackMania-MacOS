@@ -50,7 +50,7 @@ bundles its own CPython 3.12.14 (see [Build the native hub](#build-the-native-hu
 make check
 ```
 
-This runs Bash syntax checks, ShellCheck, Ruff (lint and format check), mypy,
+This runs ShellCheck, Ruff (lint and format check), mypy,
 Python tests, the shell CLI integration test, SwiftLint and `swift test`.
 `make check-scripts` and `make check-swift` run each half on its own.
 

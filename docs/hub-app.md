@@ -576,9 +576,9 @@ else the hub downloads is still pinned.
 **Where files live.** Connect, its sign-in and the game are in the prefix. The
 game's settings, maps and replays (the Windows Documents `Trackmania` folder)
 are in the title's saves folder, `saves/tm-2020`, which an uninstall keeps unless
-you choose to remove saves too. Openplanet's user data is planned to live there
-too, in `saves/tm-2020/OpenplanetNext`, linked from the Wine profile; that
-location is not yet confirmed.
+you choose to remove saves too. Openplanet's user data lives there too, in
+`saves/tm-2020/OpenplanetNext`, linked from the Wine profile, so an uninstall
+that keeps saves keeps Openplanet's plugins and settings.
 Install never reads `~/Documents`: Documents is copied only while migrating an
 install of the earlier project, so people without one never see the macOS
 privacy prompt for it.

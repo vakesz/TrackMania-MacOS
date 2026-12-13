@@ -26,6 +26,7 @@ jobs:
       swift: ${{ steps.areas.outputs.swift }}
       c-helpers: ${{ steps.areas.outputs.c-helpers }}
       x87: ${{ steps.areas.outputs.x87 }}
+      patch-apply: ${{ steps.areas.outputs.patch-apply }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -86,9 +87,10 @@ jobs:
           "${RUNNER_TEMP}/shellcheck/shellcheck" --version
       - name: Validate
         # The tests mostly wait on subprocesses, so run two workers per vCPU.
-        # Packaging the hub is release-only, so its test runs on pushes to main.
+        # Packaging the hub runs on every check, pull requests included, so a
+        # broken package fails in review instead of at tag-build time.
         env:
-          TRACKMANIA_MAC_TEST_PACKAGE: ${{ github.event_name == 'push' && '1' || '' }}
+          TRACKMANIA_MAC_TEST_PACKAGE: "1"
         run: make check-scripts PYTEST_WORKERS=6
   # SwiftLint and the hub's Swift tests (make check-swift).
   swift:
@@ -181,6 +183,28 @@ jobs:
           i686-w64-mingw32-as --version | head -1
           python3 -c 'import sys; assert sys.version_info >= (3, 12), sys.version'
           PYTHONPATH=src/python python3 -m trackmania_mac.build.sse_particles_builder --check
+  # Every runtime patch applies, in sorted order, to the exact pinned source
+  # in config/sources.json. Applying needs only git and Python, so this runs
+  # on Linux; fetching the pinned Wine tree dominates its runtime. x87sidecar
+  # is covered by the x87-native job below instead.
+  patch-apply:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.patch-apply == 'true') }}
+    timeout-minutes: 25
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.13.13
+          python-version: "3.12"
+      - name: Apply every runtime patch to its pinned source
+        env:
+          # A failed fetch fails the test instead of skipping it.
+          RUNTIME_PATCHES_REQUIRED: "1"
+        run: uv run --frozen --group test pytest -q -rs tests/test_runtime_patches.py -k PatchApply
   # The one test make check-scripts skips off a prepared sidecar checkout: it compiles
   # the patched lowerer natively and runs ARM code, which needs arm64 macOS.
   x87-native:

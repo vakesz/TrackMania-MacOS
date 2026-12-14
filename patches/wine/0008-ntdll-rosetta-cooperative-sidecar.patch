@@ -1,6 +1,6 @@
 Subject: ntdll: Add opt-in cooperative x87sidecar startup on macOS.
 
-Based on Wine 9f8c4ae4d35 and the cooperative protocol used by athei/wine
+Based on Wine 6a4bd25b and the cooperative protocol used by athei/wine
 (d8c13289d4dd9ed03063a1a5b8b7f4b333747f71). Unset ROSETTA_X87_PATH leaves
 normal loader behavior intact. An explicit path wraps each selected Wine
 loader through the sidecar without a privileged helper or system changes.
@@ -11,6 +11,7 @@ fail explicitly. The tracee invalidates patched instructions before resuming.
 Use with the separately patched x87sidecar that honors TMNF's PC24 mode.
 
 diff --git a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
+index b981480..64be334 100644
 --- a/dlls/ntdll/unix/loader.c
 +++ b/dlls/ntdll/unix/loader.c
 @@ -70,6 +70,8 @@
@@ -22,7 +23,7 @@ diff --git a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
  # ifndef _POSIX_SPAWN_DISABLE_ASLR
  #  define _POSIX_SPAWN_DISABLE_ASLR 0x0100
  # endif
-@@ -437,6 +439,27 @@
+@@ -446,6 +448,27 @@ char *get_alternate_wineloader( WORD machine )
  
  static void preloader_exec( char **argv )
  {
@@ -50,7 +51,7 @@ diff --git a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
  #ifdef HAVE_WINE_PRELOADER
      asprintf( &argv[0], "%s-preloader", argv[1] );
  #ifdef __APPLE__
-@@ -2101,6 +2124,81 @@
+@@ -2083,6 +2106,81 @@ static void check_command_line( int argc, char *argv[] )
  }
  
  
@@ -132,7 +133,7 @@ diff --git a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
  /***********************************************************************
   *           __wine_main
   *
-@@ -2111,6 +2209,9 @@
+@@ -2093,6 +2191,9 @@ DECLSPEC_EXPORT void __wine_main( int argc, char *argv[] )
      main_argc = argc;
      main_argv = argv;
  

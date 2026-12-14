@@ -18,14 +18,15 @@ acquisition, polling and the extra fast-path yield on subsequent calls.
 The environment check remains per-call; process-init caching and performance
 measurement are deferred.
 
-Based on Wine 9f8c4ae4d35c7ff4153267aba9618c026f5f5583. Regression and timing probe:
+Based on Wine 6a4bd25bb98dd0a840bef4a5ee8e8f4e07f3a987. Regression and timing probe:
   WINEDARWINFASTWAIT=0 ./src/shell/tools/probes/smoke-sync.sh
   WINEDARWINFASTWAIT=1 ./src/shell/tools/probes/smoke-sync.sh
 
 diff --git a/dlls/ntdll/unix/sync.c b/dlls/ntdll/unix/sync.c
+index 269990c..d1f2aa3 100644
 --- a/dlls/ntdll/unix/sync.c
 +++ b/dlls/ntdll/unix/sync.c
-@@ -2420,6 +2420,35 @@ NTSTATUS WINAPI NtDelayExecution( BOOLEAN alertable, const LARGE_INTEGER *timeou
+@@ -2426,6 +2426,35 @@ NTSTATUS WINAPI NtDelayExecution( BOOLEAN alertable, const LARGE_INTEGER *timeou
  {
      unsigned int status = STATUS_SUCCESS;
  
@@ -62,9 +63,10 @@ diff --git a/dlls/ntdll/unix/sync.c b/dlls/ntdll/unix/sync.c
      if (alertable)
      {
 diff --git a/dlls/ntdll/unix/unix_private.h b/dlls/ntdll/unix/unix_private.h
+index 81b5471..18104aa 100644
 --- a/dlls/ntdll/unix/unix_private.h
 +++ b/dlls/ntdll/unix/unix_private.h
-@@ -107,6 +107,9 @@ struct thread_data
+@@ -117,6 +117,9 @@ struct thread_data
      int          reply_fd;          /* fd for receiving server replies */
      int          wait_fd[2];        /* fd for sleeping server requests */
      int          alert_fd;          /* inproc sync fd for user apc alerts */
@@ -75,9 +77,10 @@ diff --git a/dlls/ntdll/unix/unix_private.h b/dlls/ntdll/unix/unix_private.h
      BOOL         allow_writes;      /* ThreadAllowWrites flags */
      BOOL         suspend;           /* suspend on startup */
 diff --git a/dlls/ntdll/unix/virtual.c b/dlls/ntdll/unix/virtual.c
+index b2df50a..f38c9b6 100644
 --- a/dlls/ntdll/unix/virtual.c
 +++ b/dlls/ntdll/unix/virtual.c
-@@ -3742,6 +3742,9 @@ static struct thread_data *init_thread_data( void *ptr )
+@@ -3865,6 +3865,9 @@ static struct thread_data *init_thread_data( void *ptr )
      data->wait_fd[0] = -1;
      data->wait_fd[1] = -1;
      data->alert_fd   = -1;
@@ -88,7 +91,7 @@ diff --git a/dlls/ntdll/unix/virtual.c b/dlls/ntdll/unix/virtual.c
      VALGRIND_STACK_REGISTER( (char *)data + signal_stack_mask + 1, (char *)data + kernel_stack_size );
  #endif
 diff --git a/server/thread.c b/server/thread.c
-index bdf48c4bf8f..4896a510c13 100644
+index 986cf5d..038138f 100644
 --- a/server/thread.c
 +++ b/server/thread.c
 @@ -348,6 +348,10 @@ static inline void init_thread_structure( struct thread *thread )
@@ -114,7 +117,7 @@ index bdf48c4bf8f..4896a510c13 100644
      free( thread->req_data );
      free( thread->reply_data );
      if (thread->request_fd) release_object( thread->request_fd );
-@@ -1380,6 +1389,32 @@ static inline int is_in_apc_wait( struct thread *thread )
+@@ -1395,6 +1404,32 @@ static inline int is_in_apc_wait( struct thread *thread )
      return (is_thread_suspended( thread ) || (thread->wait && (thread->wait->flags & SELECT_INTERRUPTIBLE)));
  }
  
@@ -147,7 +150,7 @@ index bdf48c4bf8f..4896a510c13 100644
  /* queue an existing APC to a given thread */
  static int queue_apc( struct process *process, struct thread *thread, struct thread_apc *apc )
  {
-@@ -1432,6 +1467,7 @@ static int queue_apc( struct process *process, struct thread *thread, struct thr
+@@ -1447,6 +1482,7 @@ static int queue_apc( struct process *process, struct thread *thread, struct thr
  
      grab_object( apc );
      list_add_tail( queue, &apc->entry );
@@ -155,7 +158,7 @@ index bdf48c4bf8f..4896a510c13 100644
      if (!list_prev( queue, &apc->entry ))  /* first one */
      {
          if (apc->call.type == APC_USER && thread->alert_sync)
-@@ -1466,6 +1502,7 @@ void thread_cancel_apc( struct thread *thread, struct object *owner, enum apc_ty
+@@ -1481,6 +1517,7 @@ void thread_cancel_apc( struct thread *thread, struct object *owner, enum apc_ty
      {
          if (apc->owner != owner) continue;
          list_remove( &apc->entry );
@@ -163,7 +166,7 @@ index bdf48c4bf8f..4896a510c13 100644
          apc->executed = 1;
          signal_sync( apc->sync );
          release_object( apc );
-@@ -1485,6 +1522,7 @@ static struct thread_apc *thread_dequeue_apc( struct thread *thread, int system
+@@ -1500,6 +1537,7 @@ static struct thread_apc *thread_dequeue_apc( struct thread *thread, int system
      {
          apc = LIST_ENTRY( ptr, struct thread_apc, entry );
          list_remove( ptr );
@@ -171,7 +174,7 @@ index bdf48c4bf8f..4896a510c13 100644
          if (list_empty( &thread->user_apc ) && thread->alert_sync)
              reset_inproc_sync( thread->alert_sync );
      }
-@@ -2379,7 +2417,37 @@ DECL_HANDLER(get_inproc_alert_fd)
+@@ -2395,7 +2433,37 @@ DECL_HANDLER(get_inproc_alert_fd)
  {
      int fd;
  
@@ -211,7 +214,7 @@ index bdf48c4bf8f..4896a510c13 100644
      {
          reply->handle = get_thread_id( current ) | 1; /* arbitrary token */
 diff --git a/server/thread.h b/server/thread.h
-index 96c643c64f1..d52cb247e45 100644
+index 96c643c..d52cb24 100644
 --- a/server/thread.h
 +++ b/server/thread.h
 @@ -52,6 +52,10 @@ struct thread

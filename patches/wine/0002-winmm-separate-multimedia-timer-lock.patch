@@ -6,14 +6,14 @@ lock around callbacks, and the condition-variable wait releases the lock while
 sleeping. This change isolates timer-state contention; it does not fix a lock
 being held throughout a callback or wait.
 
-Based on Wine 9f8c4ae4d35. tests/multimedia-timer.c exercises direct timer
+Based on Wine 6a4bd25b. tests/multimedia-timer.c exercises direct timer
 concurrency, callback reentry, synchronous cancellation and restart through
 ./src/shell/tools/probes/smoke-sync.sh. Both architectures pass in an isolated pinned runtime;
 native Windows reference runs and a lock-contention performance comparison
 remain separate qualification steps.
 
 diff --git a/dlls/winmm/time.c b/dlls/winmm/time.c
-index e03bbac34c6..e2b8bace5a2 100644
+index e03bbac..e2b8bac 100644
 --- a/dlls/winmm/time.c
 +++ b/dlls/winmm/time.c
 @@ -46,6 +46,15 @@ typedef struct tagWINE_TIMERENTRY {

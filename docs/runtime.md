@@ -11,7 +11,7 @@ order to the exact revisions in `config/sources.json`.
 
 | Patch | Purpose | Regression coverage |
 | --- | --- | --- |
-| Wine 0001 | Lower legacy `texm3x3` instructions without changing eye-vector magnitude | No automated test; Wine GPU path still needs qualification |
+| Wine 0001 | Lower the legacy `texm3x3vspec` instruction without changing eye-vector magnitude (Wine 11.23 lowers `texm3x3pad` and `texm3x3tex` itself) | No automated test; Wine GPU path still needs qualification |
 | Wine 0002 | Isolate multimedia timer state from the shared winmm lock | Direct multimedia-timer concurrency, reentry, cancellation and restart probe |
 | Wine 0005 | Avoid a wineserver round trip for empty alertable yields on Darwin while preserving APC delivery | 32-bit and 64-bit alertable-wait probes |
 | Wine 0006 | Accept legacy HLSL function targets used by Nations Forever materials | Shader probes |
@@ -75,6 +75,23 @@ maps the title's game executable and `TMLoader.exe` to the game's app name, the
 settings launcher to that name followed by " Launcher", and, for Ubisoft Connect titles,
 `upc.exe`, `ubisoftconnect.exe` and `ubisoftgamelauncher.exe` to "Ubisoft
 Connect". Other programs keep the name "wine".
+
+## Native ARM64 (experiment, not used)
+
+Wine 11.23 can be configured with a native `aarch64` host and `arm64ec` PE
+archs, and it builds on macOS with Homebrew's clang standing in for the
+`arm64ec-w64-mingw32-*` drivers (plus a build-tree symlink working around
+widl looking for `aarch64-windows` type libraries where the build writes
+`arm64ec-windows`). The resulting loader runs (`wine --version`), but
+executing any PE program fails before the program loads:
+`virtual_alloc_first_thread_data` cannot map the shared user data
+(`map_fixed_area out of memory for 0x7ffe0000-0x7ffe1000`, status
+`c0000017`). The native arm64 preloader's fixed address-space reservation
+does not fit macOS on Apple Silicon in this configuration, and the games'
+i386/x86_64 PE code would still need a translation layer under a native
+host. The shipped runtime therefore stays an x86_64 host with i386/x86_64
+PE under Rosetta. Patch 0017 already excludes arm64ec PE builds from its
+rdtsc path, which a future attempt needs.
 
 ## Numeric limits
 

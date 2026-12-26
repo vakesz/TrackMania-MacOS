@@ -8,6 +8,7 @@ Runtime (patched Wine + D9VK + DXVK d3d11/dxgi + MoltenVK + x87sidecar) and nati
 
 - `make check` runs `check-scripts` (shellcheck, ruff, mypy, pytest, `tests/test-cli.sh`) and `check-swift` (swiftlint, swift test). Needs `shellcheck`, `uv`, `swiftlint`.
 - CI runs each job only when its files change; `.github/scripts/ci-areas.sh` maps paths to jobs (tested by `tests/test_ci_areas.py`). A new file type that a job must check needs a rule there.
+- Run the heavy checks (`make check-scripts`, `make check-swift`, `tests/test_runtime_patches.py` with `RUNTIME_PATCHES_REQUIRED=1`) one after another, never side by side or beside a build. The session tests have real deadlines, and a starved machine fails them. After such a failure rerun only the failed tests, on an idle machine.
 - Always `uv run --frozen --group <test|lint|typecheck> ...`; the repo is not pip-installed. Single test: `uv run --frozen --group test pytest -q tests/test_titles.py -k NAME`.
 - Swift: `swift test --package-path src/swift --filter HubUITests`; lint with `(cd src/swift && swiftlint lint --strict --quiet)`.
 - Run Python modules as `PYTHONPATH=src/python python3 -m trackmania_mac.<pkg>.<module>`.

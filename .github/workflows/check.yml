@@ -2,15 +2,15 @@
 name: Check scripts
 on:
   # Branches are checked through their pull request; pushes to main check
-  # each merged commit.
+  # what no pull request already checked.
   push:
     branches:
       - main
   pull_request:
 permissions:
   contents: read
-# A newer push to a branch or pull request makes the older run stale. Every
-# commit on main keeps a complete result.
+# A newer push to a branch or pull request makes the older run stale. Runs on
+# main always finish.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
@@ -21,6 +21,11 @@ jobs:
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    # Read access to look up the pull request behind a merged commit and its run.
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
     outputs:
       scripts: ${{ steps.areas.outputs.scripts }}
       swift: ${{ steps.areas.outputs.swift }}
@@ -38,6 +43,7 @@ jobs:
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
           EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if [[ -z "$BASE" || "$BASE" =~ ^0+$ ]] || ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
@@ -50,7 +56,14 @@ jobs:
             changed="$(git diff --name-only "$BASE" "$HEAD")"
           fi
           printf '%s\n' "$changed"
-          printf '%s\n' "$changed" | .github/scripts/ci-areas.sh | tee -a "$GITHUB_OUTPUT"
+          areas="$(printf '%s\n' "$changed" | .github/scripts/ci-areas.sh)"
+          # A merge whose files are exactly what its pull request already tested
+          # needs only the Swift job: it is short, and caches saved on main are
+          # the ones new pull requests can restore.
+          if test "$EVENT" = push && .github/scripts/already-checked.sh "$GITHUB_REPOSITORY" "$HEAD"; then
+            areas="$(sed '/^swift=/!s/=true$/=false/' <<<"$areas")"
+          fi
+          printf '%s\n' "$areas" | tee -a "$GITHUB_OUTPUT"
   # Shell, Python (pytest under xdist) and the CLI integration test
   # (make check-scripts).
   check:

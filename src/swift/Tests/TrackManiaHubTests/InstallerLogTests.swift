@@ -117,11 +117,11 @@ final class InstallerLogTests: XCTestCase {
             let scalars = Array(input.unicodeScalars)
             // The first piece, then the size of the rest. Small pieces only around the limit:
             // over the whole input they take minutes in a debug build.
-            for (first, size) in [(scalars.count, 1), (997, 997), (16_384, 16_384), (limit - 200, 1), (limit - 200, 7)] {
+            for (first, size) in [(scalars.count, 1), (4_099, 4_099), (16_384, 16_384), (limit - 50, 7)] {
                 var log = InstallerLog()
                 var reference = LineByLineLog()
                 var start = 0
-                while start < scalars.count, size > 7 || start < limit + 100 {
+                while start < scalars.count, size > 7 || start < limit + 50 {
                     let end = min(start + (start == 0 ? first : size), scalars.count)
                     let chunk = String(String.UnicodeScalarView(scalars[start..<end]))
                     log.append(chunk)

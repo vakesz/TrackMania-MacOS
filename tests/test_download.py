@@ -313,16 +313,27 @@ class ResumeDownloads(unittest.TestCase):
                 self.assertEqual(server.starts, [0, 3 * self.MIB])
                 self.assertEqual(self.partial.stat().st_size, self.MIB)
 
-    def test_the_sweep_spares_only_the_file_being_resumed(self):
-        old = time.time() - 24 * 60 * 60
+    def test_publishing_leaves_the_next_callers_resume_file_alone(self):
+        # Another caller takes the free name as soon as the file has been renamed.
+        prelude = f'mv() {{ command mv "$@" && : >"{self.partial}"; }}; '
+        result = self.download(self.serve(), prelude=prelude)
+        self.assert_published(result, left=[self.partial.name])
+
+    def test_the_sweep_spares_files_that_can_still_be_resumed(self):
+        day = 24 * 60 * 60
         changed_pin = self.cache / "game.exe.partial.000000"
-        fresh = self.cache / "other.zip.partial.0a1b2c"
-        for path in (self.partial, changed_pin, fresh):
+        recent = self.cache / "other.zip.partial.0a1b2c"
+        abandoned = self.cache / "older.zip.partial.0a1b2c"
+        for path, age in (
+            (self.partial, 8 * day),
+            (changed_pin, day),
+            (recent, 6 * day),
+            (abandoned, 8 * day),
+        ):
             path.write_bytes(self.BODY[: self.MIB])
-        for path in (self.partial, changed_pin):
-            os.utime(path, (old, old))
+            os.utime(path, (time.time() - age,) * 2)
         server = self.serve()
-        self.assert_published(self.download(server), left=[fresh.name])
+        self.assert_published(self.download(server), left=[recent.name])
         self.assertEqual(server.starts, [self.MIB])
 
 

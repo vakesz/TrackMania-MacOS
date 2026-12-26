@@ -98,15 +98,15 @@ die() {
 
 # Remove abandoned staging leftovers: direct children of DIR named GLOB, of TYPE
 # (d by default, f for files), owned by this user, not symlinks, and idle for
-# more than an hour. Never fails the caller.
+# more than MINUTES (an hour by default). Never fails the caller.
 sweep_stale() {
-  local dir="$1" glob="$2" type="${3:-d}" entry
+  local dir="$1" glob="$2" type="${3:-d}" minutes="${4:-60}" entry
   test -d "$dir" || return 0
   while IFS= read -r entry; do
     test -n "$entry" || continue
     rm -rf -- "$entry" || warn "Cannot remove stale $entry"
   done < <(find "$dir" -mindepth 1 -maxdepth 1 -type "$type" -name "$glob" \
-    -user "$(id -u)" -mmin +60 2>/dev/null || true)
+    -user "$(id -u)" -mmin "+${minutes}" 2>/dev/null || true)
   return 0
 }
 
@@ -677,7 +677,9 @@ download_verified() (
   # shellcheck disable=SC2064
   trap "$cleanup" EXIT
   trap 'exit 1' HUP INT TERM
-  sweep_stale "$(dirname "$destination")" '*.partial.*' f
+  sweep_stale "$(dirname "$destination")" "$(basename "$destination").partial.*" f
+  # The part of another file may still be resumed. Give that a week.
+  sweep_stale "$(dirname "$destination")" '*.partial.*' f 10080
 
   # curl's own --retry starts over from the first byte. Resume instead, and give
   # up after four failures in a row that brought less than 1 MiB each.
@@ -720,6 +722,8 @@ download_verified() (
   # Rename replaces a cache file, never its contents through a symlink.
   test ! -d "$destination" || die "Download destination is a directory: $destination"
   mv -f "$partial" "$destination"
+  # The name is free now: a file there belongs to another download.
+  trap - EXIT
 )
 
 wine_binary() {

@@ -84,11 +84,13 @@ play_target() {
       dxvk_config="$(dxvk_config_file)"
       # TMNF's startup DirectDraw probe needs no 3D adapter. Its unused OpenGL
       # context raced 32-bit Rosetta startup; keep it separate from D9VK.
+      # MSL 3.0 is the newest version Metal compiles quickly (MoltenVK 0002).
       renderer_vars=(
         "DXVK_CONFIG_FILE=$dxvk_config"
         "DXVK_STATE_CACHE_PATH=${DXVK_STATE_CACHE_PATH:-$TRACKMANIA_MAC_PREFIX}"
         "DXVK_LOG_LEVEL=${DXVK_LOG_LEVEL:-warn}"
         "DXVK_LOG_PATH=${DXVK_LOG_PATH:-none}"
+        "MVK_MAX_MSL_VERSION=${MVK_MAX_MSL_VERSION:-30000}"
         "WINE_D3D_CONFIG=renderer=gdi${WINE_D3D_CONFIG:+,$WINE_D3D_CONFIG}")
       ;;
     wined3d-vulkan)

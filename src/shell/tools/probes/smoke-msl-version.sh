@@ -19,6 +19,8 @@ trap 'rm -rf "$probe_dir"' EXIT
 cp "$TRACKMANIA_MAC_D9VK_DLL" "${probe_dir}/d3d9.dll"
 i686-w64-mingw32-gcc -O2 -Wall -Wextra -Werror \
   "${PROJECT_DIR}/tests/d3d9-shader-draw.c" -o "${probe_dir}/d3d9-shader-draw.exe" -ld3d9
+# A draw skipped while its shader compiles would look like a fault. Ignore the user's settings too.
+printf 'dxvk.enableAsync = False\n' >"${probe_dir}/dxvk.conf"
 
 # Draws every case with the given setting of the version and prints the checksums. MoltenVK
 # names the version it uses in its log.
@@ -28,7 +30,7 @@ draw() {
   trackmania_mac_python -m trackmania_mac.probes.probe_runner 300 env -u MVK_MAX_MSL_VERSION "$@" \
     WINEPREFIX="$TRACKMANIA_MAC_PREFIX" WINEDEBUG=-all MVK_CONFIG_LOG_LEVEL=3 \
     WINEDLLOVERRIDES='d3d9=n;d3dx9_43,wined3d=b' WINE_D3D_CONFIG=renderer=gdi \
-    DXVK_LOG_LEVEL=none DXVK_STATE_CACHE=0 \
+    DXVK_LOG_LEVEL=none DXVK_STATE_CACHE=0 DXVK_CONFIG_FILE="${probe_dir}/dxvk.conf" \
     "$wine_bin" "${probe_dir}/d3d9-shader-draw.exe" 2>"$log"
 }
 

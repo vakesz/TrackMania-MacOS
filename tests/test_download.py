@@ -153,12 +153,13 @@ class ResumeDownloads(unittest.TestCase):
         self.addCleanup(server.release.set)
         return server
 
-    def start(self, server, *extra, prelude="", python=sys.executable):
+    def start(self, server, *extra, prelude="", suffix="", python=sys.executable):
         # The waits between attempts are recorded, not slept.
         script = (
             '. src/shell/lib/common.sh; sleep() { echo "slept $1"; }; '
             + prelude
             + 'download_verified "$@"'
+            + suffix
         )
         return subprocess.Popen(
             ["/bin/bash", "-euc", script, "fixture"]
@@ -318,6 +319,20 @@ class ResumeDownloads(unittest.TestCase):
         prelude = f'mv() {{ command mv "$@" && : >"{self.partial}"; }}; '
         result = self.download(self.serve(), prelude=prelude)
         self.assert_published(result, left=[self.partial.name])
+
+    def test_a_file_that_cannot_be_published_is_an_error(self):
+        # Callers use "download_verified ... || die", which turns errexit off inside it.
+        self.dest.write_bytes(b"stale")
+        result = self.download(
+            self.serve(), prelude="mv() { return 1; }; ", suffix=" || { echo refused; exit 7; }"
+        )
+        self.assertEqual(result.returncode, 7, result.stderr)
+        self.assertIn("refused", result.stdout)
+        self.assertIn("Cannot replace", result.stderr)
+        self.assertEqual(self.dest.read_bytes(), b"stale")
+        # The complete part stays for the next run.
+        self.assertEqual(self.partial.read_bytes(), self.BODY)
+        self.assert_published(self.download(self.serve()))
 
     def test_the_sweep_spares_files_that_can_still_be_resumed(self):
         day = 24 * 60 * 60

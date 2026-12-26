@@ -721,7 +721,7 @@ download_verified() (
   # Concurrent callers download the same pinned artifact to independent files.
   # Rename replaces a cache file, never its contents through a symlink.
   test ! -d "$destination" || die "Download destination is a directory: $destination"
-  mv -f "$partial" "$destination"
+  mv -f "$partial" "$destination" || die "Cannot replace $destination with the download."
   # The name is free now: a file there belongs to another download.
   trap - EXIT
 )

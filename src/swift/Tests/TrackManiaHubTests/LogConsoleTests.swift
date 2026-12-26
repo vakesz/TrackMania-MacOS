@@ -112,6 +112,16 @@ final class LogConsoleTests: XCTestCase {
         // The lines in view were trimmed: the oldest one left comes first.
         view.show(lines(150..<400))
         XCTAssertEqual(view.documentVisibleRect.minY, 0)
+        // So does one batch that replaces the whole log.
+        scrollUp(view, to: 1_000)
+        view.show(lines(1_000..<1_200))
+        XCTAssertEqual(view.documentVisibleRect.minY, 0)
+    }
+
+    func testTextThatSwiftCallsEqualIsStillShown() {
+        let view = console("a\n\u{E9}")
+        view.show("a\ne\u{301}")
+        XCTAssertEqual(Array(view.textView.string.utf16), Array("a\ne\u{301}".utf16))
     }
 
     func testSelectionAcrossLinesSurvivesAppendAndTrimAndCopies() {

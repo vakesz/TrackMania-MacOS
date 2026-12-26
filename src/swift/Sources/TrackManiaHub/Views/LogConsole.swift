@@ -116,7 +116,8 @@ final class LogScrollView: NSScrollView {
     private var endOfText: CGFloat { textView.frame.height - HubSpacing.xSmall }
 
     func show(_ text: String) {
-        guard text != shown, let storage = textView.textStorage else { return }
+        // String's own == calls different spellings of a character equal.
+        guard !text.utf8.elementsEqual(shown.utf8), let storage = textView.textStorage else { return }
         let edit = LogEdit(from: shown, to: text)
         shown = text
         let follow = isAtEnd
@@ -168,7 +169,8 @@ final class LogScrollView: NSScrollView {
     }
 
     private func height(ofFirst count: Int) -> CGFloat {
-        guard count > 0, let layout = textView.layoutManager, count < textView.string.utf16.count else { return 0 }
+        guard count > 0, let layout = textView.layoutManager else { return 0 }
+        guard count < textView.string.utf16.count else { return textView.frame.height }
         return layout.lineFragmentRect(forGlyphAt: layout.glyphIndexForCharacter(at: count), effectiveRange: nil).minY
     }
 

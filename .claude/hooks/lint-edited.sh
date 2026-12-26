@@ -10,9 +10,11 @@ rel=${f#"$root"/}
 out=""
 case "$rel" in
   *.py)
+    command -v uv >/dev/null || exit 0
     uv run --frozen --group lint ruff format -q "$rel" >/dev/null 2>&1
     out=$(uv run --frozen --group lint ruff check -q "$rel" 2>&1); rc=$? ;;
   *.sh|src/shell/cli/trackmania-mac)
+    command -v shellcheck >/dev/null || exit 0
     out=$({ bash -n "$rel" && shellcheck -x "$rel"; } 2>&1); rc=$? ;;
   src/swift/*.swift)
     command -v swiftlint >/dev/null || exit 0

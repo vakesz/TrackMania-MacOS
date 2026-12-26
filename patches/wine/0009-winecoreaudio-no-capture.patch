@@ -7,14 +7,14 @@ the endpoint enumeration, and refuse capture units in get_audiounit(), the one
 place input I/O is enabled, so no path can reach the microphone. Playback is
 unchanged.
 
-Based on Wine 9f8c4ae4d35. Exercised by ./src/shell/tools/probes/smoke-audio.sh,
+Based on Wine 6a4bd25b. Exercised by ./src/shell/tools/probes/smoke-audio.sh,
 which enumerate and play render devices only.
 
 diff --git a/dlls/winecoreaudio.drv/coreaudio.c b/dlls/winecoreaudio.drv/coreaudio.c
-index 0ec10fe..4eb01c4 100644
+index 163faff..fbd0e4a 100644
 --- a/dlls/winecoreaudio.drv/coreaudio.c
 +++ b/dlls/winecoreaudio.drv/coreaudio.c
-@@ -221,7 +221,13 @@ static NTSTATUS unix_get_endpoint_ids(void *args)
+@@ -222,7 +222,13 @@ static NTSTATUS unix_get_endpoint_ids(void *args)
      addr.mScope = kAudioObjectPropertyScopeGlobal;
      addr.mElement = kAudioObjectPropertyElementMain;
      if(params->flow == eRender) addr.mSelector = kAudioHardwarePropertyDefaultOutputDevice;
@@ -29,7 +29,7 @@ index 0ec10fe..4eb01c4 100644
      else{
          params->result = E_INVALIDARG;
          return STATUS_SUCCESS;
-@@ -482,6 +488,12 @@ static AudioComponentInstance get_audiounit(EDataFlow dataflow, AudioDeviceID ad
+@@ -563,6 +569,12 @@ static AudioComponentInstance get_audiounit(EDataFlow dataflow, AudioDeviceID ad
      AudioComponentDescription desc;
      OSStatus sc;
  

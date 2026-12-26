@@ -1,6 +1,6 @@
 ---
 name: add-runtime-patch
-description: Checklist for changing the TrackMania Mac runtime, meaning a patch under patches/ for Wine, D9VK, MoltenVK or x87sidecar, or a bump of a pinned upstream revision or archive in config/sources.json. Use it whenever the work touches patches/ or config/sources.json, or the user wants to fix or work around a Wine, Direct3D 9, Metal/Vulkan or x87 floating-point problem in the runtime itself, even if they don't say "patch".
+description: Checklist for changing the TrackMania Mac runtime, meaning a patch under patches/ for Wine, D9VK, DXVK, MoltenVK or x87sidecar, or a bump of a pinned upstream revision or archive in config/sources.json. Use it whenever the work touches patches/ or config/sources.json, or the user wants to fix or work around a Wine, Direct3D 9 or 11, Metal/Vulkan or x87 floating-point problem in the runtime itself, even if they don't say "patch".
 ---
 
 The runtime is built from the pinned sources in `config/sources.json` plus every `patches/<component>/*.patch`, applied in sorted filename order (`runtime_builder.py`). A full build takes hours, so most mistakes only show up long after the edit. Each step below is there to catch one of them early.
@@ -13,7 +13,7 @@ The runtime is built from the pinned sources in `config/sources.json` plus every
    - **Off-switch.** A Wine patch that changes behaviour for titles that do not need it must read an environment variable that turns it off, and `src/shell/lib/common.sh` must set that variable for titles without the `wine_fast_paths` registry flag (today only `tm-2020` has it). Say the switch name in the patch header and in `docs/runtime.md`, and run the probe with the switch on and off. A patch with no switch changes every title, so it needs a smoke pass of each supported title.
 6. **Keep pinned values in sync:**
    - DXVK's `d3d11.dll` and `dxgi.dll` come from two components, `dxvk-x32` and `dxvk-x64`, pinned to the same revision as `d9vk`. Keep `patches/dxvk-x32/0001-*.patch` and `patches/dxvk-x64/0001-*.patch` byte-identical (a test checks it); the x64 component carries more patches after it. D9VK's `d3d9.dll` inputs stay in `patches/d9vk/`. Never put a patch in the wrong component's directory just to get it applied.
-   - If the x87sidecar revision changes, set `REVISION` in `tests/test_x87_patch.py` to the same value. Only CI's x87-native job catches a mismatch.
+   - If the x87sidecar revision changes, set `REVISION` in `tests/test_x87_patch.py` to the same value. `make check` catches a mismatch; CI's x87-native job applies the patches and runs the native pressure test.
    - If C helper compile flags change, keep `.github/workflows/check.yml`, `src/python/trackmania_mac/build/runtime_builder.py` (`session()`, and `CONNECT_IDLE_CFLAGS` for `connect-idle.c`) and `src/python/trackmania_mac/session/monitor.py` (`start_state_helper()`) identical.
    - For a pin bump, rebase every patch for that component and repeat step 3 for all of them.
 7. **Verify.** Run `make check`. Don't run `make build` or `make smoke` unless the user asks: the build takes hours and smoke runs against the real Wine prefix.

@@ -99,27 +99,3 @@ struct ActivityCard: View {
         }
     }
 }
-
-/// Only built while the details are expanded, so output batches cost nothing when collapsed.
-private struct LogConsole: View {
-    @ObservedObject var activity: InstallerActivity
-
-    var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(activity.log.text)
-                        .font(.system(.caption, design: .monospaced))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .textSelection(.enabled)
-                    Color.clear.frame(height: 1).id("end")
-                }
-                .padding(HubSpacing.xSmall)
-            }
-            .frame(minHeight: 120, maxHeight: 260)
-            .background(.background, in: RoundedRectangle(cornerRadius: 8))
-            .onAppear { proxy.scrollTo("end", anchor: .bottom) }
-            .onChange(of: activity.logRevision) { proxy.scrollTo("end", anchor: .bottom) }
-        }
-    }
-}

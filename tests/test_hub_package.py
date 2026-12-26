@@ -104,7 +104,12 @@ class HubPackageTests(unittest.TestCase):
         self.assertTrue(bundled_python.is_file())
         self.assertFalse((launcher / "python/include").exists())
         self.assertFalse((launcher / "python/lib/python3.12/site-packages").exists())
-        self.assertFalse(list((launcher / "python").rglob("__pycache__")))
+        # The standard library ships with bytecode that never needs its sources'
+        # timestamps, and that does not name the build folder.
+        cached = launcher / "python/lib/python3.12/json/__pycache__/decoder.cpython-312.pyc"
+        bytecode = cached.read_bytes()
+        self.assertEqual(int.from_bytes(bytecode[4:8], "little"), 0b01)  # unchecked hash
+        self.assertNotIn(str(ROOT).encode(), bytecode)
         python_root = launcher / "python"
         self.assertFalse(
             [

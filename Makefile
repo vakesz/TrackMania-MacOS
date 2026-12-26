@@ -65,11 +65,16 @@ check: check-scripts check-swift
 # on subprocesses, so extra workers keep the runner busy.
 PYTEST_WORKERS ?= auto
 
+# ShellCheck reads every file on its own, following the libraries it sources
+# (-x), so the files are spread over a few processes. xargs fails if any fails.
+SHELLCHECK_JOBS ?= 4
+
 # CI runs each half as its own job, only when its files change
 # (.github/scripts/ci-areas.sh decides).
 check-scripts:
 	@command -v shellcheck >/dev/null 2>&1 || (echo 'error: shellcheck is required (brew install shellcheck on macOS)' >&2; exit 1)
-	shellcheck $(SHELL_SOURCES) $(EXTRA_SHELL_SOURCES)
+	@echo 'shellcheck -x (all shell sources)'
+	@printf '%s\n' $(SHELL_SOURCES) $(EXTRA_SHELL_SOURCES) | xargs -n 1 -P $(SHELLCHECK_JOBS) shellcheck -x
 	@command -v uv >/dev/null 2>&1 || (echo 'error: uv is required (https://docs.astral.sh/uv/)' >&2; exit 1)
 	uv run --frozen --group lint ruff check src tests
 	uv run --frozen --group lint ruff format --check src tests

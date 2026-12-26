@@ -1,6 +1,8 @@
+import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -181,6 +183,79 @@ class BuildRevisionRecord(unittest.TestCase):
     def test_missing_release_assets_means_none_is_staged(self):
         (self.project / "config/release-assets.sha256").unlink()
         self.assertFalse((self.stage().parent / "release-assets.sha256").exists())
+
+
+class PayloadBytecode(unittest.TestCase):
+    """compile_payload_sources, with this interpreter as the payload's Python."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix="trackmania-mac-payload-")
+        self.addCleanup(temporary.cleanup)
+        self.payload = Path(temporary.name).resolve() / "payload"
+        self.package = self.payload / "src/python/fixture"
+        self.package.mkdir(parents=True)
+        self.source = self.package / "__init__.py"
+        self.source.write_text("VALUE = 'first'\n")
+        python = self.payload / "python/bin/python3"
+        python.parent.mkdir(parents=True)
+        python.symlink_to(sys.executable)
+        self.cached = self.package / f"__pycache__/__init__.{sys.implementation.cache_tag}.pyc"
+
+    def compile(self, mode="checked-hash"):
+        return subprocess.run(
+            [
+                "/bin/bash",
+                "-euc",
+                '. "$1"; compile_payload_sources "$2" "$3"',
+                "fixture",
+                str(ROOT / "src/shell/lib/apps/payload.sh"),
+                str(self.payload),
+                mode,
+            ],
+            # A prefix in the environment must not send the files elsewhere.
+            env=dict(ENV, PYTHONPYCACHEPREFIX=str(self.payload / "elsewhere")),
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+
+    def value(self, *options):
+        return subprocess.run(
+            [sys.executable, *options, "-c", "import fixture; print(fixture.VALUE)"],
+            env=dict(ENV, PYTHONPATH=str(self.package.parent)),
+            text=True,
+            capture_output=True,
+            check=True,
+        ).stdout.strip()
+
+    def test_bytecode_records_no_build_path_and_its_mode(self):
+        for mode, flags in (("unchecked-hash", 0b01), ("checked-hash", 0b11)):
+            with self.subTest(mode=mode):
+                shutil.rmtree(self.cached.parent, ignore_errors=True)
+                result = self.compile(mode)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                bytecode = self.cached.read_bytes()
+                self.assertEqual(int.from_bytes(bytecode[4:8], "little"), flags)
+                self.assertNotIn(str(self.payload).encode(), bytecode)
+                self.assertFalse((self.payload / "elsewhere").exists())
+
+    def test_an_edited_source_is_never_ignored(self):
+        self.assertEqual(self.compile().returncode, 0)
+        stamp = self.source.stat()
+        # Same size and timestamp: only the source hash can tell them apart.
+        self.source.write_text("VALUE = 'other'\n")
+        os.utime(self.source, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        self.assertEqual(self.value("-B"), "other")
+
+    def test_a_missing_or_foreign_cache_falls_back_to_the_source(self):
+        self.assertEqual(self.value("-B"), "first")
+        self.assertEqual(self.compile().returncode, 0)
+        self.cached.write_bytes(b"not this Python's bytecode")
+        self.assertEqual(self.value("-B"), "first")
+
+    def test_a_source_that_does_not_compile_is_reported(self):
+        self.source.write_text("def (\n")
+        self.assertNotEqual(self.compile().returncode, 0)
 
 
 if __name__ == "__main__":

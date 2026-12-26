@@ -389,27 +389,74 @@ class BuildTests(unittest.TestCase):
             self.main()
             build.verify_completed()
 
-    def test_toolchain_and_source_changes_discard_compiler_work(self):
+    def lock_every_component(self):
+        lock = json.loads((ROOT / "config/sources.json").read_text())
+        (self.root / "config/sources.json").write_text(json.dumps(lock))
+        with mock.patch.object(build, "LOCK", lock):
+            self.make_sources()
+
+    def work_objects(self):
+        """One cached object in every component's work folder."""
+        folders = [folder for names in build.COMPONENT_WORK.values() for folder in names]
+        objects = {name: build.WORK / name / "object" for name in (*folders, "gnutls")}
+        for path in objects.values():
+            path.parent.mkdir(exist_ok=True)
+            path.write_text("old compiler output")
+        return objects
+
+    def test_toolchain_dependency_and_builder_changes_discard_all_compiler_work(self):
+        self.lock_every_component()
+        script = self.root / "src/shell/tools/build-runtime.sh"
+        script.parent.mkdir(parents=True, exist_ok=True)
+        script.write_text("one")
         with self.actions():
             self.main()
-            for change in ("toolchain", "source", "inputs", "session"):
+            for change in ("toolchain", "gnutls", "moltenvk", "script"):
                 with self.subTest(change=change):
-                    stale = build.WORK / "stale-object"
-                    stale.write_text("old compiler output")
+                    objects = self.work_objects()
                     if change == "toolchain":
                         build.toolchain_identity.return_value = {"fixture": "different"}
-                    elif change == "source":
-                        source = build.SOURCES / "wine/source.c"
-                        old_time = source.stat().st_mtime_ns
-                        source.write_text("new code with old timestamp")
-                        os.utime(source, ns=(old_time, old_time))
-                    elif change == "session":
-                        (self.root / "src/c/session.c").write_text("changed supervisor")
+                    elif change == "script":
+                        script.write_text("two")
                     else:
-                        (self.root / "LICENSE").write_text("changed")
+                        (build.SOURCES / change / "source.c").write_text("changed")
                     self.main()
-                    self.assertFalse(stale.exists())
+                    self.assertEqual([n for n, path in objects.items() if path.exists()], [])
                     build.verify_completed()
+
+    def test_a_component_change_discards_only_its_own_compiler_work(self):
+        self.lock_every_component()
+        with self.actions():
+            self.main()
+            for component, folders in build.COMPONENT_WORK.items():
+                with self.subTest(component=component):
+                    objects = self.work_objects()
+                    source = build.SOURCES / component / "source.c"
+                    old_time = source.stat().st_mtime_ns
+                    source.write_text("new code with old timestamp")
+                    os.utime(source, ns=(old_time, old_time))
+                    self.main()
+                    self.assertEqual(
+                        {name for name, path in objects.items() if not path.exists()}, set(folders)
+                    )
+                    build.verify_completed()
+
+    def test_files_no_cached_object_uses_keep_compiler_work_but_not_completion(self):
+        for relative in ("LICENSE", "src/c/session.c", "config/nested/input.json"):
+            with self.subTest(relative=relative), self.actions() as actions:
+                self.main()
+                objects = self.work_objects()
+                path = self.root / relative
+                path.parent.mkdir(exist_ok=True)
+                path.write_text("changed")
+                with self.assertRaisesRegex(RuntimeError, "Build inputs changed"):
+                    build.package()
+                self.main()
+                self.assertTrue(all(path.exists() for path in objects.values()))
+                # The helpers and the bundle are made again on every build.
+                for name in ("session", "connect_idle", "relocate"):
+                    self.assertEqual(actions[name].call_count, 2)
+                build.verify_completed()
 
     def test_toolchain_identity_detects_versions_paths_and_sdk(self):
         with (
@@ -462,8 +509,9 @@ class BuildTests(unittest.TestCase):
                         path.write_text(path.read_text() + "changed\n")
 
                     def resume():
-                        self.assertEqual(partial.exists(), change in ("none", "project"))
-                        if change in ("none", "project"):
+                        kept = change in ("none", "inputs", "project")
+                        self.assertEqual(partial.exists(), kept)
+                        if kept:
                             self.assertEqual(partial.read_text(), "valid partial compiler work")
                             self.assertEqual(stamp.read_bytes(), identity)
 
@@ -561,11 +609,12 @@ class BuildTests(unittest.TestCase):
                 args = ["--only", only] if only else []
                 work = build.WORK / "session" if only else build.WORK
                 stamp = work / ".trackmania-mac-work.json"
-                partial = work / "partial-object"
+                partial = (work if only else work / "wine") / "partial-object"
                 checkpoint = []
 
                 def fail():
                     checkpoint.append(stamp.read_bytes())
+                    partial.parent.mkdir(exist_ok=True)
                     partial.write_text("output from changing inputs")
                     path.write_text("concurrent edit")
                     raise RuntimeError("interrupted")
@@ -585,10 +634,11 @@ class BuildTests(unittest.TestCase):
         for relative in ("wine/source.c", "moltenvk/source.c"):
             with self.subTest(relative=relative), self.actions() as actions:
                 source = build.SOURCES / relative
-                partial = build.WORK / "partial-object"
+                partial = build.WORK / "wine/partial-object"
                 before = build.source_inventory()
 
                 def drift():
+                    partial.parent.mkdir(exist_ok=True)
                     partial.write_text("untrusted output")
                     source.write_text(source.read_text() + "unexpected edit\n")
 

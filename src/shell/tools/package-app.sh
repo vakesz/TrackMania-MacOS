@@ -76,6 +76,7 @@ stage_bundled_python() {
   root="$(bundled_python_root)"
   ditto "$root" "${launcher}/python"
   prune_bundled_python "${launcher}/python"
+  compile_bundled_stdlib "${launcher}/python"
   test -x "${launcher}/python/bin/python3" \
     || die "Bundled Python was not staged into the hub."
   PYTHONDONTWRITEBYTECODE=1 "${launcher}/python/bin/python3" \
@@ -86,8 +87,9 @@ stage_bundled_python() {
 prune_bundled_python() {
   # The native hub invokes only python3 and the standard library. Keep that
   # runtime intact, but do not ship Python's compiler headers, pip bootstrap,
-  # Tk/IDLE, developer metadata, or precompiled bytecode. The launcher sets
-  # PYTHONDONTWRITEBYTECODE, so a hub action cannot later alter the app seal.
+  # Tk/IDLE, developer metadata, or the build machine's bytecode (see
+  # compile_bundled_stdlib). The launcher sets PYTHONDONTWRITEBYTECODE, so a
+  # hub action cannot later alter the app seal.
   local root="$1" version stdlib leftover
   version="${BUNDLED_PYTHON_VERSION%.*}"
   stdlib="${root}/lib/python${version}"
@@ -108,6 +110,20 @@ prune_bundled_python() {
     find "${stdlib}/lib-dynload" -iname '*tkinter*')"
   test -z "$leftover" || die "Tcl/Tk files survived pruning: $leftover"
   find "$root" -type d -name '__pycache__' -prune -exec rm -rf {} +
+}
+
+# Ship the standard library with bytecode. The sealed app never writes any, so
+# without it every CLI call compiles the modules it imports again, which is most
+# of a short command's CPU time. The files are never checked against their
+# sources (unchecked-hash), because the seal covers both. The project's own
+# modules still ship as sources only (stage_launcher_payload).
+compile_bundled_stdlib() {
+  local root="$1"
+  # A PYTHONPYCACHEPREFIX in the environment would send the files elsewhere.
+  env -u PYTHONPYCACHEPREFIX "${root}/bin/python3" -m compileall -q \
+    --invalidation-mode unchecked-hash -s "$root" -p python \
+    "${root}/lib/python${BUNDLED_PYTHON_VERSION%.*}" \
+    || die "Cannot compile the bundled Python standard library."
 }
 
 build_hub_binary() {

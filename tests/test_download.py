@@ -1,11 +1,17 @@
 from pathlib import Path
+import contextlib
 import hashlib
+import http.server
 import os
 import signal
 import subprocess
+import sys
 import tempfile
+import threading
+import time
 import unittest
 from hang_guard import SUBPROCESS_TIMEOUT
+from helpers import wait_for
 
 ROOT = Path(__file__).resolve().parents[1]
 BODY = b"installer bytes"
@@ -71,17 +77,253 @@ class DownloadVerified(unittest.TestCase):
                 self.assertEqual(arguments[0], "-q")
                 self.assertNotIn("--max-filesize", arguments)
 
-    def test_dropped_connections_are_retried(self):
-        # --retry alone skips errors such as a reset connection (curl exit 56).
-        result, arguments = self.download()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("--retry-all-errors", arguments)
-
     def test_invalid_size_limit_is_rejected_before_downloading(self):
         result, arguments = self.download("12abc")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Invalid download size limit", result.stderr)
         self.assertEqual(arguments, [])
+
+
+class ResumeServer(http.server.ThreadingHTTPServer):
+    """Serves one body; can drop connections, ignore Range, stall or answer 404."""
+
+    daemon_threads = True
+
+    def __init__(self, body, *, drop_at=0, drops=10**9, ranges=True, stall_at=0, missing=False):
+        super().__init__(("127.0.0.1", 0), ResumeHandler)
+        self.body, self.drop_at, self.drops = body, drop_at, drops
+        self.ranges, self.stall_at, self.missing = ranges, stall_at, missing
+        self.starts: list[int] = []
+        self.release = threading.Event()
+
+
+class ResumeHandler(http.server.BaseHTTPRequestHandler):
+    server: ResumeServer
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        server, size = self.server, len(self.server.body)
+        wanted = self.headers.get("Range") if server.ranges else None
+        start = int(wanted.split("=")[1].split("-")[0]) if wanted else 0
+        server.starts.append(start)
+        if server.missing or start >= size:
+            self.send_error(404 if server.missing else 416)
+            return
+        self.send_response(206 if wanted else 200)
+        if wanted:
+            self.send_header("Content-Range", f"bytes {start}-{size - 1}/{size}")
+        self.send_header("Content-Length", str(size - start))
+        self.end_headers()
+        part = server.body[start:]
+        if server.drop_at and server.drops > 0:
+            server.drops -= 1
+            part = part[: server.drop_at]
+        with contextlib.suppress(OSError):
+            if server.stall_at and len(server.starts) == 1:
+                self.wfile.write(part[: server.stall_at])
+                server.release.wait(SUBPROCESS_TIMEOUT)
+                part = part[server.stall_at :]
+            self.wfile.write(part)
+
+
+@unittest.skipUnless(sys.platform == "darwin", "uses the system curl and BSD stat")
+class ResumeDownloads(unittest.TestCase):
+    """download_verified with the system curl and a local server."""
+
+    MIB = 1024 * 1024
+    BODY = os.urandom(5 * MIB)
+    SHA = hashlib.sha256(BODY).hexdigest()
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix="trackmania-mac-resume-")
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        self.cache = self.root / "cache"
+        self.cache.mkdir()
+        self.dest = self.cache / "game.exe"
+        self.partial = self.cache / f"game.exe.partial.{self.SHA[:6]}"
+
+    def serve(self, **options):
+        server = ResumeServer(self.BODY, **options)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.addCleanup(server.release.set)
+        return server
+
+    def start(self, server, *extra, prelude="", python=sys.executable):
+        # The waits between attempts are recorded, not slept.
+        script = (
+            '. src/shell/lib/common.sh; sleep() { echo "slept $1"; }; '
+            + prelude
+            + 'download_verified "$@"'
+        )
+        return subprocess.Popen(
+            ["/bin/bash", "-euc", script, "fixture"]
+            + [f"http://127.0.0.1:{server.server_address[1]}/f", str(self.dest), self.SHA, *extra],
+            cwd=ROOT,
+            env={
+                "PATH": "/usr/bin:/bin",
+                "HOME": str(self.root),
+                "TRACKMANIA_MAC_PYTHON": python,
+            },
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            start_new_session=True,
+        )
+
+    def finish(self, child):
+        out, err = child.communicate(timeout=SUBPROCESS_TIMEOUT)
+        return subprocess.CompletedProcess(child.args, child.returncode, out, err)
+
+    def download(self, server, *extra, **options):
+        return self.finish(self.start(server, *extra, **options))
+
+    def assert_published(self, result, left=()):
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.dest.read_bytes(), self.BODY)
+        self.assertEqual(self.names(), sorted(["game.exe", *left]))
+
+    def names(self):
+        return sorted(os.listdir(self.cache))
+
+    def test_a_server_that_always_drops_is_resumed_to_the_end(self):
+        # More drops than the attempts allowed without progress.
+        server = self.serve(drop_at=self.MIB)
+        self.assert_published(self.download(server))
+        self.assertEqual(server.starts, [n * self.MIB for n in range(5)])
+
+    def test_small_parts_do_not_count_as_progress_but_are_kept(self):
+        server = self.serve(drop_at=1000)
+        result = self.download(server)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(server.starts, [0, 1000, 2000, 3000])
+        self.assertEqual(result.stdout.split("slept ")[1:], ["1\n", "2\n", "4\n"])
+        self.assertEqual(self.partial.read_bytes(), self.BODY[:4000])
+
+    def test_an_http_error_stops_after_four_attempts(self):
+        server = self.serve(missing=True)
+        result = self.download(server)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Download failed", result.stderr)
+        self.assertEqual(len(server.starts), 4)
+        self.assertEqual(self.names(), [])
+
+    def test_a_server_without_ranges_starts_over(self):
+        self.partial.write_bytes(self.BODY[: self.MIB])
+        self.assert_published(self.download(self.serve(ranges=False)))
+
+    def test_a_server_without_ranges_that_always_drops_is_given_up(self):
+        server = self.serve(ranges=False, drop_at=2 * self.MIB)
+        self.assertNotEqual(self.download(server).returncode, 0)
+        self.assertLessEqual(len(server.starts), 6)
+
+    def test_a_damaged_resume_file_is_downloaded_again(self):
+        for size in (self.MIB, len(self.BODY), len(self.BODY) + 1):
+            with self.subTest(size=size):
+                self.dest.unlink(missing_ok=True)
+                self.partial.write_bytes(bytes(size))
+                self.assert_published(self.download(self.serve()))
+
+    def test_a_complete_resume_file_is_published(self):
+        self.partial.write_bytes(self.BODY)
+        self.assert_published(self.download(self.serve()))
+
+    def test_a_wrong_file_is_never_published(self):
+        server = self.serve()
+        server.body = bytes(len(self.BODY))
+        self.partial.write_bytes(self.BODY[: self.MIB])
+        result = self.download(server)
+        self.assertIn("SHA-256 verification failed", result.stderr)
+        self.assertEqual(server.starts, [self.MIB, 0])
+        self.assertEqual(self.names(), [])
+
+    def test_the_size_limit_covers_all_parts(self):
+        size = len(self.BODY)
+        for held in (0, self.MIB):
+            with self.subTest(held=held):
+                self.partial.write_bytes(self.BODY[:held])
+                result = self.download(self.serve(), str(size - 1))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(self.names(), [])
+        self.partial.write_bytes(self.BODY[: self.MIB])
+        self.assert_published(self.download(self.serve(), str(size)))
+
+    def test_an_interrupted_download_resumes_in_the_next_run(self):
+        for sent in (signal.SIGTERM, signal.SIGKILL):
+            with self.subTest(signal=sent):
+                self.dest.unlink(missing_ok=True)
+                server = self.serve(stall_at=3 * self.MIB)
+                child = self.start(server)
+                self.wait_for_bytes(self.partial, self.MIB)
+                os.killpg(child.pid, sent)
+                self.finish(child)
+                self.assertEqual(self.names(), [self.partial.name])
+                self.assert_published(self.download(server))
+                self.assertGreaterEqual(server.starts[1], self.MIB)
+
+    def wait_for_bytes(self, path, size):
+        wait_for(lambda: path.exists() and path.stat().st_size >= size, what=f"{size} bytes")
+
+    def test_a_second_caller_never_shares_the_resume_file(self):
+        server = self.serve(stall_at=2 * self.MIB)
+        first = self.start(server)
+        self.wait_for_bytes(self.partial, self.MIB)
+        self.assert_published(self.download(server), left=[self.partial.name])
+        self.assertEqual(server.starts, [0, 0])
+        server.release.set()
+        self.assert_published(self.finish(first))
+
+    def test_a_link_at_the_resume_path_is_not_followed(self):
+        victim = self.root / "victim"
+        for content in (b"precious", None):
+            with self.subTest(content=content):
+                self.dest.unlink(missing_ok=True)
+                self.partial.unlink(missing_ok=True)
+                victim.unlink(missing_ok=True)
+                if content:
+                    victim.write_bytes(content)
+                self.partial.symlink_to(victim)
+                self.assert_published(self.download(self.serve()), left=[self.partial.name])
+                self.assertTrue(self.partial.is_symlink())
+                self.assertEqual(
+                    victim.read_bytes() if content else victim.exists(), content or False
+                )
+
+    def test_without_a_lock_a_private_file_is_used(self):
+        self.partial.write_bytes(self.BODY[: self.MIB])
+        broken = self.root / "python"
+        broken.write_text(
+            '#!/bin/bash\ncase "$*" in *flock*) echo broken >&2; exit 1 ;; esac\n'
+            f'exec "{sys.executable}" "$@"\n'
+        )
+        broken.chmod(0o755)
+        for options in (
+            {"python": str(broken)},
+            {"prelude": "python_is_usable() { return 1; }; "},
+        ):
+            with self.subTest(options=options):
+                self.dest.unlink(missing_ok=True)
+                server = self.serve(drop_at=3 * self.MIB, drops=1)
+                self.assert_published(self.download(server, **options), left=[self.partial.name])
+                # Drops within the run still resume.
+                self.assertEqual(server.starts, [0, 3 * self.MIB])
+                self.assertEqual(self.partial.stat().st_size, self.MIB)
+
+    def test_the_sweep_spares_only_the_file_being_resumed(self):
+        old = time.time() - 24 * 60 * 60
+        changed_pin = self.cache / "game.exe.partial.000000"
+        fresh = self.cache / "other.zip.partial.0a1b2c"
+        for path in (self.partial, changed_pin, fresh):
+            path.write_bytes(self.BODY[: self.MIB])
+        for path in (self.partial, changed_pin):
+            os.utime(path, (old, old))
+        server = self.serve()
+        self.assert_published(self.download(server), left=[fresh.name])
+        self.assertEqual(server.starts, [self.MIB])
 
 
 class InnoStaging(unittest.TestCase):

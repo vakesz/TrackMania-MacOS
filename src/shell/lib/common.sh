@@ -621,12 +621,39 @@ validate_launch_options() {
     || die "Unknown TRACKMANIA_MAC_FRAME_RATE: $TRACKMANIA_MAC_FRAME_RATE (use game, display, 60 or unlimited)"
 }
 
+# claim_partial PATH — take the resume file PATH for this shell, creating it when
+# missing: a plain file of this user's, locked on descriptor 9 until the shell and
+# the curl it started have gone. Fails when another download has it, or when it
+# cannot be locked for any reason (a link, no Python); use a private file then.
+claim_partial() {
+  python_is_usable || return 1
+  if test ! -e "$1" && test ! -L "$1"; then
+    (umask 077; set -C; : >"$1") 2>/dev/null || return 1
+  fi
+  test -f "$1" && test ! -L "$1" && test -O "$1" && test -r "$1" && test -w "$1" || return 1
+  { exec 9<"$1"; } 2>/dev/null || return 1
+  # The last holder may have published or removed the file since it was opened.
+  if "$TRACKMANIA_MAC_PYTHON" -I -c 'import fcntl; fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)' >/dev/null 2>&1 \
+    && test "$(stat -f '%d:%i' "$1" 2>/dev/null)" = "$(stat -f '%d:%i' <&9)"; then
+    # Keep it from the sweep of another download, whatever its age.
+    touch -c "$1" 2>/dev/null || true
+    return 0
+  fi
+  exec 9<&-
+  return 1
+}
+
+# download_verified URL DEST SHA256 [MAX_BYTES] — download a pinned file to DEST.
+# A dropped connection or an interrupted run resumes from DEST.partial.<first six
+# digits of SHA256>: a changed pin never resumes the old file, and the name is one
+# that sweep_stale, `clean downloads` and uninstall know as a partial download.
 download_verified() (
   local url="$1"
   local destination="$2"
   local expected="$3"
   local max_bytes="${4:-}"
-  local partial cleanup limit=()
+  local partial cleanup before size status limit=()
+  local failures=0 resumed=false restarted=false
 
   [[ "$expected" =~ ^[0-9a-fA-F]{64}$ ]] || die "Invalid download SHA-256."
   expected="$(printf '%s' "$expected" | tr 'A-F' 'a-f')"
@@ -635,24 +662,60 @@ download_verified() (
     say "Using cached $(basename "$destination")"
     return 0
   fi
+  if test -n "$max_bytes"; then
+    [[ "$max_bytes" =~ ^[1-9][0-9]{0,15}$ ]] || die "Invalid download size limit: $max_bytes"
+  fi
 
   say "Downloading $(basename "$destination")"
-  sweep_stale "$(dirname "$destination")" '*.partial.*' f
-  partial="$(mktemp "${destination}.partial.XXXXXX")" || die "Cannot stage download."
-  printf -v cleanup 'rm -f -- %q' "$partial"
+  partial="${destination}.partial.${expected:0:6}"
+  if claim_partial "$partial"; then
+    printf -v cleanup 'test -s %q || rm -f -- %q' "$partial" "$partial"
+  else
+    partial="$(mktemp "${destination}.partial.XXXXXX")" || die "Cannot stage download."
+    printf -v cleanup 'rm -f -- %q' "$partial"
+  fi
   # shellcheck disable=SC2064
   trap "$cleanup" EXIT
   trap 'exit 1' HUP INT TERM
-  if test -n "$max_bytes"; then
-    [[ "$max_bytes" =~ ^[1-9][0-9]{0,15}$ ]] || die "Invalid download size limit: $max_bytes"
-    limit=(--max-filesize "$max_bytes")
-  fi
-  curl -q --fail --location --retry 3 --retry-all-errors --connect-timeout 20 --speed-limit 1024 --speed-time 60 \
-    ${limit[@]+"${limit[@]}"} --progress-bar --output "$partial" "$url" || die "Download failed: $url"
-  verify_file "$partial" "$expected" || {
-    rm -f "$partial"
-    die "SHA-256 verification failed for $url"
-  }
+  sweep_stale "$(dirname "$destination")" '*.partial.*' f
+
+  # curl's own --retry starts over from the first byte. Resume instead, and give
+  # up after four failures in a row that brought less than 1 MiB each.
+  while :; do
+    before="$(stat -f %z "$partial")" || die "Cannot stage download."
+    test "$before" = 0 || resumed=true
+    status=0
+    if test -z "$max_bytes" || test "$before" -lt "$max_bytes"; then
+      # curl counts only the bytes of this request against the limit.
+      test -z "$max_bytes" || limit=(--max-filesize "$((max_bytes - before))")
+      curl -q --fail --location --continue-at - --connect-timeout 20 --speed-limit 1024 --speed-time 60 \
+        ${limit[@]+"${limit[@]}"} --progress-bar --output "$partial" "$url" || status=$?
+    fi
+    if test "$status" = 0; then
+      if verify_file "$partial" "$expected"; then break; fi
+      # The part kept from before may be damaged: start over, once.
+      : >"$partial"
+      if ! "$resumed" || "$restarted"; then die "SHA-256 verification failed for $url"; fi
+      restarted=true resumed=false
+      continue
+    fi
+    case "$status" in
+      # The disk is full or the file too large: nothing worth keeping.
+      23|63) : >"$partial"; die "Download failed: $url" ;;
+      # The server cannot resume.
+      33)
+        : >"$partial"
+        if ! "$restarted"; then restarted=true; continue; fi
+        ;;
+    esac
+    size="$(stat -f %z "$partial")" || die "Cannot stage download."
+    # After a restart progress no longer counts, or a server that always drops
+    # the connection and cannot resume would be asked forever.
+    if ! "$restarted" && test "$((size - before))" -ge 1048576; then failures=1; else failures=$((failures + 1)); fi
+    test "$failures" -le 3 || die "Download failed: $url"
+    warn "The download stopped (curl: $status). Trying again."
+    sleep "$((1 << (failures - 1)))"
+  done
   # Concurrent callers download the same pinned artifact to independent files.
   # Rename replaces a cache file, never its contents through a symlink.
   test ! -d "$destination" || die "Download destination is a directory: $destination"

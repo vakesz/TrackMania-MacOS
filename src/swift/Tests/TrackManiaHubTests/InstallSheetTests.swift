@@ -11,9 +11,7 @@ final class InstallSheetTests: XCTestCase {
     private let plain = HubAction(id: "install", label: "Install", primary: true, kind: .install)
 
     private func model() throws -> HubViewModel {
-        let name = "InstallSheetTests-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-        addTeardownBlock { defaults.removePersistentDomain(forName: name) }
+        let defaults = try temporaryDefaults()
         return HubViewModel(backend: HubBackend(launcherURL: URL(fileURLWithPath: "/nonexistent")),
                             defaults: defaults)
     }

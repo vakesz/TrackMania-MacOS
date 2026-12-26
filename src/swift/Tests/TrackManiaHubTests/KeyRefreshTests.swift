@@ -4,9 +4,7 @@ import XCTest
 @MainActor
 final class KeyRefreshTests: XCTestCase {
     private func model() throws -> HubViewModel {
-        let name = "KeyRefreshTests-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-        addTeardownBlock { defaults.removePersistentDomain(forName: name) }
+        let defaults = try temporaryDefaults()
         let model = HubViewModel(backend: HubBackend(launcherURL: URL(fileURLWithPath: "/nonexistent")),
                                  defaults: defaults)
         model.keyPollInterval = .milliseconds(10)

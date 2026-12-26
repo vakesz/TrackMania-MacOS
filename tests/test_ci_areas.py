@@ -108,6 +108,12 @@ class CiAreaTests(unittest.TestCase):
         )
         self.assertEqual(areas("src/c/session.c", "uv.lock"), {"scripts", "c-helpers", "x87"})
 
+    def test_x87_changes_always_run_the_scripts_job(self):
+        # The native x87sidecar test is a part of that job, not a job of its own.
+        for expected, _paths in CASES:
+            if "x87" in expected:
+                self.assertIn("scripts", expected)
+
     def test_every_check_workflow_job_reads_an_area_output(self):
         workflow = (ROOT / ".github/workflows/check.yml").read_text()
         for job in JOBS:

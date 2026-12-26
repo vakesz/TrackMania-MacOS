@@ -243,6 +243,65 @@ class SaveCheckTests(unittest.TestCase):
             result = outcome(managed_paths.check_prefix_saves, self.prefix)
         self.assertIn("Back up", result)
 
+    def test_folder_moved_into_the_prefix_during_the_check_is_refused(self):
+        # As sync_game_save_links does for a title whose userdata is inside this prefix.
+        # The walk names folders through the Documents link, so the patches compare names.
+        tracks = self.saves / "Tracks"
+        moved = self.prefix / INSIDE / "Tracks"
+        real_lstat, real_iterdir = os.lstat, Path.iterdir
+
+        def move():
+            tracks.rename(moved)
+            tracks.symlink_to(moved)
+
+        def before_the_walk(path, **kwargs):
+            info = real_lstat(path, **kwargs)
+            if os.fspath(path) == str(tracks) and not moved.exists():
+                move()
+            return info
+
+        def during_the_walk(folder):
+            if folder.name == tracks.name and not moved.exists():
+                move()
+            return real_iterdir(folder)
+
+        def after_the_listing(folder):
+            children = list(real_iterdir(folder))
+            if folder.name == tracks.name and not moved.exists():
+                move()
+            return children
+
+        for patch in (
+            mock.patch.object(os, "lstat", before_the_walk),
+            mock.patch.object(Path, "iterdir", during_the_walk),
+            mock.patch.object(Path, "iterdir", after_the_listing),
+        ):
+            with self.subTest(patch=patch.attribute):
+                tracks.mkdir()
+                (tracks / "track").write_text("keep")
+                with patch:
+                    result = outcome(managed_paths.check_prefix_saves, self.prefix)
+                self.assertRegex(result, "changed during the check, try again: .*/Tracks'")
+                tracks.unlink()
+                (moved / "track").unlink()
+                moved.rmdir()
+
+    def test_folder_replaced_by_another_during_the_check_is_refused(self):
+        tracks = self.saves / "Tracks"
+        tracks.mkdir()
+        real_iterdir = Path.iterdir
+
+        def replace(folder):
+            children = list(real_iterdir(folder))
+            if folder.name == tracks.name:
+                tracks.rename(self.prefix / INSIDE / "Tracks")
+                tracks.mkdir()
+            return children
+
+        with mock.patch.object(Path, "iterdir", replace):
+            result = outcome(managed_paths.check_prefix_saves, self.prefix)
+        self.assertIn("changed during the check", result)
+
     def test_plain_files_are_looked_up_once(self):
         folder = self.saves / "Tracks/Replays"
         folder.mkdir(parents=True)
@@ -258,6 +317,8 @@ class SaveCheckTests(unittest.TestCase):
         with mock.patch.object(os, "lstat", count):
             managed_paths.check_prefix_saves(self.prefix)
         self.assertEqual(calls[str(folder)], 50)
+        # A folder is also looked up before and after its walk.
+        self.assertEqual(calls[str(folder.parent)], 3)
 
     def grow(self, rng):
         """Fill the saves with a random tree of folders, files, links and special entries."""

@@ -568,6 +568,12 @@ def check_prefix_saves(prefix):
     def refuse(path):
         raise ValueError(f"Back up user files before uninstalling: {str(path)!r}")
 
+    def folder_identity(path, resolved):
+        info = os.lstat(resolved)
+        if not stat.S_ISDIR(info.st_mode):
+            raise ValueError(f"The save folder changed during the check, try again: {str(path)!r}")
+        return info.st_dev, info.st_ino
+
     def inspect(path, ancestors=(), depth=0):
         """Check a location that may be a link, already counted."""
         resolved = path.resolve(strict=True)
@@ -580,10 +586,13 @@ def check_prefix_saves(prefix):
         """Check what the folder PATH holds; RESOLVED is its real path.
 
         An entry that is not a link resolves to its name below RESOLVED, so one
-        lstat settles it. Only links need resolving again.
+        lstat settles it. Only links need resolving again. That holds while the
+        folder stays in place, and another title's Play can move a save folder
+        into this prefix and leave a link, so make sure of it before and after.
         """
         if resolved in ancestors:
             raise ValueError(f"Cyclic save location: {str(path)!r}")
+        identity = folder_identity(path, resolved)
         ancestors += (resolved,)
         depth += 1
         in_prefix = resolved == prefix or prefix in resolved.parents
@@ -597,6 +606,8 @@ def check_prefix_saves(prefix):
                 inspect_folder(child, resolved / child.name, ancestors, depth)
             elif in_prefix:
                 refuse(child)
+        if folder_identity(path, resolved) != identity:
+            raise ValueError(f"The save folder changed during the check, try again: {str(path)!r}")
 
     names = save_dir_names()
     checked = set()

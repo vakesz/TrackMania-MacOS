@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 SHELL_SOURCES := $(shell find src/shell -type f \( -name '*.sh' -o -path 'src/shell/cli/trackmania-mac' \) -print)
-EXTRA_SHELL_SOURCES := tests/test-cli.sh .github/scripts/ci-areas.sh
+EXTRA_SHELL_SOURCES := tests/test-cli.sh .github/scripts/ci-areas.sh .github/scripts/already-checked.sh
 
 ifneq ($(RUNTIME),)
 ifneq ($(words $(RUNTIME)),1)

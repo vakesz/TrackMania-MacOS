@@ -75,6 +75,12 @@ make package
 ```
 
 `make build` writes the verified runtime under `.build/release/runtime`.
+A later build reuses compiled objects from `.build/release/work`. A change to
+Wine, D9VK, DXVK or x87sidecar sources or patches recompiles that component only.
+A change to another dependency, the toolchain or the build script recompiles
+everything. Other project files recompile nothing, but the runtime is bundled
+and verified again.
+
 `make package` writes these release inputs under `.build/dist/`:
 
 ```text

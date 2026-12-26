@@ -469,6 +469,42 @@ def build_inputs():
     return inputs
 
 
+# Work folders that depend on one component's sources only. Every other component is
+# a dependency that Wine's configure and link use, so a change there discards them all.
+COMPONENT_WORK = {
+    "wine": ("wine", "wine-stage"),
+    "d9vk": ("d9vk",),
+    "dxvk-x32": ("dxvk-x32",),
+    "dxvk-x64": ("dxvk-x64",),
+    "x87sidecar": ("x87sidecar",),
+}
+
+
+def compiler_inputs(inputs):
+    """The build inputs cached compiler output depends on, besides the prepared sources.
+
+    config/sources.json and patches/ count through the source trees they produce. The
+    session and connect-idle helpers are compiled, and the runtime bundled, on every
+    build, so the rest of src/, config/ and licenses/ never reaches a cached object.
+    build_inputs() still ties a completed build and its packages to all of them.
+    """
+    names = {*LOADED_PYTHON_INPUTS, "src/shell/tools/build-runtime.sh"}
+    return {name: digest for name, digest in inputs.items() if name in names}
+
+
+def stale_component_work(previous, identity):
+    """The work folders to discard, or None when all compiler output is stale."""
+    if not isinstance(previous, dict) or not isinstance(previous.get("sources"), dict):
+        return None
+    if any(previous.get(key) != identity[key] for key in ("inputs", "toolchain")):
+        return None
+    before, after = previous["sources"], identity["sources"]
+    changed = {name for name in before.keys() | after.keys() if before.get(name) != after.get(name)}
+    if not changed <= COMPONENT_WORK.keys():
+        return None
+    return [WORK / folder for name in sorted(changed) for folder in COMPONENT_WORK[name]]
+
+
 def apply_patches(name, source):
     for patch in sorted((ROOT / "patches" / name).glob("*.patch")):
         reverse = subprocess.run(
@@ -1274,7 +1310,11 @@ def build_runtime(only):
     with Progress("Checking the toolchain"):
         toolchain = toolchain_identity(only)
     prepared = hashed_snapshot("Hashing the project and prepared source trees", required=False)
-    identity = {"inputs": inputs, "toolchain": toolchain, "sources": prepared["upstream"]}
+    identity = {
+        "inputs": inputs if only in HELPERS else compiler_inputs(inputs),
+        "toolchain": toolchain,
+        "sources": prepared["upstream"],
+    }
     # The helper-only toolchain must not replace or invalidate the full-build cache.
     work = WORK / only if only in HELPERS else WORK
     stamp = work / ".trackmania-mac-work.json"
@@ -1283,12 +1323,16 @@ def build_runtime(only):
     except (OSError, ValueError):
         previous = None
     if previous != identity and work.exists():
+        folders = None if only in HELPERS else stale_component_work(previous, identity)
+        where = work if folders is None else ", ".join(map(str, folders))
         print(
-            f"Discarding compiler output in {work}: {discard_reason(previous, identity)}",
+            f"Discarding compiler output in {where}: {discard_reason(previous, identity)}",
             flush=True,
         )
         with Progress("Removing the old compiler output"):
-            shutil.rmtree(work)
+            for folder in [work] if folders is None else folders:
+                if folder.exists():
+                    shutil.rmtree(folder)
     elif previous == identity:
         print(
             f"Reusing compiler output in {work}: build inputs, toolchain and sources are unchanged.",

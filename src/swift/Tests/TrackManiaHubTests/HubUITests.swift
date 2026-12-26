@@ -122,9 +122,7 @@ final class HubUITests: XCTestCase {
     }
 
     func testSettingsOfTheEarlierBundleIdentifierAreCopiedOnceAndOnlyRead() throws {
-        let suite = "trackmania-mac.tests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = try temporaryDefaults()
         let legacy: [String: Any] = [
             HubDefaults.didShowWelcome: true, HubDefaults.checkForUpdates: false, "unrelated": 1
         ]
@@ -138,8 +136,7 @@ final class HubUITests: XCTestCase {
         HubDefaults.adoptLegacySettings(into: defaults, from: [HubDefaults.checkForUpdates: false])
         XCTAssertEqual(defaults.object(forKey: HubDefaults.checkForUpdates) as? Bool, true)
         // No earlier domain: nothing changes.
-        let fresh = try XCTUnwrap(UserDefaults(suiteName: suite + ".fresh"))
-        defer { fresh.removePersistentDomain(forName: suite + ".fresh") }
+        let fresh = try temporaryDefaults()
         HubDefaults.adoptLegacySettings(into: fresh, from: nil)
         XCTAssertTrue(HubDefaults.keys.allSatisfy { fresh.object(forKey: $0) == nil })
     }

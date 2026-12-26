@@ -15,10 +15,10 @@ Alertable waits still go to the server, for their APCs. tests/message-wait.c che
 that the answers stay the same. WINE_MSGWAIT_ASK_SERVER=1 turns this off.
 
 Taken from the Trackmania (2020) macOS port by V-Roman-V (MIT), where it was
-written against Wine 11.17, and rebased onto Wine 9f8c4ae4d35 (11.22).
+written against Wine 11.17, and rebased onto Wine 6a4bd25b (11.23).
 
 diff --git a/dlls/win32u/message.c b/dlls/win32u/message.c
-index a38bc9f..9477951 100644
+index 67fdd5b..4198158 100644
 --- a/dlls/win32u/message.c
 +++ b/dlls/win32u/message.c
 @@ -3349,6 +3349,23 @@ static BOOL check_internal_bits( UINT mask )

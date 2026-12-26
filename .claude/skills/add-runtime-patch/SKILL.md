@@ -1,6 +1,6 @@
 ---
 name: add-runtime-patch
-description: Checklist for changing the TrackMania Mac runtime, meaning a patch under patches/ for Wine, D9VK, MoltenVK or x87sidecar, or a bump of a pinned upstream revision or archive in config/sources.json. Use it whenever the work touches patches/ or config/sources.json, or the user wants to fix or work around a Wine, Direct3D 9, Metal/Vulkan or x87 floating-point problem in the runtime itself, even if they don't say "patch".
+description: Checklist for changing the TrackMania Mac runtime, meaning a patch under patches/ for Wine, D9VK, DXVK, MoltenVK or x87sidecar, or a bump of a pinned upstream revision or archive in config/sources.json. Use it whenever the work touches patches/ or config/sources.json, or the user wants to fix or work around a Wine, Direct3D 9 or 11, Metal/Vulkan or x87 floating-point problem in the runtime itself, even if they don't say "patch".
 ---
 
 The runtime is built from the pinned sources in `config/sources.json` plus every `patches/<component>/*.patch`, applied in sorted filename order (`runtime_builder.py`). A full build takes hours, so most mistakes only show up long after the edit. Each step below is there to catch one of them early.

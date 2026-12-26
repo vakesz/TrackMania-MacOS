@@ -13,13 +13,48 @@ D3DXRS_INT4 with an integer default ({n, 0, 1, 0}, as native writes it), emit
 counter now enforces. Limiters "rep" cannot take (a component other than x, or
 a non-integer type) are still reported as not implemented.
 
-Based on Wine 9f8c4ae4d35. Run ./src/shell/tools/probes/smoke-shaders.sh.
+Based on Wine 6a4bd25b. Wine 11.23 removed VSIR_REGISTER_CONSTINT and emits a plain rep as an immediate constant allocated in the D3DBC writer, so the limiter operand is a CONSTBUFFER operand in the int constant register set, and the writer now blocks INT4 CTAB entries when allocating i# registers for immediates. Run ./src/shell/tools/probes/smoke-shaders.sh.
 
+diff --git a/libs/vkd3d/libs/vkd3d-shader/d3dbc.c b/libs/vkd3d/libs/vkd3d-shader/d3dbc.c
+index 5f516ef..6697441 100644
+--- a/libs/vkd3d/libs/vkd3d-shader/d3dbc.c
++++ b/libs/vkd3d/libs/vkd3d-shader/d3dbc.c
+@@ -3558,7 +3558,7 @@ static void d3dbc_const_allocator_cleanup(struct d3dbc_const_allocator *allocato
+ }
+ 
+ static bool d3dbc_const_allocator_init(struct d3dbc_const_allocator *allocator,
+-        const struct vkd3d_shader_code *ctab)
++        const struct vkd3d_shader_code *ctab, enum ctab_register_set register_set)
+ {
+     const struct ctab_header *header;
+     const struct ctab_var *vars;
+@@ -3578,7 +3578,7 @@ static bool d3dbc_const_allocator_init(struct d3dbc_const_allocator *allocator,
+     {
+         const struct ctab_var *var = &vars[i];
+ 
+-        if (var->register_set != CTAB_REGISTER_SET_FLOAT4)
++        if (var->register_set != register_set)
+             continue;
+ 
+         if (SIZE_MAX - allocator->reg_count < var->bind_count || UINT32_MAX - var->index < var->bind_count
+@@ -4503,7 +4503,11 @@ int d3dbc_compile(struct vsir_program *program, uint64_t config_flags,
+             return VKD3D_ERROR_INVALID_SHADER;
+     }
+ 
+-    if (!d3dbc_const_allocator_init(&compiler.const_allocator, ctab))
++    if (!d3dbc_const_allocator_init(&compiler.const_allocator, ctab, CTAB_REGISTER_SET_FLOAT4))
++        compiler.failed = true;
++    /* Keep the i# registers the CTAB assigns to loop limiters out of the
++     * immediate-constant allocation, like the float uniforms above. */
++    if (!d3dbc_const_allocator_init(&compiler.constint_allocator, ctab, CTAB_REGISTER_SET_INT4))
+         compiler.failed = true;
+ 
+     d3dbc_instructions_from_vsir(&compiler);
 diff --git a/libs/vkd3d/libs/vkd3d-shader/hlsl.h b/libs/vkd3d/libs/vkd3d-shader/hlsl.h
-index e1c44892e7..09e0512bb9 100644
+index 1e0354c..88bac5c 100644
 --- a/libs/vkd3d/libs/vkd3d-shader/hlsl.h
 +++ b/libs/vkd3d/libs/vkd3d-shader/hlsl.h
-@@ -530,6 +530,10 @@ struct hlsl_ir_var
+@@ -545,6 +545,10 @@ struct hlsl_ir_var
       *   In SM4, uniforms don't use the field because they are located using the buffer's hlsl_reg
       *     and the buffer_offset instead. */
      struct hlsl_reg regs[HLSL_REGSET_LAST + 1];
@@ -31,10 +66,10 @@ index e1c44892e7..09e0512bb9 100644
      struct
      {
 diff --git a/libs/vkd3d/libs/vkd3d-shader/hlsl_codegen.c b/libs/vkd3d/libs/vkd3d-shader/hlsl_codegen.c
-index a58f6051b6..d7af580455 100644
+index ed7f985..c1e3861 100644
 --- a/libs/vkd3d/libs/vkd3d-shader/hlsl_codegen.c
 +++ b/libs/vkd3d/libs/vkd3d-shader/hlsl_codegen.c
-@@ -8029,6 +8029,45 @@ static void sort_uniforms_by_bind_count(struct hlsl_ctx *ctx, enum hlsl_regset r
+@@ -8161,10 +8161,51 @@ static void sort_uniforms_by_bind_count(struct hlsl_ctx *ctx, enum hlsl_regset r
      list_move_tail(&ctx->extern_vars, &sorted);
  }
  
@@ -52,7 +87,8 @@ index a58f6051b6..d7af580455 100644
 +}
 +
 +/* The application provides a limiter's trip count, so it gets its own i#
-+ * register and no DEFI. Allocate these before the shared 255 counter. */
++ * register and no DEFI. The D3DBC writer blocks the INT4 CTAB entries when
++ * it allocates i# registers for immediate constants, so they cannot collide. */
 +static bool allocate_constint_registers_for_limiters(struct hlsl_ctx *ctx,
 +        struct hlsl_ir_node *instr, void *context)
 +{
@@ -77,28 +113,26 @@ index a58f6051b6..d7af580455 100644
 +    return true;
 +}
 +
- static bool allocate_constint_registers_for_loops(struct hlsl_ctx *ctx,
-         struct hlsl_ir_node *instr, void *context)
+ static void allocate_const_registers(struct hlsl_ctx *ctx, struct hlsl_block *body)
  {
-@@ -8042,7 +8081,7 @@ static bool allocate_constint_registers_for_loops(struct hlsl_ctx *ctx,
-         return false;
-     loop = hlsl_ir_loop(instr);
+     struct register_allocator allocator_used = {.type = VSIR_REGISTER_CONSTBUFFER};
+     struct register_allocator allocator = {.type = VSIR_REGISTER_CONSTBUFFER};
++    struct register_allocator allocator_constint = {.type = VSIR_REGISTER_CONSTBUFFER};
+     struct hlsl_ir_var *var;
  
--    if (!loop->limiter)
-+    if (!is_supported_loop_limiter(loop))
-     {
-         ctx->d3d255intconst = allocate_register(ctx, allocator, 4, 4, 0, false, false, false);
-         TRACE("Allocated D3D255INTCONST to %s.\n",
-@@ -8162,6 +8201,7 @@ static void allocate_const_registers(struct hlsl_ctx *ctx, struct hlsl_block *bo
- 
-     allocate_sincos_const_registers(ctx, body, &allocator);
+     sort_uniforms_by_bind_count(ctx, HLSL_REGSET_NUMERIC);
+@@ -8224,6 +8265,9 @@ static void allocate_const_registers(struct hlsl_ctx *ctx, struct hlsl_block *bo
+         }
+     }
  
 +    hlsl_transform_ir(ctx, allocate_constint_registers_for_limiters, body, &allocator_constint);
-     hlsl_transform_ir(ctx, allocate_constint_registers_for_loops, body, &allocator_constint);
++    vkd3d_free(allocator_constint.allocations);
++
+     vkd3d_free(allocator.allocations);
+ }
  
-     vkd3d_free(allocator_constint.allocations);
-@@ -11641,7 +11681,7 @@ static void sm1_generate_vsir_instr_loop(struct hlsl_ctx *ctx,
-     struct vkd3d_shader_instruction *ins;
+@@ -11705,7 +11749,7 @@ static void sm1_generate_vsir_instr_loop(struct hlsl_ctx *ctx,
+     struct vsir_instruction *ins;
      struct vsir_src_operand *src;
  
 -    if (loop->limiter)
@@ -106,19 +140,40 @@ index a58f6051b6..d7af580455 100644
      {
          hlsl_fixme(ctx, &instr->loc, "Loops with user-defined limiter int uniform.");
          return;
-@@ -11653,7 +11693,10 @@ static void sm1_generate_vsir_instr_loop(struct hlsl_ctx *ctx,
-     vsir_src_operand_init(src, VSIR_REGISTER_CONSTINT, VSIR_DATA_I32, 1);
-     src->reg.dimension = VSIR_DIMENSION_VEC4;
-     src->swizzle = VKD3D_SHADER_NO_SWIZZLE;
--    src->reg.idx[0].offset = ctx->d3d255intconst.id;
+@@ -11714,13 +11758,26 @@ static void sm1_generate_vsir_instr_loop(struct hlsl_ctx *ctx,
+     if (!(ins = generate_vsir_add_program_instruction(ctx, program, &instr->loc, VSIR_OP_REP, 0, 1)))
+         return;
+     src = &ins->src[0];
+-    vsir_src_operand_init(src, VSIR_REGISTER_IMMCONST, VSIR_DATA_I32, 0);
+-    src->reg.dimension = VSIR_DIMENSION_VEC4;
 +    if (loop->limiter)
-+        src->reg.idx[0].offset = loop->limiter->limiter_reg.id;
++    {
++        /* "rep i#" on the limiter's own i# register, which the application
++         * sets (see the INT4 CTAB entry in ctab_write_uniforms). */
++        vsir_src_operand_init(src, VSIR_REGISTER_CONSTBUFFER, VSIR_DATA_I32, 3);
++        src->reg.dimension = VSIR_DIMENSION_VEC4;
++        src->reg.idx[0].offset = VKD3D_SHADER_D3DBC_INT_CONSTANT_REGISTER;
++        src->reg.idx[1].offset = src->reg.idx[0].offset;
++        src->reg.idx[2].offset = loop->limiter->limiter_reg.id;
++    }
 +    else
-+        src->reg.idx[0].offset = ctx->d3d255intconst.id;
++    {
++        vsir_src_operand_init(src, VSIR_REGISTER_IMMCONST, VSIR_DATA_I32, 0);
++        src->reg.dimension = VSIR_DIMENSION_VEC4;
++        src->reg.u.immconst_u32[0] = 255;
++        src->reg.u.immconst_u32[1] = 0;
++        src->reg.u.immconst_u32[2] = 0;
++        src->reg.u.immconst_u32[3] = 0;
++    }
+     src->swizzle = VKD3D_SHADER_NO_SWIZZLE;
+-    src->reg.u.immconst_u32[0] = 255;
+-    src->reg.u.immconst_u32[1] = 0;
+-    src->reg.u.immconst_u32[2] = 0;
+-    src->reg.u.immconst_u32[3] = 0;
  
      sm1_generate_vsir_block(ctx, &loop->body, program);
  
-@@ -12020,6 +12063,19 @@ static void sm1_sort_externs(struct hlsl_ctx *ctx)
+@@ -12091,6 +12148,19 @@ static void sm1_sort_externs(struct hlsl_ctx *ctx)
      list_move_tail(&ctx->extern_vars, &sorted);
  }
  
@@ -138,7 +193,7 @@ index a58f6051b6..d7af580455 100644
  static void ctab_write_uniforms(struct ctab_ctx *ctab)
  {
      size_t ctab_start, vars_offset, vars_start, creator_offset, offset;
-@@ -12030,9 +12086,9 @@ static void ctab_write_uniforms(struct ctab_ctx *ctab)
+@@ -12101,9 +12171,9 @@ static void ctab_write_uniforms(struct ctab_ctx *ctab)
  
      LIST_FOR_EACH_ENTRY(var, &ctx->extern_vars, struct hlsl_ir_var, extern_entry)
      {
@@ -150,7 +205,7 @@ index a58f6051b6..d7af580455 100644
                  continue;
  
              ++uniform_count;
-@@ -12069,13 +12125,18 @@ static void ctab_write_uniforms(struct ctab_ctx *ctab)
+@@ -12140,13 +12210,18 @@ static void ctab_write_uniforms(struct ctab_ctx *ctab)
  
      LIST_FOR_EACH_ENTRY(var, &ctx->extern_vars, struct hlsl_ir_var, extern_entry)
      {
@@ -172,7 +227,7 @@ index a58f6051b6..d7af580455 100644
              {
                  put_u32(buffer, vkd3d_make_u32(D3DXRS_FLOAT4, var->regs[r].id));
                  put_u32(buffer, var->bind_count[r]);
-@@ -12096,12 +12157,12 @@ static void ctab_write_uniforms(struct ctab_ctx *ctab)
+@@ -12167,12 +12242,12 @@ static void ctab_write_uniforms(struct ctab_ctx *ctab)
      {
          struct ctab_type_info *var_type_info = &ctab->type_info[var->data_type->type_id];
  
@@ -187,7 +242,7 @@ index a58f6051b6..d7af580455 100644
                  continue;
  
              /* Arrays can be used with multiple different dimensions.
-@@ -12127,7 +12188,24 @@ static void ctab_write_uniforms(struct ctab_ctx *ctab)
+@@ -12198,7 +12273,24 @@ static void ctab_write_uniforms(struct ctab_ctx *ctab)
              ctab_write_type(ctab, var->data_type, var->is_combined_sampler, sampler_dim, ctab_start);
              set_u32(buffer, var_offset + 3 * sizeof(uint32_t), var_type_info->bytecode_offset - ctab_start);
  
@@ -213,7 +268,7 @@ index a58f6051b6..d7af580455 100644
              {
                  unsigned int reg_size = var->data_type->reg_size[HLSL_REGSET_NUMERIC];
                  unsigned int comp_count = hlsl_type_component_count(var->data_type);
-@@ -16045,6 +16123,38 @@ static bool unroll_loops(struct hlsl_ctx *ctx, struct hlsl_ir_node *node, void *
+@@ -16128,6 +16220,38 @@ static bool unroll_loops(struct hlsl_ctx *ctx, struct hlsl_ir_node *node, void *
      return true;
  }
  
@@ -252,7 +307,7 @@ index a58f6051b6..d7af580455 100644
  static bool identify_loop_limiters(struct hlsl_ctx *ctx, struct hlsl_ir_node *node, void *context)
  {
      struct hlsl_block *program = context;
-@@ -16060,6 +16170,14 @@ static bool identify_loop_limiters(struct hlsl_ctx *ctx, struct hlsl_ir_node *no
+@@ -16143,6 +16267,14 @@ static bool identify_loop_limiters(struct hlsl_ctx *ctx, struct hlsl_ir_node *no
      if (loop->unroll_type == HLSL_LOOP_FORCE_LOOP)
          loop_unrolling_unroll_loop(ctx, program, loop, 255, true);
  

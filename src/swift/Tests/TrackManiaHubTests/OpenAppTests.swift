@@ -34,9 +34,7 @@ private struct OpenFailure: LocalizedError {
 @MainActor
 final class OpenAppTests: XCTestCase {
     private func model() throws -> HubViewModel {
-        let name = "OpenAppTests-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-        addTeardownBlock { defaults.removePersistentDomain(forName: name) }
+        let defaults = try temporaryDefaults()
         let model = HubViewModel(backend: HubBackend(launcherURL: URL(fileURLWithPath: "/nonexistent")),
                                  defaults: defaults)
         model.keyPollInterval = .seconds(60)

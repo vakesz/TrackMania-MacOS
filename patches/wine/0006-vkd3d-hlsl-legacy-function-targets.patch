@@ -12,29 +12,29 @@ than selecting against fx_2_0. This argument never changes the context or
 the target used while parsing another function's body. The effect probe
 reflects native SDK output; Wine FX2 shader-state emission remains unsupported.
 
-Based on Wine 9f8c4ae4d35. Native SDKs 30 and 36 establish the expected
+Based on Wine 6a4bd25b. The backcompat flag is 0x20 because Wine 11.23 took 0x10 for BACKCOMPAT_ALLOW_PACKOFFSET_OVERLAP. Native SDKs 30 and 36 establish the expected
 success/failure and executable shader output. SDKs 37 and 43 verify the
 modern behavior. Run ./src/shell/tools/probes/smoke-shaders.sh for both architectures.
 
 diff --git a/libs/vkd3d/include/vkd3d_shader.h b/libs/vkd3d/include/vkd3d_shader.h
-index dcfdd16c503..86b106d0246 100644
+index 68537b7..e62cb59 100644
 --- a/libs/vkd3d/include/vkd3d_shader.h
 +++ b/libs/vkd3d/include/vkd3d_shader.h
-@@ -253,6 +253,9 @@ enum vkd3d_shader_compile_option_backward_compatibility
+@@ -270,6 +270,9 @@ enum vkd3d_shader_compile_option_backward_compatibility
       */
-     VKD3D_SHADER_COMPILE_OPTION_BACKCOMPAT_ALLOW_HALF_GLOBALS = 0x00000008,
+     VKD3D_SHADER_COMPILE_OPTION_BACKCOMPAT_ALLOW_PACKOFFSET_OVERLAP = 0x00000010,
  
 +    /** Allow legacy HLSL functions qualified by a target profile. */
-+    VKD3D_SHADER_COMPILE_OPTION_BACKCOMPAT_TARGET_FUNCTIONS = 0x00000010,
++    VKD3D_SHADER_COMPILE_OPTION_BACKCOMPAT_TARGET_FUNCTIONS = 0x00000020,
 +
      VKD3D_FORCE_32_BIT_ENUM(VKD3D_SHADER_COMPILE_OPTION_BACKWARD_COMPATIBILITY),
  };
  
 diff --git a/libs/vkd3d/libs/vkd3d-shader/hlsl.c b/libs/vkd3d/libs/vkd3d-shader/hlsl.c
-index ac2b569ccfe..9b49fd7dd21 100644
+index 0652e9c..f2be48f 100644
 --- a/libs/vkd3d/libs/vkd3d-shader/hlsl.c
 +++ b/libs/vkd3d/libs/vkd3d-shader/hlsl.c
-@@ -3321,7 +3321,7 @@ static bool func_decl_matches(const struct hlsl_ir_function_decl *decl,
+@@ -3501,7 +3501,7 @@ static bool func_decl_matches(const struct hlsl_ir_function_decl *decl,
  }
  
  struct hlsl_ir_function_decl *hlsl_get_func_decl(struct hlsl_ctx *ctx, const char *name,
@@ -43,7 +43,7 @@ index ac2b569ccfe..9b49fd7dd21 100644
  {
      struct hlsl_ir_function_decl *decl;
      struct hlsl_ir_function *func;
-@@ -3331,13 +3331,29 @@ struct hlsl_ir_function_decl *hlsl_get_func_decl(struct hlsl_ctx *ctx, const cha
+@@ -3511,13 +3511,29 @@ struct hlsl_ir_function_decl *hlsl_get_func_decl(struct hlsl_ctx *ctx, const cha
  
      LIST_FOR_EACH_ENTRY(decl, &func->overloads, struct hlsl_ir_function_decl, entry)
      {
@@ -74,7 +74,7 @@ index ac2b569ccfe..9b49fd7dd21 100644
  static void hlsl_dump_type(struct vkd3d_string_buffer *buffer, const struct hlsl_type *type)
  {
      static const char *const base_types[] =
-@@ -4703,6 +4719,7 @@ static void free_function_decl(struct hlsl_ir_function_decl *decl)
+@@ -4893,6 +4909,7 @@ static void free_function_decl(struct hlsl_ir_function_decl *decl)
  
      hlsl_func_parameters_cleanup(&decl->parameters);
      hlsl_block_cleanup(&decl->body);
@@ -82,7 +82,7 @@ index ac2b569ccfe..9b49fd7dd21 100644
      vkd3d_free(decl);
  }
  
-@@ -5418,11 +5435,15 @@ int hlsl_parse(const struct vkd3d_shader_compile_info *compile_info,
+@@ -5622,11 +5639,15 @@ int hlsl_parse(const struct vkd3d_shader_compile_info *compile_info,
      {
          LIST_FOR_EACH_ENTRY(decl, &func->overloads, struct hlsl_ir_function_decl, entry)
          {
@@ -100,10 +100,10 @@ index ac2b569ccfe..9b49fd7dd21 100644
                  /* Depending on d3dcompiler version, either the first or last is
                   * selected. */
 diff --git a/libs/vkd3d/libs/vkd3d-shader/hlsl.h b/libs/vkd3d/libs/vkd3d-shader/hlsl.h
-index 7d7a626e6ce..e1c44892e7d 100644
+index be894a6..1e0354c 100644
 --- a/libs/vkd3d/libs/vkd3d-shader/hlsl.h
 +++ b/libs/vkd3d/libs/vkd3d-shader/hlsl.h
-@@ -650,6 +650,9 @@ struct hlsl_ir_function_decl
+@@ -665,6 +665,9 @@ struct hlsl_ir_function_decl
      /* Function to which this declaration corresponds. */
      struct hlsl_ir_function *func;
  
@@ -113,7 +113,7 @@ index 7d7a626e6ce..e1c44892e7d 100644
      struct hlsl_func_parameters parameters;
  
      struct hlsl_block body;
-@@ -1707,7 +1710,8 @@ void hlsl_free_var(struct hlsl_ir_var *decl);
+@@ -1732,7 +1735,8 @@ void hlsl_free_var(struct hlsl_ir_var *decl);
  struct hlsl_ir_function *hlsl_get_function(struct hlsl_ctx *ctx, const char *name);
  struct hlsl_ir_function_decl *hlsl_get_first_func_decl(struct hlsl_ctx *ctx, const char *name);
  struct hlsl_ir_function_decl *hlsl_get_func_decl(struct hlsl_ctx *ctx, const char *name,
@@ -122,9 +122,9 @@ index 7d7a626e6ce..e1c44892e7d 100644
 +unsigned int hlsl_function_profile_score(const struct hlsl_ir_function_decl *decl, const char *profile);
  const struct hlsl_profile_info *hlsl_get_target_info(const char *target);
  struct hlsl_type *hlsl_get_type(struct hlsl_scope *scope, const char *name, bool recursive, bool case_insensitive);
- struct hlsl_ir_var *hlsl_get_var(struct hlsl_scope *scope, const char *name);
+ struct hlsl_ir_var *hlsl_get_var_in_scope(struct hlsl_scope *scope, const char *name);
 diff --git a/libs/vkd3d/libs/vkd3d-shader/hlsl.y b/libs/vkd3d/libs/vkd3d-shader/hlsl.y
-index 0f9a5ac89fb..2c7f7906758 100644
+index da6b62e..5e992ad 100644
 --- a/libs/vkd3d/libs/vkd3d-shader/hlsl.y
 +++ b/libs/vkd3d/libs/vkd3d-shader/hlsl.y
 @@ -34,6 +34,12 @@ struct parse_fields
@@ -160,7 +160,9 @@ index 0f9a5ac89fb..2c7f7906758 100644
  static uint32_t add_modifiers(struct hlsl_ctx *ctx, uint32_t modifiers, uint32_t mod,
          const struct vkd3d_shader_location *loc)
  {
-@@ -2990,11 +3009,13 @@
+@@ -3066,13 +3085,15 @@ static int function_compare(const struct hlsl_ir_function_decl *candidate,
+ }
+ 
  static struct hlsl_ir_function_decl *find_function_call(struct hlsl_ctx *ctx,
 -        const char *name, const struct parse_initializer *args, bool is_compile,
 +        const char *name, const struct parse_initializer *args, const char *profile_name,
@@ -175,7 +177,7 @@ index 0f9a5ac89fb..2c7f7906758 100644
      int compare;
      size_t i;
      struct
-@@ -3007,14 +3028,22 @@ static struct hlsl_ir_function_decl *find_function_call(struct hlsl_ctx *ctx,
+@@ -3085,14 +3106,22 @@ static struct hlsl_ir_function_decl *find_function_call(struct hlsl_ctx *ctx,
          return NULL;
      func = RB_ENTRY_VALUE(entry, struct hlsl_ir_function, entry);
  
@@ -185,9 +187,9 @@ index 0f9a5ac89fb..2c7f7906758 100644
 +
      LIST_FOR_EACH_ENTRY(decl, &func->overloads, struct hlsl_ir_function_decl, entry)
      {
+-        if (!func_is_compatible_match(ctx, decl, is_compile, args))
 +        if (!(score = hlsl_function_profile_score(decl, profile)))
 +            continue;
--        if (!func_is_compatible_match(ctx, decl, is_compile, args))
 +        if (!func_is_compatible_match(ctx, decl, !!profile_name, args))
              continue;
  
@@ -199,45 +201,51 @@ index 0f9a5ac89fb..2c7f7906758 100644
  
              /* The candidate is worse; skip it. */
              if (compare < 0)
-@@ -5695,4 +5724,4 @@
+@@ -5791,7 +5820,7 @@ static struct hlsl_block *add_call(struct hlsl_ctx *ctx, const struct hlsl_ident
+             goto fail;
+     }
+ 
 -    if ((decl = find_function_call(ctx, name, args, false, loc)))
 +    if ((decl = find_function_call(ctx, name, args, NULL, loc)))
      {
          if (!add_user_call(ctx, decl, args, loc))
              goto fail;
-@@ -5769,4 +5798,4 @@
+@@ -5865,7 +5894,7 @@ static struct hlsl_block *add_shader_compilation(struct hlsl_ctx *ctx, const cha
+         goto out;
+     }
+ 
 -    if (!(decl = find_function_call(ctx, function_name, args, true, loc)))
 +    if (!(decl = find_function_call(ctx, function_name, args, profile_name, loc)))
      {
          if (rb_get(&ctx->functions, function_name))
          {
-@@ -7048,7 +7077,7 @@ static void validate_uav_type(struct hlsl_ctx *ctx, enum hlsl_sampler_dim dim,
-     FLOAT floatval;
+@@ -7203,7 +7232,7 @@ static char *take_unqualified_identifier(struct hlsl_ctx *ctx, struct hlsl_ident
      bool boolval;
      char *name;
+     struct hlsl_identifier identifier;
 -    uint32_t modifiers;
 +    struct parse_modifiers modifiers;
      struct hlsl_block *block;
      struct list *list;
      struct parse_fields fields;
-@@ -7293,6 +7322,7 @@ static void validate_uav_type(struct hlsl_ctx *ctx, enum hlsl_sampler_dim dim,
+@@ -7451,6 +7480,7 @@ static char *take_unqualified_identifier(struct hlsl_ctx *ctx, struct hlsl_ident
  %type <intval> array
  
  %type <modifiers> var_modifiers
 +%destructor { vkd3d_free($$.profile); } <modifiers>
  
- %type <name> any_identifier
- %type <name> var_identifier
-@@ -7471,7 +7501,7 @@ buffer_declaration:
+ %type <identifier> any_identifier
+ %type <identifier> var_identifier
+@@ -7654,7 +7684,7 @@ buffer_declaration:
              if ($4.semantic.name)
                  hlsl_error(ctx, &@4, VKD3D_SHADER_ERROR_HLSL_INVALID_SEMANTIC, "Semantics are not allowed on buffers.");
  
 -            if (!(ctx->cur_buffer = hlsl_new_buffer(ctx, $2, $3, $1, &$4.reg_reservation, $5, &@3)))
 +            if (!(ctx->cur_buffer = hlsl_new_buffer(ctx, $2, $3, variable_modifiers(ctx, &$1, &@1), &$4.reg_reservation, $5, &@3)))
-                 YYABORT;
-         }
- 
-@@ -7523,7 +7553,7 @@ struct_declaration_without_vars:
+             {
+                 parse_colon_attributes_cleanup(&$4);
+                 vkd3d_free($3);
+@@ -7710,7 +7740,7 @@ struct_declaration_without_vars:
                  hlsl_error(ctx, &@2, VKD3D_SHADER_ERROR_HLSL_INVALID_SYNTAX,
                      "Anonymous struct type must declare a variable.");
  
@@ -246,7 +254,7 @@ index 0f9a5ac89fb..2c7f7906758 100644
                  hlsl_error(ctx, &@1, VKD3D_SHADER_ERROR_HLSL_INVALID_MODIFIER,
                          "Modifiers are not allowed on struct type declarations.");
          }
-@@ -7641,7 +7671,7 @@ field:
+@@ -7844,7 +7874,7 @@ field:
        var_modifiers field_type variables_def ';'
          {
              struct hlsl_type *type;
@@ -255,7 +263,7 @@ index 0f9a5ac89fb..2c7f7906758 100644
  
              if (!(type = apply_type_modifiers(ctx, $2, &modifiers, true, &@1)))
                  YYABORT;
-@@ -7774,6 +7804,7 @@ func_declaration:
+@@ -7977,6 +8007,7 @@ func_declaration:
                  }
              }
              hlsl_pop_scope(ctx);
@@ -263,7 +271,7 @@ index 0f9a5ac89fb..2c7f7906758 100644
  
              if (!$1.first)
                  parse_function_cleanup(&$1);
-@@ -7781,6 +7812,7 @@ func_declaration:
+@@ -7984,6 +8015,7 @@ func_declaration:
      | func_prototype ';'
          {
              hlsl_pop_scope(ctx);
@@ -271,14 +279,18 @@ index 0f9a5ac89fb..2c7f7906758 100644
              if (!$1.first)
                  parse_function_cleanup(&$1);
          }
-@@ -7789,10 +7821,13 @@ func_prototype_no_attrs:
-     /* var_modifiers is necessary to avoid shift/reduce conflicts. */
-       var_modifiers type var_identifier '(' parameters ')' colon_attributes
+@@ -7994,7 +8026,7 @@ func_prototype_no_attrs:
          {
+             struct hlsl_scope *upper = ctx->cur_scope->upper;
+             struct hlsl_scope *namespace;
 -            uint32_t modifiers = $1;
 +            uint32_t modifiers = $1.modifiers;
              struct hlsl_ir_var *var;
              struct hlsl_type *type;
+             char *func_name;
+@@ -8018,6 +8050,9 @@ func_prototype_no_attrs:
+                 YYABORT;
+             }
  
 +            if (!ctx->compile_info.target_functions || hlsl_version_ge(ctx, 4, 0))
 +                variable_modifiers(ctx, &$1, &@1);
@@ -286,36 +298,36 @@ index 0f9a5ac89fb..2c7f7906758 100644
              /* Functions are unconditionally inlined. */
              modifiers &= ~HLSL_MODIFIER_INLINE;
  
-@@ -7820,7 +7855,7 @@ func_prototype_no_attrs:
+@@ -8057,7 +8092,7 @@ func_prototype_no_attrs:
                  hlsl_error(ctx, &@5, VKD3D_SHADER_ERROR_HLSL_INVALID_RESERVATION,
                          "packoffset() is not allowed on functions.");
  
--            if (($$.decl = hlsl_get_func_decl(ctx, $3, &$5)))
-+            if (($$.decl = hlsl_get_func_decl(ctx, $3, &$5, $1.profile)))
+-            if (($$.decl = hlsl_get_func_decl(ctx, func_name, &$5)))
++            if (($$.decl = hlsl_get_func_decl(ctx, func_name, &$5, $1.profile)))
              {
                  const struct hlsl_func_parameters *params = &$$.decl->parameters;
                  size_t i;
-@@ -7840,6 +7875,8 @@ func_prototype_no_attrs:
+@@ -8079,6 +8114,8 @@ func_prototype_no_attrs:
                  }
  
-                 vkd3d_free($3);
+                 hlsl_identifier_cleanup(&$3);
 +                vkd3d_free($1.profile);
 +                $1.profile = NULL;
  
                  /* We implement function invocation by copying to input
                   * parameters, emitting a HLSL_IR_CALL instruction, then copying
-@@ -7902,6 +7939,8 @@ func_prototype_no_attrs:
-                 if (!($$.decl = hlsl_new_func_decl(ctx, modifiers, type, &$5, &$7.semantic, &@3)))
+@@ -8151,6 +8188,8 @@ func_prototype_no_attrs:
                      YYABORT;
+                 }
  
 +                $$.decl->profile = $1.profile;
 +                $1.profile = NULL;
-                 hlsl_add_function(ctx, $3, $$.decl);
+                 hlsl_add_function(ctx, func_name, $$.decl);
  
                  $$.first = true;
-@@ -8209,11 +8248,12 @@ parameter:
+@@ -8477,11 +8516,12 @@ parameter:
  parameter_decl:
-       var_modifiers type_no_void any_identifier arrays colon_attributes
+       var_modifiers type_no_void unqualified_identifier arrays colon_attributes
          {
 -            uint32_t prim_modifiers = $1 & HLSL_PRIMITIVE_MODIFIERS_MASK;
 -            uint32_t modifiers = $1 & ~HLSL_PRIMITIVE_MODIFIERS_MASK;
@@ -328,7 +340,7 @@ index 0f9a5ac89fb..2c7f7906758 100644
              if (!(type = apply_type_modifiers(ctx, $2, &modifiers, true, &@1)))
                  YYABORT;
  
-@@ -8388,7 +8428,7 @@ so_type:
+@@ -8656,7 +8696,7 @@ so_type:
  resource_format:
        var_modifiers type
          {
@@ -337,7 +349,7 @@ index 0f9a5ac89fb..2c7f7906758 100644
  
              if (!($$ = apply_type_modifiers(ctx, $2, &modifiers, true, &@1)))
                  YYABORT;
-@@ -8692,7 +8732,7 @@ typedef_type:
+@@ -8963,7 +9003,7 @@ typedef_type:
  typedef:
        KW_TYPEDEF var_modifiers typedef_type type_specs ';'
          {
@@ -346,7 +358,7 @@ index 0f9a5ac89fb..2c7f7906758 100644
              struct hlsl_type *type;
  
              if (!(type = apply_type_modifiers(ctx, $3, &modifiers, false, &@2)))
-@@ -8974,7 +9014,7 @@ variable_def:
+@@ -9242,7 +9282,7 @@ variable_def:
  variable_def_typed:
        var_modifiers struct_spec variable_def
          {
@@ -355,7 +367,7 @@ index 0f9a5ac89fb..2c7f7906758 100644
              struct hlsl_type *type;
  
              if (!(type = apply_type_modifiers(ctx, $2, &modifiers, true, &@1)))
-@@ -8989,7 +9029,7 @@ variable_def_typed:
+@@ -9257,7 +9297,7 @@ variable_def_typed:
          }
      | var_modifiers type variable_def
          {
@@ -364,7 +376,7 @@ index 0f9a5ac89fb..2c7f7906758 100644
              struct hlsl_type *type;
  
              if (!(type = apply_type_modifiers(ctx, $2, &modifiers, true, &@1)))
-@@ -9053,119 +9093,149 @@ arrays:
+@@ -9321,119 +9361,149 @@ arrays:
  var_modifiers:
        %empty
          {
@@ -521,7 +533,7 @@ index 0f9a5ac89fb..2c7f7906758 100644
 +            $$ = $2;
 +            $$.modifiers = add_modifiers(ctx, $2.modifiers, HLSL_PRIMITIVE_TRIANGLEADJ, &@1);
          }
-     | var_identifier var_modifiers
+     | var_modifier_identifier var_modifiers
          {
              $$ = $2;
  
@@ -544,7 +556,7 @@ index 0f9a5ac89fb..2c7f7906758 100644
              vkd3d_free($1);
          }
  
-@@ -9747,7 +9817,7 @@ postfix_expr:
+@@ -10013,7 +10083,7 @@ postfix_expr:
      /* var_modifiers is necessary to avoid shift/reduce conflicts. */
      | var_modifiers type '(' initializer_expr_list ')'
          {
@@ -553,7 +565,7 @@ index 0f9a5ac89fb..2c7f7906758 100644
                  hlsl_error(ctx, &@1, VKD3D_SHADER_ERROR_HLSL_INVALID_MODIFIER,
                          "Modifiers are not allowed on constructors.");
  
-@@ -9818,7 +9888,7 @@ unary_expr:
+@@ -10084,7 +10154,7 @@ unary_expr:
      /* var_modifiers is necessary to avoid shift/reduce conflicts. */
      | '(' var_modifiers type arrays ')' unary_expr
          {
@@ -562,42 +574,41 @@ index 0f9a5ac89fb..2c7f7906758 100644
                  hlsl_error(ctx, &@2, VKD3D_SHADER_ERROR_HLSL_INVALID_MODIFIER,
                          "Modifiers are not allowed on casts.");
  
-diff --git a/libs/vkd3d/libs/vkd3d-shader/vkd3d_shader_private.h b/libs/vkd3d/libs/vkd3d-shader/vkd3d_shader_private.h
-index 7a57fb9fc44..b77f2c8c129 100644
---- a/libs/vkd3d/libs/vkd3d-shader/vkd3d_shader_private.h
-+++ b/libs/vkd3d/libs/vkd3d-shader/vkd3d_shader_private.h
-@@ -1706,6 +1706,7 @@ struct vsir_compile_info
-     uint32_t double_as_float_alias : 1;
-     uint32_t const_global_uniforms : 1;
-     uint32_t allow_half_globals : 1;
-+    uint32_t target_functions : 1;
-     uint32_t fragment_origin_lower_left : 1;
-     uint32_t feature_int64 : 1;
-     uint32_t feature_float64 : 1;
-diff --git a/libs/vkd3d/libs/vkd3d-utils/vkd3d_utils_main.c b/libs/vkd3d/libs/vkd3d-utils/vkd3d_utils_main.c
-index 7852e34815f..5da6ab84070 100644
---- a/libs/vkd3d/libs/vkd3d-utils/vkd3d_utils_main.c
-+++ b/libs/vkd3d/libs/vkd3d-utils/vkd3d_utils_main.c
-@@ -478,6 +478,9 @@ HRESULT WINAPI D3DCompile2VKD3D(const void *data, SIZE_T data_size, const char *
-     else if (compiler_version >= 37)
-         option->value = VKD3D_SHADER_COMPILE_OPTION_CONST_GLOBAL_UNIFORMS;
- 
-+    if (compiler_version <= 36)
-+        option->value |= VKD3D_SHADER_COMPILE_OPTION_BACKCOMPAT_TARGET_FUNCTIONS;
-+
-     if (effect_flags & D3DCOMPILE_EFFECT_CHILD_EFFECT)
-     {
-         option = &options[compile_info.option_count++];
 diff --git a/libs/vkd3d/libs/vkd3d-shader/ir.c b/libs/vkd3d/libs/vkd3d-shader/ir.c
-index c8f8b8b7478..4145e44d3fc 100644
+index 5358cee..ea557d3 100644
 --- a/libs/vkd3d/libs/vkd3d-shader/ir.c
 +++ b/libs/vkd3d/libs/vkd3d-shader/ir.c
-@@ -890,6 +890,8 @@ done:
-         vsir->const_global_uniforms = true;
-     if (compatibility_flags & VKD3D_SHADER_COMPILE_OPTION_BACKCOMPAT_ALLOW_HALF_GLOBALS)
+@@ -880,6 +880,8 @@ done:
          vsir->allow_half_globals = true;
+     if (compatibility_flags & VKD3D_SHADER_COMPILE_OPTION_BACKCOMPAT_ALLOW_PACKOFFSET_OVERLAP)
+         vsir->allow_packoffset_overlap = true;
 +    if (compatibility_flags & VKD3D_SHADER_COMPILE_OPTION_BACKCOMPAT_TARGET_FUNCTIONS)
 +        vsir->target_functions = true;
  
      if (features & VKD3D_SHADER_COMPILE_OPTION_FEATURE_INT64)
          vsir->feature_int64 = true;
+diff --git a/libs/vkd3d/libs/vkd3d-shader/vkd3d_shader_private.h b/libs/vkd3d/libs/vkd3d-shader/vkd3d_shader_private.h
+index 604119b..af08fec 100644
+--- a/libs/vkd3d/libs/vkd3d-shader/vkd3d_shader_private.h
++++ b/libs/vkd3d/libs/vkd3d-shader/vkd3d_shader_private.h
+@@ -1705,6 +1705,7 @@ struct vsir_compile_info
+     uint32_t const_global_uniforms : 1;
+     uint32_t allow_half_globals : 1;
+     uint32_t allow_packoffset_overlap : 1;
++    uint32_t target_functions : 1;
+     uint32_t fragment_origin_lower_left : 1;
+     uint32_t feature_int64 : 1;
+     uint32_t feature_float64 : 1;
+diff --git a/libs/vkd3d/libs/vkd3d-utils/vkd3d_utils_main.c b/libs/vkd3d/libs/vkd3d-utils/vkd3d_utils_main.c
+index 18eb4c3..3b7c42f 100644
+--- a/libs/vkd3d/libs/vkd3d-utils/vkd3d_utils_main.c
++++ b/libs/vkd3d/libs/vkd3d-utils/vkd3d_utils_main.c
+@@ -495,6 +495,8 @@ HRESULT WINAPI D3DCompile2VKD3D(const void *data, SIZE_T data_size, const char *
+ 
+     if (compiler_version < 37)
+         option->value |= VKD3D_SHADER_COMPILE_OPTION_BACKCOMPAT_ALLOW_PACKOFFSET_OVERLAP;
++    if (compiler_version <= 36)
++        option->value |= VKD3D_SHADER_COMPILE_OPTION_BACKCOMPAT_TARGET_FUNCTIONS;
+ 
+     if (effect_flags & D3DCOMPILE_EFFECT_CHILD_EFFECT)
+     {

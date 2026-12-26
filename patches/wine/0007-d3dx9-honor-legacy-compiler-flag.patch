@@ -6,12 +6,12 @@ flag. Ignoring it rejects the game's legacy function target qualifiers.
 Use vkd3d's existing compiler-version entry point and remove the D3DX-only
 flag before compiling. Ordinary calls retain their SDK-specific behavior.
 
-Based on Wine 9f8c4ae4d35. Native D3DX43 passes all 34 profile cases with
+Based on Wine 6a4bd25b. Native D3DX43 passes all 34 profile cases with
 the legacy flag; Wine before this change fails 24 of them. Run
 ./src/shell/tools/probes/smoke-shaders.sh for the legacy and modern paths.
 
 diff --git a/dlls/d3dx9_36/shader.c b/dlls/d3dx9_36/shader.c
-index c82478ad0c9..602beca9939 100644
+index b2d75a1..1cd9bf6 100644
 --- a/dlls/d3dx9_36/shader.c
 +++ b/dlls/d3dx9_36/shader.c
 @@ -447,6 +447,7 @@ HRESULT WINAPI D3DXCompileShader(const char *data, UINT length, const D3DXMACRO
@@ -62,7 +62,7 @@ index c82478ad0c9..602beca9939 100644
      if (SUCCEEDED(hr) && constant_table)
      {
 diff --git a/dlls/d3dx9_42/Makefile.in b/dlls/d3dx9_42/Makefile.in
-index 8f865315e61..ebf4f1b5052 100644
+index 8f86531..ebf4f1b 100644
 --- a/dlls/d3dx9_42/Makefile.in
 +++ b/dlls/d3dx9_42/Makefile.in
 @@ -1,7 +1,7 @@
@@ -75,7 +75,7 @@ index 8f865315e61..ebf4f1b5052 100644
  DELAYIMPORTS = windowscodecs
  
 diff --git a/dlls/d3dx9_43/Makefile.in b/dlls/d3dx9_43/Makefile.in
-index b9984e5f4fc..7ec52c0ec1e 100644
+index b9984e5..7ec52c0 100644
 --- a/dlls/d3dx9_43/Makefile.in
 +++ b/dlls/d3dx9_43/Makefile.in
 @@ -1,7 +1,7 @@

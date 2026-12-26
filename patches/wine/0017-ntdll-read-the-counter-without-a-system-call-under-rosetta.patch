@@ -13,10 +13,12 @@ as before to within about 200 ns, which tests/qpc-counter.c checks.
 The Unix side checks that it runs under Rosetta and measures the rate, and if anything
 looks different the counter takes the old path. The PE side compares the two once a
 second, so that it follows the system counter after the Mac has slept, and only ever
-moves forward. This is for 64-bit programs only. WINE_QPC_NO_TSC=1 turns this off.
+moves forward. This is for 64-bit programs only, and excludes arm64ec builds,
+which define __x86_64__ without the rdtsc builtin and take the old path.
+WINE_QPC_NO_TSC=1 turns this off.
 
 Taken from the Trackmania (2020) macOS port by V-Roman-V (MIT), where it was
-written against Wine 11.17, and rebased onto Wine 9f8c4ae4d35 (11.22).
+written against Wine 11.17, and rebased onto Wine 6a4bd25b (11.23).
 
 diff --git a/dlls/ntdll/time.c b/dlls/ntdll/time.c
 index 5a96a1e..0605864 100644
@@ -26,7 +28,7 @@ index 5a96a1e..0605864 100644
      return ret;
  }
  
-+#ifdef __x86_64__
++#if defined(__x86_64__) && !defined(__arm64ec__)
 +
 +#define TSC_CHECK_INTERVAL 1000000000  /* in TSC counts, which are nanoseconds */
 +#define TSC_MAX_ERROR      10000       /* in 100 ns ticks */
@@ -79,17 +81,17 @@ index 5a96a1e..0605864 100644
   */
  BOOL WINAPI DECLSPEC_HOTPATCH RtlQueryPerformanceCounter( LARGE_INTEGER *counter )
  {
-+#ifdef __x86_64__
++#if defined(__x86_64__) && !defined(__arm64ec__)
 +    if (tsc_counter( counter )) return TRUE;
 +#endif
      NtQueryPerformanceCounter( counter, NULL );
      return TRUE;
  }
 diff --git a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
-index 43f8f7b..d81e0b3 100644
+index 64be334..de82ba7 100644
 --- a/dlls/ntdll/unix/loader.c
 +++ b/dlls/ntdll/unix/loader.c
-@@ -1014,6 +1014,7 @@ static const unixlib_entry_t unix_call_funcs[] =
+@@ -1029,6 +1029,7 @@ static const unixlib_entry_t unix_call_funcs[] =
      unixcall_wine_server_handle_to_fd,
      unixcall_wine_spawnvp,
      system_time_precise,
@@ -97,7 +99,7 @@ index 43f8f7b..d81e0b3 100644
  };
  
  
-@@ -1032,6 +1033,7 @@ const unixlib_entry_t unix_call_wow64_funcs[] =
+@@ -1047,6 +1048,7 @@ const unixlib_entry_t unix_call_wow64_funcs[] =
      wow64_wine_server_handle_to_fd,
      wow64_wine_spawnvp,
      system_time_precise,
@@ -106,18 +108,18 @@ index 43f8f7b..d81e0b3 100644
  
  #endif  /* _WIN64 */
 diff --git a/dlls/ntdll/unix/sync.c b/dlls/ntdll/unix/sync.c
-index 7ca89e4..112a43a 100644
+index d1f2aa3..e7b1678 100644
 --- a/dlls/ntdll/unix/sync.c
 +++ b/dlls/ntdll/unix/sync.c
-@@ -56,6 +56,7 @@
- #include <time.h>
+@@ -57,6 +57,7 @@
  #ifdef __APPLE__
  # include <mach/mach_time.h>
+ # include <mach/mach_traps.h>
 +# include <sys/sysctl.h>
  #endif
  #ifdef HAVE_KQUEUE
  # include <sys/event.h>
-@@ -2626,6 +2627,45 @@ ULONG WINAPI NtGetTickCount(void)
+@@ -2632,6 +2633,45 @@ ULONG WINAPI NtGetTickCount(void)
  /******************************************************************************
   *              RtlGetSystemTimePrecise (NTDLL.@)
   */
@@ -164,7 +166,7 @@ index 7ca89e4..112a43a 100644
  {
      LONGLONG *ret = args;
 diff --git a/dlls/ntdll/unix/unix_private.h b/dlls/ntdll/unix/unix_private.h
-index 6744bea..3d1fd6f 100644
+index 18104aa..fe00781 100644
 --- a/dlls/ntdll/unix/unix_private.h
 +++ b/dlls/ntdll/unix/unix_private.h
 @@ -306,6 +306,7 @@ extern NTSTATUS get_thread_context( HANDLE handle, void *context, BOOL *self, US

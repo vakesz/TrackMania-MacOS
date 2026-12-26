@@ -24,10 +24,10 @@ are not changed. smoke-app-bundles.sh checks a 32-bit and a 64-bit parent and
 child, and a stale bundle.
 
 diff --git a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
-index d81e0b3..17d63ce 100644
+index de82ba7..25400b2 100644
 --- a/dlls/ntdll/unix/loader.c
 +++ b/dlls/ntdll/unix/loader.c
-@@ -438,11 +438,73 @@ char *get_alternate_wineloader( WORD machine )
+@@ -446,11 +446,73 @@ char *get_alternate_wineloader( WORD machine )
  }
  
  
@@ -102,7 +102,7 @@ index d81e0b3..17d63ce 100644
      /* Opt-in cooperative translation. The final loader receives NOEXEC from
       * loader_exec(), so the handshake below does not re-enter this wrapper.
       * An alternate loader may not exist; let loader_exec try its next path. */
-@@ -479,16 +541,16 @@ static void preloader_exec( char **argv )
+@@ -494,16 +556,16 @@ static void preloader_exec( char **argv )
  }
  
  /* exec the appropriate wine loader for the specified machine */
@@ -122,7 +122,7 @@ index d81e0b3..17d63ce 100644
      return STATUS_INVALID_IMAGE_FORMAT;
  }
  
-@@ -497,11 +559,28 @@ static NTSTATUS loader_exec( char **argv, WORD machine )
+@@ -512,11 +574,28 @@ static NTSTATUS loader_exec( char **argv, WORD machine )
   *           exec_wineloader
   *
   * argv[0] and argv[1] must be reserved for the preloader and loader respectively.
@@ -153,7 +153,7 @@ index d81e0b3..17d63ce 100644
  
      if (pe_info->image_flags & IMAGE_FLAGS_ComPlusNativeReady)
          machine = is_machine_64bit( native_machine ) ? IMAGE_FILE_MACHINE_AMD64 : native_machine;
-@@ -518,7 +597,7 @@ NTSTATUS exec_wineloader( char **argv, int socketfd, const struct pe_image_info
+@@ -533,7 +612,7 @@ NTSTATUS exec_wineloader( char **argv, int socketfd, const struct pe_image_info
          putenv( preloader_reserve );
      }
  
@@ -162,7 +162,7 @@ index d81e0b3..17d63ce 100644
  }
  
  
-@@ -2031,7 +2110,7 @@ static void reexec_loader( int argc, char *argv[], char *extra_arg )
+@@ -2046,7 +2125,7 @@ static void reexec_loader( int argc, char *argv[], char *extra_arg )
      /* default to 32-bit loader to support 32-bit prefixes */
      if (machine == IMAGE_FILE_MACHINE_AMD64) machine = IMAGE_FILE_MACHINE_I386;
  
@@ -185,7 +185,7 @@ index 1d10948..25aa74b 100644
          }
  
 diff --git a/dlls/ntdll/unix/unix_private.h b/dlls/ntdll/unix/unix_private.h
-index 3d1fd6f..a1a5110 100644
+index fe00781..023195a 100644
 --- a/dlls/ntdll/unix/unix_private.h
 +++ b/dlls/ntdll/unix/unix_private.h
 @@ -244,7 +244,8 @@ extern void *create_startup_info( const UNICODE_STRING *nt_image, ULONG process_

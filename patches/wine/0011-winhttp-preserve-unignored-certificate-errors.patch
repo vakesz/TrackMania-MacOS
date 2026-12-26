@@ -1,6 +1,6 @@
 Subject: winhttp: Preserve unignored certificate errors and isolate pooled policies.
 
-Based on Wine 9f8c4ae4d35c7ff4153267aba9618c026f5f5583, after 0010.
+Based on Wine 6a4bd25bb98dd0a840bef4a5ee8e8f4e07f3a987, after 0010.
 
 Mask only the categories explicitly ignored by the request before choosing an
 error. Keep the original certificate chain intact for SSL policy and callers.
@@ -23,9 +23,11 @@ If the final server certificate lookup fails, clear request->netconn before
 releasing the connection so request cleanup cannot release a dangling pointer.
 
 diff --git a/dlls/winhttp/net.c b/dlls/winhttp/net.c
+index 0cf03e8..b755cd6 100644
 --- a/dlls/winhttp/net.c
 +++ b/dlls/winhttp/net.c
-@@ -102,54 +102,31 @@
+@@ -101,55 +101,32 @@ static DWORD netconn_verify_cert( PCCERT_CONTEXT cert, WCHAR *server, DWORD secu
+                                    NULL, &chain );
      if (ret)
      {
 -        if (chain->TrustStatus.dwErrorStatus)
@@ -34,7 +36,8 @@ diff --git a/dlls/winhttp/net.c b/dlls/winhttp/net.c
 -                CERT_TRUST_IS_NOT_TIME_VALID |
 -                CERT_TRUST_IS_UNTRUSTED_ROOT |
 -                CERT_TRUST_IS_NOT_VALID_FOR_USAGE;
--
++        DWORD errors = chain->TrustStatus.dwErrorStatus;
+ 
 -            if (chain->TrustStatus.dwErrorStatus & CERT_TRUST_IS_NOT_TIME_VALID)
 -            {
 -                if (!(security_flags & SECURITY_FLAG_IGNORE_CERT_DATE_INVALID))
@@ -64,8 +67,6 @@ diff --git a/dlls/winhttp/net.c b/dlls/winhttp/net.c
 -            else if (chain->TrustStatus.dwErrorStatus & ~supportedErrors)
 -                err = ERROR_WINHTTP_SECURE_INVALID_CERT;
 -        }
-+        DWORD errors = chain->TrustStatus.dwErrorStatus;
-+
 +        if (security_flags & SECURITY_FLAG_IGNORE_CERT_DATE_INVALID)
 +            errors &= ~CERT_TRUST_IS_NOT_TIME_VALID;
 +        if (security_flags & SECURITY_FLAG_IGNORE_UNKNOWN_CA)
@@ -102,7 +103,7 @@ diff --git a/dlls/winhttp/net.c b/dlls/winhttp/net.c
              sslExtraPolicyPara.cbSize = sizeof(sslExtraPolicyPara);
              sslExtraPolicyPara.dwAuthType = AUTHTYPE_SERVER;
              sslExtraPolicyPara.pwszServerName = server;
-@@ -158,12 +135,14 @@
+@@ -158,12 +135,14 @@ static DWORD netconn_verify_cert( PCCERT_CONTEXT cert, WCHAR *server, DWORD secu
              policyPara.dwFlags = 0;
              policyPara.pvExtraPolicyPara = &sslExtraPolicyPara;
              ret = CertVerifyCertificateChainPolicy( CERT_CHAIN_POLICY_SSL,
@@ -119,25 +120,20 @@ diff --git a/dlls/winhttp/net.c b/dlls/winhttp/net.c
              {
                  if (policyStatus.dwError == CERT_E_CN_NO_MATCH)
                      err = ERROR_WINHTTP_SECURE_CERT_CN_INVALID;
-@@ -447,3 +426,5 @@
+@@ -445,6 +424,8 @@ DWORD netconn_secure_connect( struct netconn *conn, WCHAR *hostname, DWORD secur
+ 
+     TRACE("established SSL connection\n");
      conn->secure = TRUE;
 +    conn->security_flags = security_flags;
 +    conn->check_revocation = check_revocation;
      conn->ssl_ctx = ctx;
      return ERROR_SUCCESS;
-diff --git a/dlls/winhttp/winhttp_private.h b/dlls/winhttp/winhttp_private.h
---- a/dlls/winhttp/winhttp_private.h
-+++ b/dlls/winhttp/winhttp_private.h
-@@ -109,3 +109,5 @@
-     BOOL secure; /* SSL active on connection? */
-+    DWORD security_flags;
-+    BOOL check_revocation;
-     struct hostdata *host;
-     ULONGLONG keep_until;
+ }
 diff --git a/dlls/winhttp/request.c b/dlls/winhttp/request.c
+index bb4f81b..d63e871 100644
 --- a/dlls/winhttp/request.c
 +++ b/dlls/winhttp/request.c
-@@ -2045,6 +2045,13 @@
+@@ -2035,6 +2035,13 @@ static DWORD open_connection( struct request *request )
      INTERNET_PORT port;
      DWORD ret, len;
  
@@ -151,7 +147,7 @@ diff --git a/dlls/winhttp/request.c b/dlls/winhttp/request.c
      if (request->netconn) goto done;
  
      connect = request->connect;
-@@ -2097,8 +2104,10 @@
+@@ -2087,8 +2094,10 @@ static DWORD open_connection( struct request *request )
          LeaveCriticalSection( &connection_pool_cs );
          if (!netconn) break;
  
@@ -164,7 +160,7 @@ diff --git a/dlls/winhttp/request.c b/dlls/winhttp/request.c
          netconn_release( netconn );
          netconn = NULL;
      }
-@@ -2209,6 +2218,7 @@
+@@ -2199,6 +2208,7 @@ static DWORD open_connection( struct request *request )
      if (netconn->secure && !(request->server_cert = netconn_get_certificate( netconn )))
      {
          free( addressW );
@@ -172,3 +168,16 @@ diff --git a/dlls/winhttp/request.c b/dlls/winhttp/request.c
          netconn_release( netconn );
          return ERROR_WINHTTP_SECURE_FAILURE;
      }
+diff --git a/dlls/winhttp/winhttp_private.h b/dlls/winhttp/winhttp_private.h
+index 61601c7..155427f 100644
+--- a/dlls/winhttp/winhttp_private.h
++++ b/dlls/winhttp/winhttp_private.h
+@@ -107,6 +107,8 @@ struct netconn
+     int socket;
+     struct sockaddr_storage sockaddr;
+     BOOL secure; /* SSL active on connection? */
++    DWORD security_flags;
++    BOOL check_revocation;
+     struct hostdata *host;
+     ULONGLONG keep_until;
+     CtxtHandle ssl_ctx;

@@ -46,6 +46,9 @@ description: Checklist for adding a game title to the TrackMania Mac hub or chan
    - `game-system-config` comes from `game_system_config`;
    - `track-pack` comes from `track_pack`;
    - `source-download` comes from `source_url` on a `disk-image` or `archive` title;
+   - `ubisoft-connect` comes from installer kind `ubisoft-connect`;
+   - `openplanet` comes from `openplanet`;
+   - `wine-fast-paths` comes from `wine_fast_paths`;
    - `system-config` (seeding the runtime's Forever-format `Default.SystemConfig.Gbx` into `user_subdir`) comes from `game_exe` `TmForever.exe`.
 
    Never branch on a title id in shell or Python. `tests/test_titles.py::TitleConditionalTests` fails on `TRACKMANIA_MAC_TITLE = ...`, `title.id == ...` and similar checks outside the legacy shims it lists. Add a registry fact or a component instead.

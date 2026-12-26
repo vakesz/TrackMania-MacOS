@@ -4,10 +4,7 @@ import XCTest
 @MainActor
 final class SelectionRestoreTests: XCTestCase {
     private func suite() throws -> UserDefaults {
-        let name = "SelectionRestoreTests-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-        addTeardownBlock { defaults.removePersistentDomain(forName: name) }
-        return defaults
+        try temporaryDefaults()
     }
 
     private func snapshot() -> HubSnapshot {

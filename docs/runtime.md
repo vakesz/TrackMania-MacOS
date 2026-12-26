@@ -11,7 +11,7 @@ order to the exact revisions in `config/sources.json`.
 
 | Patch | Purpose | Regression coverage |
 | --- | --- | --- |
-| Wine 0001 | Lower legacy `texm3x3` instructions without changing eye-vector magnitude | No automated test; Wine GPU path still needs qualification |
+| Wine 0001 | Lower the legacy `texm3x3vspec` instruction without changing eye-vector magnitude (Wine 11.23 lowers `texm3x3pad` and `texm3x3tex` itself) | No automated test; Wine GPU path still needs qualification |
 | Wine 0002 | Isolate multimedia timer state from the shared winmm lock | Direct multimedia-timer concurrency, reentry, cancellation and restart probe |
 | Wine 0005 | Avoid a wineserver round trip for empty alertable yields on Darwin while preserving APC delivery | 32-bit and 64-bit alertable-wait probes |
 | Wine 0006 | Accept legacy HLSL function targets used by Nations Forever materials | Shader probes |
@@ -75,6 +75,46 @@ maps the title's game executable and `TMLoader.exe` to the game's app name, the
 settings launcher to that name followed by " Launcher", and, for Ubisoft Connect titles,
 `upc.exe`, `ubisoftconnect.exe` and `ubisoftgamelauncher.exe` to "Ubisoft
 Connect". Other programs keep the name "wine".
+
+## Native ARM64 (not used yet)
+
+The shipped runtime runs under Rosetta. Apple's documentation keeps general Rosetta
+support through macOS 27; from macOS 28 only a subset stays, for older unmaintained
+games that rely on Intel-based frameworks. Apple doesn't say whether Wine counts. The
+plan is in [issue 80](https://github.com/vakesz/TrackMania-MacOS/issues/80).
+
+Wine 11.23 supports ARM64 macOS. With all patches in `patches/wine/` it builds for an
+`aarch64` host with `i386` and `aarch64` PE code, using Homebrew's LLVM and MinGW. No game
+has run on it yet:
+
+- **Signing.** Wine must map memory below 4 GB, which macOS allows an ARM64 process
+  only with the restricted entitlement `com.apple.developer.cross-architecture-support`
+  and a matching provisioning profile. Without them the kernel kills the signed loader
+  (exit 137), and a loader without the entitlement can't map the shared user data at
+  `0x7ffe0000` (`c0000017`). Xcode 27.3 lists the capability for paid developer teams,
+  including Developer ID distribution, with no separate approval.
+- **Translation.** FEX replaces Rosetta for the games' x86 code. Its exact x87 mode
+  gives PC24 results but is slow. Its fast mode (`FEX_X87REDUCEDPRECISION=1`) computes
+  in 53 bits whatever the control word says, so physics would differ.
+
+Measured on an M1 Pro with macOS 27.3.1, with the same x86-64 machine code (the loops of
+`tests/x87-bench.c`) in every row. FEX 2612.1 ran in a Linux VM with TSO emulation off:
+
+| ns per iteration | mat4, PC24 | sprite, PC24 | integer | PC24 result |
+| --- | --- | --- | --- | --- |
+| Stock Rosetta | 7900 | 2650 | 3.3 | reference |
+| x87sidecar with our patches | 870 | 74 | 3.3 | same |
+| FEX, exact | 2000 | 680 | 2.3 | same |
+| FEX, fast | 160 | 31 | 2.4 | different |
+| FEX, fast, rounding to 24 bits | 160 | 31 | 2.3 | same |
+
+The last row is a prototype that rounds every add, subtract, multiply, divide and square
+root to single precision. It matched stock Rosetta in 2.4 million random operations on
+values of ordinary size, and differed where results overflow or underflow a 32-bit
+float. It also ignores the control word, so it is wrong in PC53. A usable patch needs
+both, as x87sidecar 0001 and 0004 do.
+
+Patches 0008, 0013 and 0017 exist only for Rosetta.
 
 ## Numeric limits
 

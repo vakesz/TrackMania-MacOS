@@ -14,7 +14,7 @@ any value, keeps the far jmp there too. TrackMania Mac sets it for titles that
 don't opt in to these paths.
 
 Taken from the Trackmania (2020) macOS port by V-Roman-V (MIT), where it was
-written against Wine 11.17, and rebased onto Wine 9f8c4ae4d35 (11.22).
+written against Wine 11.17, and rebased onto Wine 6a4bd25b (11.23).
 
 diff --git a/dlls/wow64cpu/cpu.c b/dlls/wow64cpu/cpu.c
 index 3d73ff3..03e9002 100644

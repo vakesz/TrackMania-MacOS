@@ -14,15 +14,15 @@ There is no switch: windows drawn by their own process take the old path, and
 only drawing on another process's window changes.
 
 Taken from the Trackmania (2020) macOS port by V-Roman-V (MIT), where it was
-written against Wine 11.17, and rebased onto Wine 9f8c4ae4d35 (11.22). Wine 11.22 moved the
+written against Wine 11.17, and rebased onto Wine 6a4bd25b (11.23). Wine 11.22 moved the
 surface size into window_surface_funcs, so the rebase sets .size there instead of
 passing it to window_surface_create().
 
 diff --git a/dlls/win32u/dce.c b/dlls/win32u/dce.c
-index 67d3dc8..88f86f6 100644
+index 0aa02b3..bb2f787 100644
 --- a/dlls/win32u/dce.c
 +++ b/dlls/win32u/dce.c
-@@ -809,6 +809,225 @@ static void dump_rdw_flags(UINT flags)
+@@ -812,6 +812,225 @@ static void dump_rdw_flags(UINT flags)
  #undef RDW_FLAGS
  }
  
@@ -248,15 +248,15 @@ index 67d3dc8..88f86f6 100644
  /***********************************************************************
   *           update_visible_region
   *
-@@ -877,6 +1096,7 @@ static void update_visible_region( struct dce *dce )
+@@ -878,6 +1097,7 @@ static void update_visible_region( struct dce *dce )
              if (surface) window_surface_add_ref( surface );
              release_win_ptr( win );
          }
 +        else if (win == WND_OTHER_PROCESS) surface = get_remote_surface( top_win, &top_rect );
      }
  
-     if (!surface) SetRectEmpty( &top_rect );
-@@ -1253,6 +1473,7 @@ static INT release_dc( HWND hwnd, HDC hdc, BOOL end_paint )
+     if (surface)
+@@ -1272,6 +1492,7 @@ static INT release_dc( HWND hwnd, HDC hdc, BOOL end_paint )
      user_unlock();
  
      release_opengl_drawables( &drawables );
@@ -265,10 +265,10 @@ index 67d3dc8..88f86f6 100644
  }
  
 diff --git a/dlls/win32u/message.c b/dlls/win32u/message.c
-index de1a484..a38bc9f 100644
+index b6abebb..67fdd5b 100644
 --- a/dlls/win32u/message.c
 +++ b/dlls/win32u/message.c
-@@ -2195,6 +2195,8 @@ static LRESULT handle_internal_message( HWND hwnd, UINT msg, WPARAM wparam, LPAR
+@@ -2193,6 +2193,8 @@ static LRESULT handle_internal_message( HWND hwnd, UINT msg, WPARAM wparam, LPAR
      case WM_WINE_SETPARENT:
          if (is_desktop_window( hwnd )) return 0;
          return HandleToUlong( NtUserSetParent( hwnd, UlongToHandle(wparam) ));
@@ -278,11 +278,11 @@ index de1a484..a38bc9f 100644
          return set_window_long( hwnd, (short)LOWORD(wparam), HIWORD(wparam), lparam, FALSE );
      case WM_WINE_SETSTYLE:
 diff --git a/dlls/win32u/win32u_private.h b/dlls/win32u/win32u_private.h
-index 4f3eea7..c9eaa12 100644
+index d2ddf12..c90dc82 100644
 --- a/dlls/win32u/win32u_private.h
 +++ b/dlls/win32u/win32u_private.h
 @@ -50,6 +50,7 @@ extern void create_window_surface( HWND hwnd, BOOL create_layered, const RECT *s
- extern struct window_surface *get_driver_window_surface( struct window_surface *surface, struct ratio monitor_dpi );
+ extern struct window_surface *get_driver_window_surface( struct window_surface *surface, struct ratio scale );
  extern void erase_now( HWND hwnd, UINT rdw_flags );
  extern void flush_window_surfaces( BOOL idle );
 +extern LRESULT remote_surface_update( HWND hwnd, HANDLE section );
@@ -290,12 +290,12 @@ index 4f3eea7..c9eaa12 100644
  extern void move_window_bits_surface( HWND hwnd, const RECT *window_rect, struct window_surface *old_surface,
                                        const RECT *old_visible_rect, const RECT *valid_rects );
 diff --git a/include/ntuser.h b/include/ntuser.h
-index ad0eccb..4c24611 100644
+index 85cbf2b..ae86717 100644
 --- a/include/ntuser.h
 +++ b/include/ntuser.h
-@@ -643,6 +643,7 @@ enum wine_internal_message
-     WM_WINE_SWAPCHAIN_PRESENT,
+@@ -644,6 +644,7 @@ enum wine_internal_message
      WM_WINE_SWAPCHAIN_DESTROY,
+     WM_WINE_SWAPCHAIN_INVALIDATE,
      WM_WINE_SETPIXELFORMAT,
 +    WM_WINE_REMOTE_SURFACE,
      WM_WINE_FIRST_DRIVER_MSG = 0x80001000,  /* range of messages reserved for the USER driver */

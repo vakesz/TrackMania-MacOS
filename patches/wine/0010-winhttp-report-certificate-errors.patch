@@ -1,6 +1,6 @@
 Subject: winhttp: Report certificate rejection reasons without weakening validation.
 
-Based on Wine 9f8c4ae4d35c7ff4153267aba9618c026f5f5583.
+Based on Wine 6a4bd25bb98dd0a840bef4a5ee8e8f4e07f3a987.
 
 The runtime 0.2 scratch tests reject untrusted, expired and hostname-mismatched
 certificates, but report ERROR_WINHTTP_SECURE_CHANNEL_ERROR without a certificate
@@ -35,7 +35,7 @@ allocation failures and the remaining certificate-error categories still need
 runtime coverage and native Windows comparison.
 
 diff --git a/dlls/winhttp/net.c b/dlls/winhttp/net.c
-index 05922ac..58dbef5 100644
+index fd35ca2..0cf03e8 100644
 --- a/dlls/winhttp/net.c
 +++ b/dlls/winhttp/net.c
 @@ -369,7 +369,7 @@ DWORD netconn_secure_connect( struct netconn *conn, WCHAR *hostname, DWORD secur
@@ -70,10 +70,10 @@ index 05922ac..58dbef5 100644
  
  
 diff --git a/dlls/winhttp/request.c b/dlls/winhttp/request.c
-index 1691d05..0633b8f 100644
+index 7a9a490..bb4f81b 100644
 --- a/dlls/winhttp/request.c
 +++ b/dlls/winhttp/request.c
-@@ -2012,6 +2012,29 @@ static int get_receive_response_timeout( struct request *request )
+@@ -2002,6 +2002,29 @@ static int get_receive_response_timeout( struct request *request )
      return request->receive_response_timeout;
  }
  
@@ -103,7 +103,7 @@ index 1691d05..0633b8f 100644
  static DWORD open_connection( struct request *request )
  {
      BOOL is_secure = request->hdr.flags & WINHTTP_FLAG_SECURE;
-@@ -2147,15 +2170,29 @@ static DWORD open_connection( struct request *request )
+@@ -2137,15 +2160,29 @@ static DWORD open_connection( struct request *request )
              CertFreeCertificateContext( request->server_cert );
              request->server_cert = NULL;
  

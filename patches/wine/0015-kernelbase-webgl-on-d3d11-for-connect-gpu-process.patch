@@ -10,10 +10,10 @@ There is no switch: it changes nothing but the command line of a process named
 UplayWebCore.exe started with --type=gpu-process and the SwiftShader switch.
 
 Taken from the Trackmania (2020) macOS port by V-Roman-V (MIT), where it was
-written against Wine 11.17, and rebased onto Wine 9f8c4ae4d35 (11.22).
+written against Wine 11.17, and rebased onto Wine 6a4bd25b (11.23).
 
 diff --git a/dlls/kernelbase/process.c b/dlls/kernelbase/process.c
-index c58e977..849c89f 100644
+index 22ca5ba..d2fe239 100644
 --- a/dlls/kernelbase/process.c
 +++ b/dlls/kernelbase/process.c
 @@ -520,6 +520,37 @@ done:

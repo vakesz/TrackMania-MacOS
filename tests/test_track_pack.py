@@ -386,15 +386,21 @@ class TrackPackTests(unittest.TestCase):
     def test_never_replaces_a_name_that_appears_after_the_listing(self):
         self.link()
         dest = self.dest.resolve()
-        writer = track_pack._Writer(dest)
-        writer._listed(dest)
-        (dest / "A.challenge.gbx").write_bytes(b"mine")
         self.pack([entry("Downloaded/a.Challenge.Gbx", b"new")])
-        with zipfile.ZipFile(self.archive) as opened:
-            (member,) = archives.zip_entries(opened, "Track pack")
-            self.assertFalse(writer.write("a.Challenge.Gbx", member))
-        self.assertEqual(os.listdir(dest), ["A.challenge.gbx"])
-        self.assertEqual((dest / "A.challenge.gbx").read_bytes(), b"mine")
+        spellings = ["a.Challenge.Gbx"]
+        if (dest.parent / dest.name.swapcase()).exists():
+            spellings.append("A.challenge.gbx")  # The same file, as this volume ignores case.
+        for spelling in spellings:
+            with self.subTest(spelling=spelling):
+                writer = track_pack._Writer(dest)
+                writer._listed(dest)
+                (dest / spelling).write_bytes(b"mine")
+                with zipfile.ZipFile(self.archive) as opened:
+                    (member,) = archives.zip_entries(opened, "Track pack")
+                    self.assertFalse(writer.write("a.Challenge.Gbx", member))
+                self.assertEqual(os.listdir(dest), [spelling])
+                self.assertEqual((dest / spelling).read_bytes(), b"mine")
+                (dest / spelling).unlink()
 
     def test_skips_a_name_too_long_for_the_volume(self):
         long_file = "x" * 300 + ".Challenge.Gbx"

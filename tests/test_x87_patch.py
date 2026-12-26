@@ -19,6 +19,8 @@ import sys
 import tempfile
 import unittest
 
+from hang_guard import SUBPROCESS_TIMEOUT
+
 
 ROOT = Path(__file__).resolve().parents[1]
 REVISION = "052944fc613e187f5e238bfa362b411787045d6b"
@@ -747,7 +749,7 @@ class X87PatchTests(unittest.TestCase):
                 env={**env, "X87_PC24_ERROR_TERM": switch},
                 check=True,
                 stdout=subprocess.PIPE,
-                timeout=60,
+                timeout=SUBPROCESS_TIMEOUT,
             ).stdout
             for switch in ("0", "1")
         ]

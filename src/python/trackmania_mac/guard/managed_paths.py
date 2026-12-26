@@ -8,6 +8,7 @@ import json
 import os
 import pwd
 import re
+import stat
 from pathlib import Path
 import sys
 import unicodedata
@@ -87,10 +88,10 @@ def _current_title(explicit=None):
 
 def _check_owned_directory(path):
     """A prefix another account controls is not managed by this one."""
-    stat = path.stat()
-    if stat.st_uid != os.getuid():
+    info = path.stat()
+    if info.st_uid != os.getuid():
         raise ValueError(
-            f"Prefix {path} is owned by uid {stat.st_uid}; refusing to treat it as managed"
+            f"Prefix {path} is owned by uid {info.st_uid}; refusing to treat it as managed"
         )
 
 
@@ -536,6 +537,11 @@ def check_uninstall(prefix, userdata, title=None):
     return prefix
 
 
+# Bounds on the save tree check_prefix_saves walks; beyond them it refuses.
+MAX_SAVE_DEPTH = 32
+MAX_SAVE_ENTRIES = 200_000
+
+
 def check_prefix_saves(prefix):
     """Raise unless no user file in PREFIX's Documents would go with it.
 
@@ -543,30 +549,54 @@ def check_prefix_saves(prefix):
     (check_uninstall checks the marker, an uninstall tombstone has none).
     """
     prefix = Path(prefix)
-    max_depth = 32
-    max_entries = 200_000
-    state = {"entries": 0}
+    entries = 0
 
-    def inspect(path, ancestors=(), depth=0):
-        state["entries"] += 1
-        if state["entries"] > max_entries:
+    def count(depth):
+        nonlocal entries
+        entries += 1
+        if entries > MAX_SAVE_ENTRIES:
             raise RuntimeError(
-                f"The save tree is too large to verify safely (>{max_entries}) before removal; "
+                f"The save tree is too large to verify safely (>{MAX_SAVE_ENTRIES}) before removal; "
                 "back up user files manually and remove the prefix yourself"
             )
-        if depth > max_depth:
+        if depth > MAX_SAVE_DEPTH:
             raise RuntimeError(
-                f"The save tree nests deeper than {max_depth} levels; back up user files "
+                f"The save tree nests deeper than {MAX_SAVE_DEPTH} levels; back up user files "
                 "manually before removal"
             )
+
+    def refuse(path):
+        raise ValueError(f"Back up user files before uninstalling: {str(path)!r}")
+
+    def inspect(path, ancestors=(), depth=0):
+        """Check a location that may be a link, already counted."""
         resolved = path.resolve(strict=True)
+        if resolved.is_dir():
+            inspect_folder(path, resolved, ancestors, depth)
+        elif prefix in resolved.parents:
+            refuse(path)
+
+    def inspect_folder(path, resolved, ancestors, depth):
+        """Check what the folder PATH holds; RESOLVED is its real path.
+
+        An entry that is not a link resolves to its name below RESOLVED, so one
+        lstat settles it. Only links need resolving again.
+        """
         if resolved in ancestors:
             raise ValueError(f"Cyclic save location: {str(path)!r}")
-        if resolved.is_dir():
-            for child in path.iterdir():
-                inspect(child, ancestors + (resolved,), depth + 1)
-        elif prefix in resolved.parents:
-            raise ValueError(f"Back up user files before uninstalling: {str(path)!r}")
+        ancestors += (resolved,)
+        depth += 1
+        in_prefix = resolved == prefix or prefix in resolved.parents
+        for child in path.iterdir():
+            count(depth)
+            # lstat below RESOLVED, as resolve() does, so an error names the same path.
+            mode = os.lstat(os.path.join(resolved, child.name)).st_mode
+            if stat.S_ISLNK(mode):
+                inspect(child, ancestors, depth)
+            elif stat.S_ISDIR(mode):
+                inspect_folder(child, resolved / child.name, ancestors, depth)
+            elif in_prefix:
+                refuse(child)
 
     names = save_dir_names()
     checked = set()
@@ -577,12 +607,14 @@ def check_prefix_saves(prefix):
             return
         checked.add(resolved)
         if resolved == prefix or prefix in resolved.parents:
+            count(0)
             inspect(documents)
         else:
             # Outside Documents may contain a save-folder alias back into Wine.
             for name in names:
                 child = documents / name
                 if os.path.lexists(child):
+                    count(0)
                     inspect(child)
 
     for documents in profile_documents(prefix):

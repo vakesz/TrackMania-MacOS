@@ -26,6 +26,7 @@ import time
 
 from trackmania_mac import markers
 from trackmania_mac.guard import operation_guard
+from trackmania_mac.guard.child_wait import ChildWait
 from trackmania_mac.guard.managed_paths import check_prefix, safe_path
 
 
@@ -576,6 +577,7 @@ def _supervise(
     cleanup_timeout,
     interrupted,
     cleanup,
+    waiter,
 ):
     """Follow the native result until the target exits or is redirected.
 
@@ -630,7 +632,12 @@ def _supervise(
             raise ValueError(
                 f"Helper ended with status {host_status} without a final native result"
             )
-        time.sleep(POLL_SECONDS)
+        if running:
+            # The rest of the session: the result's folder, the helper's exit
+            # and a signal each end this wait at once.
+            waiter.wait()
+        else:
+            time.sleep(POLL_SECONDS)
 
 
 def run(
@@ -751,6 +758,7 @@ def run(
                 umask=0o077,
             )
             cleanup = _Cleanup()
+            waiter = ChildWait(helper_host.pid, directory)
             try:
                 return _supervise(
                     helper_host,
@@ -762,8 +770,10 @@ def run(
                     cleanup_timeout,
                     interrupted,
                     cleanup,
+                    waiter,
                 )
             finally:
+                waiter.close()
                 deadline = cleanup.deadline
         finally:
             if deadline is None:

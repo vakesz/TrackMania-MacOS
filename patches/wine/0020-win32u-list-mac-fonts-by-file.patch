@@ -12,11 +12,11 @@ list is empty, read the descriptors as before.
 The files go through the same set, whose order decides which of two equal faces wins. That
 order depends a little on the order of insertion. Core Text sorts the descriptors by family
 and weight, which the URLs do not tell, so insert by PostScript name, which is close: a few
-files can move by a place or so. That can only matter between files that have the same
-family and style, or the same full name and version.
+files can move by a place or so. That can change the face Wine picks when a family has
+several files of the same style, such as the weights of SF Pro Text.
 
-This is on for every title. WINE_FONTS_FROM_DESCRIPTORS (any value) in the environment
-reads the descriptors again.
+WINE_FONTS_FROM_DESCRIPTORS (any value) in the environment reads the descriptors again.
+lib/common.sh sets it for titles without the wine-fast-paths component.
 
 diff --git a/dlls/win32u/freetype.c b/dlls/win32u/freetype.c
 index ce89912..b83ab52 100644

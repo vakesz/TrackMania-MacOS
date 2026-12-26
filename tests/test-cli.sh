@@ -68,8 +68,9 @@ else
     exit "$TRACKMANIA_MAC_TEST_REG_STATUS"
   fi
   printf 'cwd=%s\n' "$PWD" >>"$TRACKMANIA_MAC_TEST_LOG"
-  printf 'fastpaths=%s,%s,%s,%s\n' "${WINEVULKAN_NO_BATCH:-}" "${WINE_QPC_NO_TSC:-}" \
-    "${WINE_MSGWAIT_ASK_SERVER:-}" "${WINE_WOW64_FAR_JMP:-}" >>"$TRACKMANIA_MAC_TEST_LOG"
+  printf 'fastpaths=%s,%s,%s,%s,%s\n' "${WINEVULKAN_NO_BATCH:-}" "${WINE_QPC_NO_TSC:-}" \
+    "${WINE_MSGWAIT_ASK_SERVER:-}" "${WINE_WOW64_FAR_JMP:-}" \
+    "${WINE_FONTS_FROM_DESCRIPTORS:-}" >>"$TRACKMANIA_MAC_TEST_LOG"
   if test -n "${TRACKMANIA_MAC_TEST_LOCKS:-}"; then
     # Which of the session's lock files this Wine process holds open.
     IFS=: read -r -a test_locks <<<"$TRACKMANIA_MAC_TEST_LOCKS"
@@ -319,8 +320,8 @@ grep -Fq 'overrides=d3d9=n;d3dx9_30,d3dx9_31,d3dx9_43,wined3d=b' "$CALL_LOG"
 grep -Fq "sidecar=${FAKE_BIN}/x87sidecar" "$CALL_LOG"
 grep -Fq 'rounding=0,0' "$CALL_LOG"
 # Titles without the wine-fast-paths component run with the runtime's fast paths off.
-grep -Fxq 'fastpaths=1,1,1,1' "$CALL_LOG"
-if grep -vFxq 'fastpaths=1,1,1,1' < <(grep '^fastpaths=' "$CALL_LOG"); then
+grep -Fxq 'fastpaths=1,1,1,1,1' "$CALL_LOG"
+if grep -vFxq 'fastpaths=1,1,1,1,1' < <(grep '^fastpaths=' "$CALL_LOG"); then
   echo 'tmnf ran without the Wine off-switches' >&2; exit 1
 fi
 grep -Fq "dxvk_conf=${PROJECT_DIR}/config/dxvk.conf" "$CALL_LOG"
@@ -907,10 +908,10 @@ grep -Fxq 'server-locks=none' "$CALL_LOG"
 if grep -vFxq -e 'locks=none' -e 'server-locks=none' < <(grep -E '^locks=|^server-locks=' "$CALL_LOG"); then
   echo 'a Wine process of the Connect install held a lock' >&2; exit 1
 fi
-if grep -vFxq 'fastpaths=,,,' < <(grep '^fastpaths=' "$CALL_LOG"); then
+if grep -vFxq 'fastpaths=,,,,' < <(grep '^fastpaths=' "$CALL_LOG"); then
   echo 'a Connect title ran with the older titles Wine off-switches' >&2; exit 1
 fi
-grep -Fxq 'fastpaths=,,,' "$CALL_LOG"
+grep -Fxq 'fastpaths=,,,,' "$CALL_LOG"
 
 # Turning Openplanet off records the choice and removes Openplanet with its own
 # uninstaller, run in place; the marker goes once Openplanet.dll is gone.
@@ -982,7 +983,7 @@ grep -Fxq 'server-locks=none' "$CALL_LOG"
 if grep -vFxq -e 'locks=none' -e 'server-locks=none' < <(grep -E '^locks=|^server-locks=' "$CALL_LOG"); then
   echo 'a Wine process of the Connect session held a lock' >&2; exit 1
 fi
-if grep -vFxq 'fastpaths=,,,' < <(grep '^fastpaths=' "$CALL_LOG"); then
+if grep -vFxq 'fastpaths=,,,,' < <(grep '^fastpaths=' "$CALL_LOG"); then
   echo 'a Connect title ran with the older titles Wine off-switches' >&2; exit 1
 fi
 

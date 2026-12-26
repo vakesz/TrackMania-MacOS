@@ -79,8 +79,8 @@ Connect". Other programs keep the name "wine".
 
 ## Font list
 
-Applies to: every title. Each Wine process that uses fonts lists the macOS fonts when it
-starts. Wine read a Core Text descriptor for every font to learn its file, which takes
+Applies to: `tm-2020`. Each Wine process that uses fonts lists the macOS fonts when it
+starts. Wine reads a Core Text descriptor for every font to learn its file, which takes
 0.15 to 0.3 seconds of CPU time with about 900 fonts. Wine 0020 asks Core Text for the
 files instead, which takes about 10 ms.
 
@@ -88,12 +88,11 @@ When two installed fonts have the same PostScript name, Core Text drops one of t
 the file list does not say which. Wine then reads the descriptors as before, so a Mac with
 duplicate fonts gets the same fonts and no speedup.
 
-This patch is on for every title, unlike the fast paths that only `tm-2020` uses, so
-`lib/common.sh` does not set its off-switch. `WINE_FONTS_FROM_DESCRIPTORS` (any value) in
-the environment turns it off. `smoke-fonts.sh` checks that Wine picks the same face for
-every family both ways. The order in which files load can differ by a place for a few of
-them, which matters only between files with the same family and style, or the same full
-name and version. If the probe reports a difference, that is the first thing to look at.
+A few files can load in a different order. That can change the face Wine picks when a
+family has several files of the same style, such as the weights of SF Pro Text. So
+`lib/common.sh` sets the off-switch, `WINE_FONTS_FROM_DESCRIPTORS` (any value), for titles
+without the `wine_fast_paths` registry flag. `smoke-fonts.sh` checks that Wine picks the
+same face for every family both ways on your Mac.
 
 ## Native ARM64 (not used yet)
 
@@ -973,8 +972,8 @@ Applies to: `tm-2020`, the one title that runs Ubisoft Connect and a 64-bit game
 through DXVK's d3d11 and dxgi. Older titles keep their D3D9 path. The patches
 below come from Trackmania2020-MacOS, rebased onto this runtime's pinned Wine.
 Each has an off-switch, except 0014 and 0015, which only change what Ubisoft
-Connect does. `lib/common.sh` sets the four switches (to 1) in the environment
-of every title without the `wine_fast_paths` registry flag, which is every
+Connect does. `lib/common.sh` sets these four switches and the one for the
+[font list](#font-list) (to 1) in the environment of every title without the `wine_fast_paths` registry flag, which is every
 title but this one, so those titles run as before. A switch is "set to any
 value", and a value you set yourself wins. The full build, `make smoke` (which
 now includes `smoke-connect.sh`) and a play check of each older title still

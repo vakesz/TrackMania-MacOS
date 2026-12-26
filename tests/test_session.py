@@ -1299,7 +1299,7 @@ class SessionTests(unittest.TestCase):
     def test_running_session_reacts_without_waiting_for_the_next_check(self):
         # The safety timeout is raised, so only the events can end these waits.
         driver = (
-            "import sys; from trackmania_mac.guard import child_wait; child_wait.MAX_WAIT = 60; "
+            "import sys; from trackmania_mac.guard import child_wait; child_wait.MAX_WAIT = 3600; "
             "from trackmania_mac.session import supervisor; sys.exit(supervisor.main(sys.argv[1:]))"
         )
         for scenario, action, expected in (
@@ -1327,7 +1327,7 @@ class SessionTests(unittest.TestCase):
                         os.kill(invocation["pid"], signal.SIGKILL)
                     elif action == "stop":
                         process.send_signal(signal.SIGTERM)
-                    _stdout, stderr = process.communicate(timeout=15)
+                    _stdout, stderr = process.communicate(timeout=SUBPROCESS_TIMEOUT)
                     self.assertEqual(process.returncode, expected, stderr)
                     self.assert_no_results()
                 finally:

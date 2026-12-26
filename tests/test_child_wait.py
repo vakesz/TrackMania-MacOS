@@ -1,7 +1,7 @@
 """The wait shared by the session's host processes, and the loops built on it.
 
-Where a wake-up is expected, the safety timeout is raised to SAFETY seconds, so
-a lost event fails the test instead of being hidden by the next regular check.
+Where a wake-up is expected, the safety timeout is raised far above the hang
+guard, so a lost event fails the test instead of being hidden by the next check.
 """
 
 import errno
@@ -12,6 +12,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -23,9 +24,7 @@ from hang_guard import SUBPROCESS_TIMEOUT
 from helpers import wait_for
 
 SOURCES = Path(__file__).resolve().parents[1] / "src/python"
-SAFETY = 60
-# Generous for a loaded machine, and still far below SAFETY.
-PROMPT = 15
+SAFETY = 10 * SUBPROCESS_TIMEOUT
 # Runs a module's main() with the raised timeout.
 DRIVER = f"""
 import importlib, sys
@@ -50,11 +49,19 @@ class ChildWaitTests(unittest.TestCase):
         self.addCleanup(process.kill)
         return process
 
+    def finishes(self, action):
+        """Run ACTION, which must not wait for the raised safety timeout."""
+        thread = threading.Thread(target=action, daemon=True)
+        thread.start()
+        thread.join(SUBPROCESS_TIMEOUT)
+        self.assertFalse(thread.is_alive(), "an event was lost")
+
     def until_ended(self, waiter, process):
-        started = time.monotonic()
-        while process.poll() is None:
-            waiter.wait()
-        self.assertLess(time.monotonic() - started, PROMPT)
+        def loop():
+            while process.poll() is None:
+                waiter.wait()
+
+        self.finishes(loop)
 
     def test_child_exit_and_kill_end_the_wait(self):
         with mock.patch.object(child_wait, "MAX_WAIT", SAFETY):
@@ -76,9 +83,7 @@ class ChildWaitTests(unittest.TestCase):
             mock.patch.object(child_wait, "MAX_WAIT", SAFETY),
             ChildWait(process.pid) as waiter,
         ):
-            started = time.monotonic()
-            waiter.wait()
-            self.assertLess(time.monotonic() - started, PROMPT)
+            self.finishes(waiter.wait)
             self.assertEqual(process.poll(), 0)
 
     def test_directory_change_before_and_during_the_wait(self):
@@ -88,9 +93,8 @@ class ChildWaitTests(unittest.TestCase):
         ):
             result = Path(name) / "result"
             with ChildWait(self.child().pid, name) as waiter:
-                started = time.monotonic()
                 result.touch()
-                waiter.wait()
+                self.finishes(waiter.wait)
                 writer = subprocess.Popen(
                     [
                         "/bin/sh",
@@ -100,9 +104,12 @@ class ChildWaitTests(unittest.TestCase):
                         str(result),
                     ]
                 )
-                while not result.read_text():
-                    waiter.wait()
-                self.assertLess(time.monotonic() - started, PROMPT)
+
+                def until_written():
+                    while not result.read_text():
+                        waiter.wait()
+
+                self.finishes(until_written)
                 writer.wait()
 
     def test_wait_without_an_event_ends_after_the_safety_timeout(self):
@@ -148,13 +155,11 @@ for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
 child = subprocess.Popen(["/bin/sleep", "600"])
 try:
     with child_wait.ChildWait(child.pid) as waiter:
-        started = time.monotonic()
         for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             assert signum not in seen
             os.kill(os.getpid(), signum)
             waiter.wait()
             assert signum in seen
-        assert time.monotonic() - started < {PROMPT}
 finally:
     child.kill()
     child.wait()
@@ -229,7 +234,7 @@ class LoopTests(unittest.TestCase):
                         "signal.signal(signal.SIGUSR1, lambda *_: os._exit(7))---time.sleep(600)",
                     )
                     os.kill(child, signum)
-                    self.assertEqual(process.wait(timeout=PROMPT), status)
+                    self.assertEqual(process.wait(timeout=SUBPROCESS_TIMEOUT), status)
 
     def test_stop_signals_reach_the_child_at_once(self):
         for module in self.MODULES:
@@ -240,7 +245,7 @@ class LoopTests(unittest.TestCase):
                         f"signal.signal({int(signum)}, lambda *_: os._exit(0))---time.sleep(600)",
                     )
                     process.send_signal(signum)
-                    self.assertEqual(process.wait(timeout=PROMPT), 128 + signum)
+                    self.assertEqual(process.wait(timeout=SUBPROCESS_TIMEOUT), 128 + signum)
                     with self.assertRaises(ProcessLookupError):
                         os.kill(child, 0)
 
@@ -248,11 +253,13 @@ class LoopTests(unittest.TestCase):
         for module in self.MODULES:
             with self.subTest(module=module):
                 count = self.root / "signals"
-                count.unlink(missing_ok=True)
+                release = self.root / "release"
+                for path in (count, release):
+                    path.unlink(missing_ok=True)
                 process, _child = self.start(
                     module,
                     "signal.signal(signal.SIGTERM, note); signal.signal(signal.SIGHUP, note)---"
-                    "end = time.monotonic() + 1\nwhile time.monotonic() < end: time.sleep(0.05)",
+                    "while not count.with_name('release').exists(): time.sleep(0.01)",
                 )
                 process.send_signal(signal.SIGTERM)
                 # Python runs handlers of signals pending together in number order.
@@ -260,7 +267,8 @@ class LoopTests(unittest.TestCase):
                 for _ in range(200):
                     process.send_signal(signal.SIGHUP)
                     time.sleep(0.001)
-                self.assertEqual(process.wait(timeout=PROMPT), 143)
+                release.touch()
+                self.assertEqual(process.wait(timeout=SUBPROCESS_TIMEOUT), 143)
                 self.assertEqual(count.read_text(), "x")
 
 

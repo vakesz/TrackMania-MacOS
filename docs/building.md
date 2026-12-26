@@ -57,7 +57,9 @@ Python tests, the shell CLI integration test, SwiftLint and `swift test`.
 CI runs only the jobs whose files a change touches.
 `.github/scripts/ci-areas.sh` maps changed paths to jobs: docs, the website and
 GitHub forms run nothing, Swift runs only the Swift jobs, and any path it has
-no rule for runs the scripts check.
+no rule for runs the scripts check. A merge to `main` whose files are exactly
+what its pull request already passed with runs only the Swift job
+(`.github/scripts/already-checked.sh`).
 
 Run `make smoke` only from a checkout with a built runtime and initialized
 prefix, with Rosetta 2, Python 3.12 or newer and network access for the HTTPS probe. Close

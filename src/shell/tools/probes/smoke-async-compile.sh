@@ -1,7 +1,8 @@
 #!/bin/bash
 # Check that new shaders do not freeze a frame with the D9VK renderer (D9VK 0005): a target drawn
 # in every frame skips a draw until its shader is compiled, whether it is the back buffer or an
-# offscreen target, and a target drawn once waits. The image must match synchronous compilation.
+# offscreen target. A target drawn once or not cleared would keep the gap, so it waits. The image
+# must match synchronous compilation.
 set -euo pipefail
 SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
 PROJECT_DIR="$(CDPATH='' cd -- "${SCRIPT_DIR}/../../../.." && pwd)"
@@ -42,9 +43,9 @@ draw() {
 say 'Testing synchronous shader compilation'
 reference="$(draw sync bb2 wait)" || die "The synchronous run failed."
 test -n "$reference" || die "The synchronous run printed no image hash."
-for target in bb1 bb2 bb3 off both once; do
+for target in bb1 bb2 bb3 off both once keep never; do
   expected="skip"
-  test "$target" != once || expected="wait"
+  case "$target" in once|keep|never) expected="wait" ;; esac
   say "Testing asynchronous shader compilation, target ${target}"
   image="$(draw async "$target" "$expected")" || die "Asynchronous compilation failed for ${target}."
   test "$image" = "$reference" || die "The image for ${target} differs from the synchronous one."

@@ -9,6 +9,9 @@
  *   both            an offscreen target, then the back buffer
  *   once            a new offscreen target for the new shaders, drawn a single time: nothing may
  *                   be missing from it, so its frame has to wait
+ *   keep            one back buffer that keeps its contents: cleared in every frame until the new
+ *                   shaders are drawn over it without a clear, so that frame has to wait
+ *   never           the same, but never cleared
  * SEED makes the shaders new to Metal's own cache as well; repeat a seed for a warm run.
  *
  * Each shader fills one cell with its own known colour. The program prints the worst frame, the
@@ -154,6 +157,7 @@ int main(int argc, char **argv)
     double worst = 0, start = 0;
     unsigned int back_buffers = !strncmp(target, "bb", 2) ? atoi(target + 2) : 1;
     BOOL both = !strcmp(target, "both"), once = !strcmp(target, "once");
+    BOOL never = !strcmp(target, "never"), keep = never || !strcmp(target, "keep");
     BOOL offscreen = both || once || !strcmp(target, "off");
     IDirect3DSurface9 *surface = NULL, *once_surface = NULL, *copy, *back;
     unsigned int missing = count, frame = 0;
@@ -178,7 +182,7 @@ int main(int argc, char **argv)
     params.BackBufferHeight = HEIGHT;
     params.BackBufferFormat = D3DFMT_X8R8G8B8;
     params.BackBufferCount = back_buffers;
-    params.SwapEffect = D3DSWAPEFFECT_DISCARD;
+    params.SwapEffect = keep ? D3DSWAPEFFECT_COPY : D3DSWAPEFFECT_DISCARD;
     params.hDeviceWindow = window;
     params.Windowed = TRUE;
     params.EnableAutoDepthStencil = TRUE;
@@ -214,7 +218,10 @@ int main(int argc, char **argv)
         draw_target = measured && once ? once_surface : offscreen ? surface : back;
         if (offscreen)
             IDirect3DDevice9_SetRenderTarget(device, 0, draw_target);
-        IDirect3DDevice9_Clear(device, 0, NULL, D3DCLEAR_TARGET, 0, 1.0f, 0);
+        if (frame && (never || (keep && measured)))
+            ; /* Draw over what the last frame left. */
+        else
+            IDirect3DDevice9_Clear(device, 0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, 0, 1.0f, 0);
         IDirect3DDevice9_BeginScene(device);
         for (unsigned int i = 0; i < count; i++)
         {

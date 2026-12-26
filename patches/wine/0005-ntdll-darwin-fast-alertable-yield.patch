@@ -1,7 +1,11 @@
 Subject: ntdll, server: Avoid Darwin server round trips for empty alertable yields.
 
 TMNF repeatedly calls SleepEx(0, TRUE). Publish APC readiness through a
-server-owned pipe and test it locally with poll(), preserving yielding.
+server-owned pipe and test it locally, preserving yielding. select() makes that
+test: on macOS 27 a poll() with no timeout takes 10 us or more when there is
+nothing to read, about as long as asking the server, and select() under 1 us.
+Anything but "nothing to read", and a descriptor too large for select(), still
+goes to poll(), whose answer tells a pending APC from a closed pipe.
 Pending APCs, finite waits and descriptor errors retain the normal server
 path. The existing alert-fd request and
 client descriptor lifetime are reused; there is no protocol change.
@@ -14,7 +18,7 @@ Failed acquisition disables this optional shortcut for the thread lifetime.
 EOF (POLLHUP), POLLNVAL and EBADF also disable it without closing or clearing
 the cached descriptor; existing thread cleanup still owns it. Other poll
 errors, including EINTR, fall back for this call only. Disabled threads skip
-acquisition, polling and the extra fast-path yield on subsequent calls.
+acquisition, testing and the extra fast-path yield on subsequent calls.
 The environment check remains per-call; process-init caching and performance
 measurement are deferred.
 
@@ -23,10 +27,36 @@ Based on Wine 6a4bd25bb98dd0a840bef4a5ee8e8f4e07f3a987. Regression and timing pr
   WINEDARWINFASTWAIT=1 ./src/shell/tools/probes/smoke-sync.sh
 
 diff --git a/dlls/ntdll/unix/sync.c b/dlls/ntdll/unix/sync.c
-index 269990c..d1f2aa3 100644
+index 269990c..1a8e88f 100644
 --- a/dlls/ntdll/unix/sync.c
 +++ b/dlls/ntdll/unix/sync.c
-@@ -2426,6 +2426,35 @@ NTSTATUS WINAPI NtDelayExecution( BOOLEAN alertable, const LARGE_INTEGER *timeou
+@@ -2419,6 +2419,25 @@ NTSTATUS WINAPI NtYieldExecution(void)
+ }
+ 
+ 
++#ifdef __APPLE__
++/* Check whether a descriptor is readable, with the results of a poll() that does not wait.
++ * On macOS 27 such a poll() takes over 10 us when there is nothing to read, and select()
++ * under 1 us, so only call poll() when there is something to tell apart. */
++static int poll_readable( struct pollfd *pfd )
++{
++    if (pfd->fd < FD_SETSIZE)
++    {
++        struct timeval zero = { 0, 0 };
++        fd_set set;
++
++        FD_ZERO( &set );
++        FD_SET( pfd->fd, &set );
++        if (!select( pfd->fd + 1, &set, NULL, NULL, &zero )) return 0;
++    }
++    return poll( pfd, 1, 0 );
++}
++#endif
++
+ /******************************************************************
+  *		NtDelayExecution (NTDLL.@)
+  */
+@@ -2426,6 +2445,35 @@ NTSTATUS WINAPI NtDelayExecution( BOOLEAN alertable, const LARGE_INTEGER *timeou
  {
      unsigned int status = STATUS_SUCCESS;
  
@@ -47,7 +77,7 @@ index 269990c..d1f2aa3 100644
 +                int ret;
 +
 +                NtYieldExecution();
-+                ret = poll( &pfd, 1, 0 );
++                ret = poll_readable( &pfd );
 +                if (!ret) return STATUS_SUCCESS;
 +                if ((ret < 0 && errno == EBADF) ||
 +                    (ret > 0 && (pfd.revents & (POLLHUP | POLLNVAL))))

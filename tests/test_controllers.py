@@ -58,8 +58,27 @@ class ParseTests(unittest.TestCase):
             ],
         )
 
+    def test_a_list_without_gamepad_usages_is_not_parsed(self):
+        # A vendor-defined page may use a gamepad's usage number.
+        vendor = {"PrimaryUsagePage": 0xFF00, "PrimaryUsage": 5}
+        data = ioreg_output([*DEVICES[:2], vendor])
+        with mock.patch.object(controllers.plistlib, "loads") as loads:
+            self.assertEqual(controllers.parse(data), [])
+        loads.assert_not_called()
+
+    def test_anything_that_may_hold_a_gamepad_is_parsed_in_full(self):
+        for usage in (4, 5):
+            data = ioreg_output([{"PrimaryUsagePage": 1, "PrimaryUsage": usage}])
+            with self.subTest(usage=usage):
+                self.assertEqual(len(controllers.parse(data)), 1)
+                # The same usage in a notation the quick check does not know.
+                odd = data.replace(b"<integer>%d<" % usage, b"<integer>0x%x<" % usage)
+                self.assertNotEqual(odd, data)
+                self.assertEqual(len(controllers.parse(odd)), 1)
+
     def test_malformed_output_is_an_error(self):
-        for data in (b"garbage", plistlib.dumps({"a": 1})):
+        truncated = ioreg_output(DEVICES[:2])[:-20]
+        for data in (b"garbage", plistlib.dumps({"a": 1}), truncated):
             with self.subTest(data), self.assertRaises(ValueError):
                 controllers.parse(data)
 

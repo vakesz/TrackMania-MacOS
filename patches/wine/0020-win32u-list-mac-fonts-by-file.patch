@@ -1,0 +1,190 @@
+Subject: win32u: List macOS fonts by file instead of reading every descriptor.
+
+Every process that loads fonts asked Core Text for a sorted collection of all font
+descriptors, only to read the file of each. That takes 0.15 to 0.3 s of CPU time with
+about 900 fonts, and a new session with one program does it in six processes.
+
+CTFontManagerCopyAvailableFontURLs() names the same files in about 10 ms, one entry per
+font, with the PostScript name in the URL's fragment. It also has the fonts that the
+collection drops as duplicates, so when a PostScript name repeats or is missing, or the
+list is empty, read the descriptors as before.
+
+The files go through the same set, whose order decides which of two equal faces wins. That
+order depends a little on the order of insertion. Core Text sorts the descriptors by family
+and weight, which the URLs do not tell, so insert by PostScript name, which is close: a few
+files can move by a place or so. That can only matter between files that have the same
+family and style, or the same full name and version.
+
+This is on for every title. WINE_FONTS_FROM_DESCRIPTORS (any value) in the environment
+reads the descriptors again.
+
+diff --git a/dlls/win32u/freetype.c b/dlls/win32u/freetype.c
+index ce89912..b83ab52 100644
+--- a/dlls/win32u/freetype.c
++++ b/dlls/win32u/freetype.c
+@@ -1378,6 +1378,91 @@ static void load_mac_font_callback(const void *value, void *context)
+     CFRelease(pathStr);
+ }
+ 
++static void add_mac_font_url(CFMutableSetRef urls, CFURLRef url)
++{
++    CFStringRef ext = CFURLCopyPathExtension(url);
++
++    if (ext)
++    {
++        BOOL skip = (CFStringCompare(ext, CFSTR("pfa"), kCFCompareCaseInsensitive) == kCFCompareEqualTo ||
++                     CFStringCompare(ext, CFSTR("pfb"), kCFCompareCaseInsensitive) == kCFCompareEqualTo);
++        CFRelease(ext);
++        if (skip) return;
++    }
++
++    CFSetAddValue(urls, url);
++}
++
++struct mac_font_entry
++{
++    CFStringRef name;  /* fragment of the url, "postscript-name=<name>" */
++    CFURLRef url;
++};
++
++static int compare_mac_font_entries(const void *a, const void *b)
++{
++    return CFStringCompare(((const struct mac_font_entry *)a)->name, ((const struct mac_font_entry *)b)->name,
++                           kCFCompareCaseInsensitive);
++}
++
++/* List the font files without reading a descriptor for each font. This list, unlike the
++ * collection in load_mac_fonts(), still has the fonts that Core Text drops as duplicates.
++ * Fail if there could be any, that is if a name repeats or is missing. */
++static BOOL add_mac_font_files(CFMutableSetRef urls)
++{
++    struct mac_font_entry *entries = NULL;
++    CFIndex i, count, named = 0;
++    BOOL ret = FALSE;
++    CFArrayRef fonts;
++
++    if (getenv("WINE_FONTS_FROM_DESCRIPTORS")) return FALSE;
++    if (!(fonts = CTFontManagerCopyAvailableFontURLs())) return FALSE;
++
++    count = CFArrayGetCount(fonts);
++    if (!count || !(entries = malloc(count * sizeof(*entries)))) goto done;
++
++    for (named = 0; named < count; named++)
++    {
++        CFURLRef url = CFArrayGetValueAtIndex(fonts, named);
++        CFStringRef name = CFURLCopyFragment(url, CFSTR(""));
++
++        if (!name) goto done;
++        entries[named].name = name;
++        entries[named].url = url;
++        if (!CFStringHasPrefix(name, CFSTR("postscript-name=")))
++        {
++            named++;
++            goto done;
++        }
++    }
++
++    /* the order in which the set is filled decides ties in its own order, and the
++     * descriptors come sorted by family, so stay close to that */
++    qsort(entries, count, sizeof(*entries), compare_mac_font_entries);
++    for (i = 1; i < count; i++) if (!compare_mac_font_entries(&entries[i - 1], &entries[i])) goto done;
++
++    for (i = 0; i < count; i++)
++    {
++        CFStringRef path = CFURLCopyFileSystemPath(entries[i].url, kCFURLPOSIXPathStyle);
++        CFURLRef url;
++
++        if (!path) continue;
++        if ((url = CFURLCreateWithFileSystemPath(NULL, path, kCFURLPOSIXPathStyle, false)))
++        {
++            add_mac_font_url(urls, url);
++            CFRelease(url);
++        }
++        CFRelease(path);
++    }
++    ret = TRUE;
++
++done:
++    while (named--) CFRelease(entries[named].name);
++    free(entries);
++    CFRelease(fonts);
++    return ret;
++}
++
+ static void load_mac_fonts(void)
+ {
+     CFStringRef removeDupesKey;
+@@ -1388,6 +1473,14 @@ static void load_mac_fonts(void)
+     CFMutableSetRef urls;
+     CFIndex i;
+ 
++    urls = CFSetCreateMutable(NULL, 0, &kCFTypeSetCallBacks);
++    if (!urls)
++    {
++        WARN("CFSetCreateMutable failed\n");
++        return;
++    }
++    if (add_mac_font_files(urls)) goto done;
++
+     removeDupesKey = kCTFontCollectionRemoveDuplicatesOption;
+     removeDupesValue = kCFBooleanTrue;
+     options = CFDictionaryCreate(NULL, (const void**)&removeDupesKey, (const void**)&removeDupesValue, 1,
+@@ -1397,7 +1490,7 @@ static void load_mac_fonts(void)
+     if (!col)
+     {
+         WARN("CTFontCollectionCreateFromAvailableFonts failed\n");
+-        return;
++        goto done;
+     }
+ 
+     descs = CTFontCollectionCreateMatchingFontDescriptors(col);
+@@ -1405,46 +1498,25 @@ static void load_mac_fonts(void)
+     if (!descs)
+     {
+         WARN("CTFontCollectionCreateMatchingFontDescriptors failed\n");
+-        return;
+-    }
+-
+-    urls = CFSetCreateMutable(NULL, 0, &kCFTypeSetCallBacks);
+-    if (!urls)
+-    {
+-        WARN("CFSetCreateMutable failed\n");
+-        CFRelease(descs);
+-        return;
++        goto done;
+     }
+ 
+     for (i = 0; i < CFArrayGetCount(descs); i++)
+     {
+         CTFontDescriptorRef desc;
+         CFURLRef url;
+-        CFStringRef ext;
+ 
+         desc = CFArrayGetValueAtIndex(descs, i);
+         url = CTFontDescriptorCopyAttribute(desc, kCTFontURLAttribute);
+         if (!url) continue;
+ 
+-        ext = CFURLCopyPathExtension(url);
+-        if (ext)
+-        {
+-            BOOL skip = (CFStringCompare(ext, CFSTR("pfa"), kCFCompareCaseInsensitive) == kCFCompareEqualTo ||
+-                         CFStringCompare(ext, CFSTR("pfb"), kCFCompareCaseInsensitive) == kCFCompareEqualTo);
+-            CFRelease(ext);
+-            if (skip)
+-            {
+-                CFRelease(url);
+-                continue;
+-            }
+-        }
+-
+-        CFSetAddValue(urls, url);
++        add_mac_font_url(urls, url);
+         CFRelease(url);
+     }
+ 
+     CFRelease(descs);
+ 
++done:
+     CFSetApplyFunction(urls, load_mac_font_callback, NULL);
+     CFRelease(urls);
+ }

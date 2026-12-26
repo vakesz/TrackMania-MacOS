@@ -28,6 +28,7 @@ order to the exact revisions in `config/sources.json`.
 | Wine 0017 | Read the performance counter from `rdtsc` plus a per-process offset | `tests/qpc-counter.c` passes both ways (`WINE_QPC_NO_TSC` off) |
 | Wine 0018 | Answer an immediate queue wait from shared memory instead of asking wineserver | `tests/message-wait.c` gives the same answers both ways (`WINE_MSGWAIT_ASK_SERVER` off) |
 | Wine 0019 | Start a program through an app bundle named for it, so the Dock shows that name instead of "wine" (see [Names in the Dock](#names-in-the-dock)) | 32-bit and 64-bit parent and child started through their bundles, and a bundle for a different loader ignored (`smoke-app-bundles.sh`) |
+| Wine 0020 | List macOS fonts by file instead of reading a descriptor for each font (see [Font list](#font-list)) | `tests/font-faces.c` picks the same faces both ways (`WINE_FONTS_FROM_DESCRIPTORS` on and off, `smoke-fonts.sh`) |
 | D9VK 0003 | Correct promoted volume-texture destination slice stride | Manual GPU volume red/green and packed-format readback probe; no automated test |
 | D9VK 0004 | Preserve the eye vector in `texm3x3vspec` | Manual GPU volume/cube reflection check; no automated test |
 | DXVK 0001 (dxvk-x32 and dxvk-x64) | Copy the whole adapter description instead of half of it | `tests/dxgi-adapter.c` checks the full name through the 32-bit DLLs |
@@ -75,6 +76,24 @@ maps the title's game executable and `TMLoader.exe` to the game's app name, the
 settings launcher to that name followed by " Launcher", and, for Ubisoft Connect titles,
 `upc.exe`, `ubisoftconnect.exe` and `ubisoftgamelauncher.exe` to "Ubisoft
 Connect". Other programs keep the name "wine".
+
+## Font list
+
+Applies to: every title. Each Wine process that uses fonts lists the macOS fonts when it
+starts. Wine read a Core Text descriptor for every font to learn its file, which takes
+0.15 to 0.3 seconds of CPU time with about 900 fonts. Wine 0020 asks Core Text for the
+files instead, which takes about 10 ms.
+
+When two installed fonts have the same PostScript name, Core Text drops one of them, and
+the file list does not say which. Wine then reads the descriptors as before, so a Mac with
+duplicate fonts gets the same fonts and no speedup.
+
+This patch is on for every title, unlike the fast paths that only `tm-2020` uses, so
+`lib/common.sh` does not set its off-switch. `WINE_FONTS_FROM_DESCRIPTORS` (any value) in
+the environment turns it off. `smoke-fonts.sh` checks that Wine picks the same face for
+every family both ways. The order in which files load can differ by a place for a few of
+them, which matters only between files with the same family and style, or the same full
+name and version. If the probe reports a difference, that is the first thing to look at.
 
 ## Native ARM64 (not used yet)
 

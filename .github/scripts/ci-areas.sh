@@ -17,7 +17,7 @@ every_job() {
 while IFS= read -r path; do
   test -n "$path" || continue
   case "$path" in
-    .github/workflows/check.yml | .github/scripts/ci-areas.sh | Makefile)
+    .github/workflows/check.yml | .github/scripts/*.sh | Makefile)
       every_job ;;
     # Swift also runs the scripts check: it carries the hub packaging test,
     # which builds the app bundle the Swift job only compiles.

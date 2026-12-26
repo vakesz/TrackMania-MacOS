@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -90,7 +92,15 @@ CASES = (
             "uv.lock",
         ),
     ),
-    (ALL, (".github/workflows/check.yml", ".github/scripts/ci-areas.sh", "Makefile")),
+    (
+        ALL,
+        (
+            ".github/workflows/check.yml",
+            ".github/scripts/ci-areas.sh",
+            ".github/scripts/already-checked.sh",
+            "Makefile",
+        ),
+    ),
 )
 
 
@@ -113,6 +123,56 @@ class CiAreaTests(unittest.TestCase):
         for job in JOBS:
             with self.subTest(job=job):
                 self.assertIn(f"needs.changes.outputs.{job} == 'true'", workflow)
+
+
+MERGED, HEAD, TREE = "a" * 40, "b" * 40, "c" * 40
+
+
+class AlreadyCheckedTests(unittest.TestCase):
+    """already-checked.sh with a stand-in `gh` that answers each API path."""
+
+    def passes(self, **answers: str) -> bool:
+        replies = {"pulls": HEAD, "merged": TREE, "head": TREE, "runs": "1"} | answers
+        with tempfile.TemporaryDirectory() as folder:
+            gh = Path(folder) / "gh"
+            gh.write_text(
+                f"""#!/bin/bash
+case "$2" in
+  repos/o/r/commits/{MERGED}/pulls) reply='{replies["pulls"]}' ;;
+  repos/o/r/git/commits/{MERGED}) reply='{replies["merged"]}' ;;
+  repos/o/r/git/commits/{HEAD}) reply='{replies["head"]}' ;;
+  *check.yml/runs*head_sha={HEAD}*event=pull_request*status=success*) reply='{replies["runs"]}' ;;
+  *) reply=error ;;
+esac
+test "$reply" != error || exit 1
+printf '%s\\n' "$reply"
+"""
+            )
+            gh.chmod(0o755)
+            result = subprocess.run(
+                [str(ROOT / ".github/scripts/already-checked.sh"), "o/r", MERGED],
+                env={"PATH": f"{folder}:{os.environ['PATH']}"},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        return result.returncode == 0
+
+    def test_only_an_identical_tree_with_a_passed_run_counts(self):
+        self.assertTrue(self.passes())
+        for answers in (
+            {"pulls": ""},  # pushed directly
+            {"head": "d" * 40},  # main had moved on
+            {"runs": "0"},  # failed, cancelled or never ran
+            {"merged": "", "head": ""},
+        ):
+            with self.subTest(answers):
+                self.assertFalse(self.passes(**answers))
+
+    def test_an_api_error_runs_the_checks(self):
+        for name in ("pulls", "merged", "head", "runs"):
+            with self.subTest(name):
+                self.assertFalse(self.passes(**{name: "error"}))
 
 
 if __name__ == "__main__":

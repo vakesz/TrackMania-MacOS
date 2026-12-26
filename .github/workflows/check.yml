@@ -85,6 +85,31 @@ jobs:
           tar -xJf "$archive" -C "${RUNNER_TEMP}/shellcheck" --strip-components=1
           echo "${RUNNER_TEMP}/shellcheck" >>"$GITHUB_PATH"
           "${RUNNER_TEMP}/shellcheck/shellcheck" --version
+      - name: Fetch the pinned x87sidecar
+        # With this checkout the Python suite also runs the native pressure test,
+        # which compiles the patched lowerer and runs ARM code. It needs arm64
+        # macOS, like this job, so it does not take a second macOS runner.
+        if: ${{ needs.changes.result != 'success' || needs.changes.outputs.x87 == 'true' }}
+        run: |
+          set -euo pipefail
+          # The test archives exactly its own REVISION; test_x87_patch.py checks
+          # that it equals the lock in config/sources.json.
+          url="$(jq -r '.x87sidecar.git' config/sources.json)"
+          revision="$(jq -r '.x87sidecar.revision' config/sources.json)"
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]] \
+            || { echo "config/sources.json has no 40-hex x87sidecar revision" >&2; exit 1; }
+          source="${RUNNER_TEMP}/x87sidecar"
+          git init -q "$source"
+          for attempt in 1 2 3; do
+            git -C "$source" fetch --depth=1 "$url" "$revision" && break
+            test "$attempt" -lt 3 || exit 1
+            sleep 5
+          done
+          git -C "$source" checkout -q FETCH_HEAD
+          test "$(git -C "$source" rev-parse HEAD)" = "$revision"
+          echo "X87SIDECAR_SOURCE=${source}" >>"$GITHUB_ENV"
+          # A missing checkout or translator fails the test instead of skipping.
+          echo "X87SIDECAR_REQUIRED=1" >>"$GITHUB_ENV"
       - name: Validate
         # The tests mostly wait on subprocesses, so run two workers per vCPU.
         # Packaging the hub runs on every check, pull requests included, so a
@@ -186,7 +211,7 @@ jobs:
   # Every runtime patch applies, in sorted order, to the exact pinned source
   # in config/sources.json. Applying needs only git and Python, so this runs
   # on Linux; fetching the pinned Wine tree dominates its runtime. x87sidecar
-  # is covered by the x87-native job below instead.
+  # is covered by the check job above instead.
   patch-apply:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.patch-apply == 'true') }}
@@ -205,42 +230,3 @@ jobs:
           # A failed fetch fails the test instead of skipping it.
           RUNTIME_PATCHES_REQUIRED: "1"
         run: uv run --frozen --group test pytest -q -rs tests/test_runtime_patches.py -k PatchApply
-  # The one test make check-scripts skips off a prepared sidecar checkout: it compiles
-  # the patched lowerer natively and runs ARM code, which needs arm64 macOS.
-  x87-native:
-    needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.x87 == 'true') }}
-    timeout-minutes: 15
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: 0.13.13
-          python-version: "3.12"
-      - name: Fetch the pinned x87sidecar
-        run: |
-          set -euo pipefail
-          # The test archives exactly its own REVISION; test_x87_patch.py checks
-          # that it equals the lock in config/sources.json.
-          url="$(jq -r '.x87sidecar.git' config/sources.json)"
-          revision="$(jq -r '.x87sidecar.revision' config/sources.json)"
-          [[ "$revision" =~ ^[0-9a-f]{40}$ ]] \
-            || { echo "config/sources.json has no 40-hex x87sidecar revision" >&2; exit 1; }
-          source="${RUNNER_TEMP}/x87sidecar"
-          git init -q "$source"
-          for attempt in 1 2 3; do
-            git -C "$source" fetch --depth=1 "$url" "$revision" && break
-            test "$attempt" -lt 3 || exit 1
-            sleep 5
-          done
-          git -C "$source" checkout -q FETCH_HEAD
-          test "$(git -C "$source" rev-parse HEAD)" = "$revision"
-          echo "X87SIDECAR_SOURCE=${source}" >>"$GITHUB_ENV"
-      - name: Native pressure test
-        env:
-          # A missing checkout or translator fails the test instead of skipping.
-          X87SIDECAR_REQUIRED: "1"
-        run: uv run --frozen --group test pytest -q -rs tests/test_x87_patch.py -k test_native_pressure_matches_lowerer

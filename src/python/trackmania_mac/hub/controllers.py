@@ -37,6 +37,12 @@ INPUT_DLLS = ("dinput8", "dinput", "xinput1_3", "hidclass.sys", "winebus.sys")
 # DirectInput DLLs that, in the game folder, load instead of Wine's.
 GAME_FOLDER_DLLS = ("dinput8.dll", "dinput.dll")
 REG_LIMIT = 64 * 1024 * 1024
+# A complete `ioreg -a` device list, and the primary usages in it.
+DEVICE_LIST = re.compile(rb"\s*<\?xml.*?<plist[^>]*>\s*<array>", re.DOTALL)
+PRIMARY_USAGE = re.compile(
+    rb"<key>PrimaryUsage</key>\s*<integer>(\d+)</integer>\s*"
+    rb"<key>PrimaryUsagePage</key>\s*<integer>(\d+)</integer>"
+)
 
 
 class Gamepad(typing.NamedTuple):
@@ -56,8 +62,26 @@ def _primary_usage(device: dict) -> tuple[int | None, int | None]:
     return _int(device.get("PrimaryUsagePage")), _int(device.get("PrimaryUsage"))
 
 
+def _rules_out_gamepads(data: bytes) -> bool:
+    """True only when a complete device list certainly has no gamepad.
+
+    macOS lists every HID device with all its report elements, several megabytes
+    of XML that take a fifth of a second to parse, and usually none is a gamepad.
+    Anything unexpected returns False, so parse() reads it in full.
+    """
+    if not DEVICE_LIST.match(data) or not data.rstrip().endswith(b"</array>\n</plist>"):
+        return False
+    pairs = PRIMARY_USAGE.findall(data)
+    for key in (b"PrimaryUsage</key>", b"PrimaryUsagePage</key>"):
+        if len(pairs) != data.count(key):
+            return False  # a usage without its page, or written some other way
+    return not any((int(page), int(usage)) in GAMEPAD_USAGES for usage, page in pairs)
+
+
 def parse(data: bytes) -> list[Gamepad]:
     """The gamepads in `ioreg -a` output; ValueError when it is not such a list."""
+    if _rules_out_gamepads(data):
+        return []
     try:
         devices = plistlib.loads(data)
     except Exception as error:  # plistlib raises several types for malformed input

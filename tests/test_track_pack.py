@@ -7,6 +7,7 @@ real prefix, saves folder or the pinned download.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import io
 import os
@@ -22,7 +23,7 @@ from unittest import mock
 
 from trackmania_mac import markers
 from trackmania_mac.hub import registry
-from trackmania_mac.install import game_saves, track_pack
+from trackmania_mac.install import archives, game_saves, track_pack
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -329,15 +330,71 @@ class TrackPackTests(unittest.TestCase):
             [entry("Downloaded/RACE/a.Challenge.Gbx"), entry("Downloaded/good.Challenge.Gbx")]
         )
         self.link()
-        spelled = game_saves._spelled
+        listdir = os.listdir
+        dest = self.dest.resolve()
 
-        def clash(folder, name):
-            if name == "RACE":
-                raise game_saves.Skipped(f"{folder} holds 2 entries named RACE")
-            return spelled(folder, name)
+        def clash(folder):
+            # Two spellings, which only a case-sensitive volume can hold.
+            return listdir(folder) + (["RACE", "race"] if Path(folder) == dest else [])
 
-        with mock.patch.object(game_saves, "_spelled", side_effect=clash):
+        with mock.patch.object(os, "listdir", side_effect=clash):
             self.assertBlocked(["RACE/a.Challenge.Gbx"], "holds 2 entries named RACE")
+
+    def test_lists_each_folder_once_and_reuses_a_new_folders_spelling(self):
+        self.pack(
+            [
+                entry("Downloaded/New/a.Challenge.Gbx"),
+                entry("Downloaded/NEW/b.Challenge.Gbx"),
+                entry("Downloaded/new/c.Challenge.Gbx"),
+            ]
+        )
+        self.link()
+        writer_dest = self.dest.resolve()
+        listed = []
+        listdir = os.listdir
+
+        def count(folder):
+            listed.append(Path(folder))
+            return listdir(folder)
+
+        with mock.patch.object(os, "listdir", side_effect=count):
+            self.assertEqual(self.apply(), track_pack.Result(3, 0, 0))
+        inside = [path for path in listed if path in (writer_dest, writer_dest / "New")]
+        self.assertEqual(sorted(inside), [writer_dest, writer_dest / "New"])
+        self.assertEqual(
+            sorted(os.listdir(self.dest / "New")), [f"{x}.Challenge.Gbx" for x in "abc"]
+        )
+
+    def test_does_not_remember_a_folder_it_could_not_list_as_empty(self):
+        self.link()
+        (self.dest / "sub/deep").mkdir(parents=True)
+        listdir = os.listdir
+        unreadable = self.dest.resolve() / "sub"
+        refused = []
+
+        def fail_once(folder):
+            if Path(folder) == unreadable and not refused:
+                refused.append(folder)
+                raise PermissionError(errno.EACCES, "Permission denied", str(folder))
+            return listdir(folder)
+
+        writer = track_pack._Writer(self.dest.resolve())
+        with mock.patch.object(os, "listdir", side_effect=fail_once):
+            self.assertEqual(writer._spelled(unreadable, "DEEP"), "DEEP")
+            self.assertEqual(writer._spelled(unreadable, "Deep"), "deep")
+
+    def test_never_replaces_a_name_that_appears_after_the_listing(self):
+        self.link()
+        dest = self.dest.resolve()
+        writer = track_pack._Writer(dest)
+        writer._listed(dest)
+        (dest / "A.challenge.gbx").write_bytes(b"mine")
+        self.pack([entry("Downloaded/a.Challenge.Gbx", b"new")])
+        with zipfile.ZipFile(self.archive) as opened:
+            (member,) = archives.zip_entries(opened, "Track pack")
+            self.assertFalse(writer.write("a.Challenge.Gbx", member))
+        self.assertEqual(os.listdir(dest), ["A.challenge.gbx"])
+        self.assertEqual((dest / "A.challenge.gbx").read_bytes(), b"mine")
 
     def test_skips_a_name_too_long_for_the_volume(self):
         long_file = "x" * 300 + ".Challenge.Gbx"

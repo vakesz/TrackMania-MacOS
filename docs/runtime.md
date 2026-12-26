@@ -30,6 +30,7 @@ order to the exact revisions in `config/sources.json`.
 | Wine 0019 | Start a program through an app bundle named for it, so the Dock shows that name instead of "wine" (see [Names in the Dock](#names-in-the-dock)) | 32-bit and 64-bit parent and child started through their bundles, and a bundle for a different loader ignored (`smoke-app-bundles.sh`) |
 | D9VK 0003 | Correct promoted volume-texture destination slice stride | Manual GPU volume red/green and packed-format readback probe; no automated test |
 | D9VK 0004 | Preserve the eye vector in `texm3x3vspec` | Manual GPU volume/cube reflection check; no automated test |
+| D9VK 0005 | Let asynchronous compilation work for a render target that stays bound and for rotating back buffers, instead of freezing the frame (see [Settings that matter](#settings-that-matter)) | `smoke-async-compile.sh`: new shaders on one to three back buffers and on offscreen targets, against the synchronous image |
 | DXVK 0001 (dxvk-x32 and dxvk-x64) | Copy the whole adapter description instead of half of it | `tests/dxgi-adapter.c` checks the full name through the 32-bit DLLs |
 | DXVK 0002 (dxvk-x64 only) | Avoid two shader forms Metal rejects | No automated test; see [Trackmania (2020)](#trackmania-2020) |
 | DXVK 0003 (dxvk-x64 only) | Stand-in vertex shaders for two geometry shaders | No automated test; source in `patches/dxvk-x64/standin-shaders.c` |
@@ -155,7 +156,14 @@ hub's Frame rate preset sets one (see [Display presets](#display-presets)). Shad
 caches persist in the Wine prefix. Diagnostics are off during ordinary play.
 
 Async compilation can skip draws whose pipelines are not ready, temporarily
-omitting geometry or effects instead of blocking the render thread. Dynamic-buffer
+omitting geometry or effects instead of blocking the render thread. D9VK does so
+only when every render target of the draw has been drawn to in more than five
+frames in a row, so that a target drawn once is complete. Without D9VK 0005 that
+count never moved for a target that stays bound, nor for the back buffers of a
+swap chain with more than one, and new shaders drawn straight to the screen froze
+the frame until all of them were compiled. The remaining cost is that a game which
+draws a new shader to the screen in one last frame and then stops presenting, for
+example before a long load, shows that frame without it. Dynamic-buffer
 caching requests host-cached memory for host-visible buffers and drops their
 device-local requirement. Device-local constants request a Vulkan memory property,
 not dedicated VRAM on Apple Silicon's unified memory. Neither flag establishes

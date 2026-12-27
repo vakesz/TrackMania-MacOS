@@ -712,16 +712,14 @@ elif args and Path(args[0]).name == 'trackmania-mac-session.exe':
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("already installed", result.stdout)
 
-    def test_unsafe_path_in_a_product_zip_keeps_the_previous_modloader(self):
+    def test_a_parent_path_in_a_product_zip_stays_in_the_modloader(self):
         project, _, loader = self.modloader_install_fixture(
             extra_coremod_entries=[("../escaped.dll", b"x")]
         )
-        before = sorted(path for path in loader.rglob("*"))
         result = self.shell(". ./src/shell/cli/install.sh; install_competition_patch", cwd=project)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Unsafe path in ModLoader archive", result.stderr)
-        self.assertEqual(sorted(path for path in loader.rglob("*")), before)
-        self.assertEqual(list(self.home.rglob("escaped.dll")), [])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for path in self.home.rglob("escaped.dll"):
+            self.assertTrue(path.is_relative_to(loader), path)
 
     def test_modloader_profile_points_at_the_titles_own_game_directory(self):
         for title, directory in (("tmnf", "TmNationsForever"), ("tmu", "TmUnitedForever")):

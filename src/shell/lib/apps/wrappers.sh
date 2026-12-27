@@ -212,8 +212,13 @@ install_app() {
     # replaces already has (copied; the live launcher is never moved for this)
     # when that is a real directory of Python 3.12 or newer.
     keep_launcher_python "$staging"
-    test -x "${staging}/python/bin/python3" \
-      || warn "This copy has no bundled Python, so the Game app it installs cannot start, nor can the hub open the game's launcher. Install the app from the TrackMania Mac hub app instead."
+    if test -x "${staging}/python/bin/python3"; then
+      # Only a slower start without it, so a failure does not stop the install.
+      compile_payload_sources "$staging" checked-hash \
+        || warn "Could not compile the launcher's Python modules; it starts a little slower."
+    else
+      warn "This copy has no bundled Python, so the Game app it installs cannot start, nor can the hub open the game's launcher. Install the app from the TrackMania Mac hub app instead."
+    fi
     # printf %q keeps spaces, apostrophes and shell metacharacters literal.
     for setting in "${LAUNCHER_SETTINGS[@]}"; do
       value="$(launch_setting_value "$setting" "$previous")"

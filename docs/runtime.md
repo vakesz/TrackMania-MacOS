@@ -179,6 +179,10 @@ explicitly and Play overrides them to the Wine copies. Other d3dx9 versions stay
 as the installer left them. CoreMod 1.0.12 ships its own `d3dx9_31` and
 `d3dx9_43` copies; the by-name overrides still route both to Wine's builtins.
 
+For titles on the `tmf-classic` engine, whose programs are all 32-bit, DirectX
+setup installs only the 32-bit half of the June 2010 runtimes; `system32` keeps
+Wine's own DLLs. Prefixes set up earlier hold both halves and need no change.
+
 Prefix setup skips optional Mono and Gecko downloads. DirectX setup treats
 .NET as unavailable because the games use the native components. Setup also points
 the Windows profile folders (Desktop, Downloads, Music, Pictures, Videos) into

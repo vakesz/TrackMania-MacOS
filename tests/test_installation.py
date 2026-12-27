@@ -911,6 +911,34 @@ install_directx_runtime"""
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.fresh_directx_calls(), [])
 
+    def test_only_32_bit_titles_skip_the_64_bit_directx_cabinets(self):
+        self.directx_prefix_fixture()
+        # The real bsdtar on a small archive; the stub DXSETUP lists what it got.
+        command = """. ./src/shell/cli/install.sh
+download_verified() { :; }
+run_wine() { case "$1" in */DXSETUP.exe) ls "$(dirname "$1")" >"$TEST_LOG" ;; esac; }
+install_directx_runtime"""
+        archive = self.home / "cache/directx_Jun2010_redist.exe"
+        archive.parent.mkdir(exist_ok=True)
+        with zipfile.ZipFile(archive, "w") as stream:
+            for name in ("DXSETUP.exe", "Jun2010_XACT_x64.cab", "Jun2010_XACT_x86.cab"):
+                stream.writestr(name, name)
+        half = ["DXSETUP.exe", "Jun2010_XACT_x86.cab"]
+        for title, expected in (
+            ("tmnf", half),
+            ("tmu", half),
+            ("tmn-eswc", half),
+            ("tm-sunrise-extreme", half),
+            ("tm-original", half),
+            ("tm-turbo", ["DXSETUP.exe", "Jun2010_XACT_x64.cab", "Jun2010_XACT_x86.cab"]),
+            ("tm-stadium", ["DXSETUP.exe", "Jun2010_XACT_x64.cab", "Jun2010_XACT_x86.cab"]),
+        ):
+            with self.subTest(title):
+                (self.prefix / ".trackmania-mac-directx-jun2010").unlink(missing_ok=True)
+                result = self.shell(command, TRACKMANIA_MAC_TITLE=title)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(sorted(self.log.read_text().split()), expected)
+
     def test_directx_archive_without_installer_dies_before_marker_or_wine(self):
         self.directx_prefix_fixture()
         result = self.shell(self.FRESH_DIRECTX, STUB_NO_DXSETUP="1")

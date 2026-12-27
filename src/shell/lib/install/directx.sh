@@ -2,7 +2,7 @@
 # June 2010 DirectX End-User Runtimes. Sourced by install.sh after common.sh.
 
 install_directx_runtime() (
-  local extract_dir cleanup
+  local extract_dir cleanup skip=()
 
   if directx_is_current; then
     repair_runtime_dlls
@@ -16,7 +16,12 @@ install_directx_runtime() (
   printf -v cleanup 'rm -rf -- %q' "$extract_dir"
   # shellcheck disable=SC2064
   trap "$cleanup" EXIT
-  bsdtar -xf "$DIRECTX_ARCHIVE" -C "$extract_dir"
+  # The Forever-era games, their launchers and ModLoader are 32-bit programs.
+  # DXSETUP passes over cabinets it does not find, as it does for the ones this
+  # archive never had, and each 64-bit cabinet costs it at least one more Wine
+  # process. 64-bit programs still find Wine's own DLLs in system32.
+  if test "$TRACKMANIA_MAC_TITLE_ENGINE" = tmf-classic; then skip=(--exclude '*_x64.cab'); fi
+  bsdtar -xf "$DIRECTX_ARCHIVE" ${skip[@]+"${skip[@]}"} -C "$extract_dir"
   test -f "${extract_dir}/DXSETUP.exe" || die "DirectX archive did not contain DXSETUP.exe."
 
   say "Installing DirectX End-User Runtimes $DIRECTX_VERSION"

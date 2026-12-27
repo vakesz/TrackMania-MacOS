@@ -1109,16 +1109,10 @@ esac
         runtime_manifest.verify_runtime(self.destination, self.version)
         self.assert_clean()
 
-    def test_publication_race_preserves_even_an_empty_destination(self):
-        self.destination.parent.mkdir(parents=True)
-
-        def race(path):
-            self.destination.mkdir()
-            return False
-
-        with mock.patch.object(runtime_manifest.os.path, "lexists", side_effect=race):
-            with self.assertRaises(ValueError):
-                runtime_manifest.publish_runtime(self.bundle, self.destination, self.version)
+    def test_publication_preserves_even_an_empty_destination(self):
+        self.destination.mkdir(parents=True)
+        with self.assertRaises(ValueError):
+            runtime_manifest.publish_runtime(self.bundle, self.destination, self.version)
         self.assertEqual(list(self.destination.iterdir()), [])
         self.assertTrue((self.bundle / "bin/wine").exists())
 

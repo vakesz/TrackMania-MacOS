@@ -40,6 +40,7 @@ LOADED_PYTHON_INPUTS = {
         "src/python/trackmania_mac/build/runtime_builder.py",
         "src/python/trackmania_mac/build/game_profile.py",
         "src/python/trackmania_mac/install/__init__.py",
+        "src/python/trackmania_mac/install/archives.py",
         "src/python/trackmania_mac/install/hashing.py",
         "src/python/trackmania_mac/install/runtime_manifest.py",
         "src/python/trackmania_mac/install/version.py",

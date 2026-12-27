@@ -49,6 +49,7 @@ class ImportFlowTests(unittest.TestCase):
     def run_import(self, title, source, home, wine_script, track_pack=None, shipped=False):
         """Import SOURCE for TITLE; PLAIN is the plain copy unless SHIPPED."""
         script = f"""
+        set -o pipefail
         . {str(ROOT / "src/shell/lib/common.sh")!r}
         . {str(ROOT / "src/shell/lib/commands/import.sh")!r}
         validate_launch_options() {{ :; }}
@@ -745,6 +746,28 @@ class ImportFlowTests(unittest.TestCase):
             result = self.run_import(PLAIN, disc, home, self.UPDATE_STUBS)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("No setup program", result.stderr)
+
+    def test_a_steam_folder_with_links_or_unreadable_folders_says_why(self):
+        def links(folder):
+            # Enough output to outrun a reader that stops after ten lines.
+            for number in range(3000):
+                (folder / f"a link with a long enough name {number}").symlink_to("x")
+
+        for label, prepare, message in (
+            ("links", links, "Refusing a source that contains symlinks:"),
+            ("unreadable", lambda folder: folder.chmod(0), "Cannot read every folder in"),
+        ):
+            with self.subTest(label), tempfile.TemporaryDirectory() as directory:
+                home = Path(directory)
+                source = home / "Turbo"
+                (source / "data").mkdir(parents=True)
+                prepare(source / "data")
+                self.addCleanup(lambda path=source / "data": path.exists() and path.chmod(0o700))
+                result = self.run_import("tm-turbo", source, home, "")
+                (source / "data").chmod(0o700)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(message, result.stderr)
+                self.assertLess(len(result.stderr.splitlines()), 13)
 
     # attach makes the mount point hold a setup program; detach records itself.
     HDIUTIL_STUB = (

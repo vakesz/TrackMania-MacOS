@@ -366,17 +366,22 @@ check_game_dir_chain() {
   done
 }
 
+# refuse_symlinks FOLDER WHAT — die when FOLDER holds a symlink, naming the first
+# ten, or a folder that cannot be read.
+refuse_symlinks() {
+  local links
+  links="$(find "$1" -type l 2>/dev/null)" || die "Cannot read every folder in $1."
+  test -z "$links" || die "Refusing a $2 that contains symlinks:"$'\n'"$(head -n 10 <<<"$links")"
+}
+
 # import_steam_folder FOLDER — steam-copy titles.
 import_steam_folder() {
-  local source="$1" symlink_files staging cleanup
+  local source="$1" staging cleanup
 
   test -n "$(find "$source" -mindepth 1 -maxdepth 1 -print -quit)" \
     || die "The game folder is empty: $source"
   # The copying walk is literal: no symlink ever leaves the chosen folder.
-  symlink_files="$(find "$source" -type l 2>/dev/null | head -n 10)"
-  if test -n "$symlink_files"; then
-    die "Refusing a source that contains symlinks:"$'\n'"$symlink_files"
-  fi
+  refuse_symlinks "$source" source
 
   check_game_dir_chain
   if test -e "$GAME_DIR" && test -n "$(find "$GAME_DIR" -mindepth 1 -maxdepth 1 -print -quit)"; then
@@ -396,10 +401,7 @@ import_steam_folder() {
   say "  from: $source"
   say "  into: $GAME_DIR"
   ditto "$source" "$staging" || die "Cannot copy the game files."
-  symlink_files="$(find "$staging" -type l 2>/dev/null | head -n 10)"
-  if test -n "$symlink_files"; then
-    die "Refusing a copy that contains symlinks:"$'\n'"$symlink_files"
-  fi
+  refuse_symlinks "$staging" copy
   test -f "${staging}/${GAME_EXE#"${GAME_DIR}"/}" \
     || die "Copied, but the game executable is missing at $GAME_EXE."
   chmod 755 "$staging"

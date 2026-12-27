@@ -1,0 +1,94 @@
+Subject: x87: Let a cooperative target keep Rosetta's saved translations (X87_KEEP_AOT=1).
+
+The loader starts every target with ROSETTA_DISABLE_AOT=1, so that all x87
+code is translated while the program runs and reaches the hook. Under Wine
+that also makes each process translate macOS' libraries and Wine's own unix
+libraries again, which is about half of the CPU time of starting a program.
+
+Rosetta saves translations of Mach-O files only. The code of the Windows
+programs and DLLs, which Wine maps itself, and code they generate are always
+translated at run time, so they still go through the hook. With
+X87_KEEP_AOT=1 a target started with --cooperative inherits
+ROSETTA_DISABLE_AOT unchanged. x87 code in Mach-O files then runs as Rosetta
+translated it, in 80-bit precision and honouring the control word.
+
+Off by default, and ignored by the default attach: the x87 tests are Mach-O
+programs, which must not run from saved translations.
+
+diff --git a/README.md b/README.md
+index 1034f1f..fc6bf95 100644
+--- a/README.md
++++ b/README.md
+@@ -518,6 +518,7 @@ Loader and sidecar diagnostics:
+ | `X87_LOG_OPS=1` | one line per translated op; high volume, for freeze bisects |
+ | `X87_NO_IR_CACHE=1`, `X87_NO_TCO_CACHE=1` | re-read the IR array or the thread-context layout on every request |
+ | `X87_NO_PREAUTH=1` | skip acquiring the developer-tools right before launch (default attach only) |
++| `X87_KEEP_AOT=1` | with `--cooperative`, leave `ROSETTA_DISABLE_AOT` as inherited, so the target uses Rosetta's saved translations of Mach-O files; x87 code in those files then runs without the hook |
+ | `X87_FORCE_UNSUPPORTED=1` | treat the installed Rosetta as unsupported at launch; a cooperative target then runs without the hook |
+ | `X87_FAIL_ALLOC_EVERY=N` | test-only fault injection: every Nth scratch register allocation fails as if the pool were empty, to exercise the decline path [off] |
+ | `X87_FORCE_ABANDON=entry\|decode\|thread` | give up after the named hook step; a cooperative target is rolled back and runs without the hook |
+diff --git a/rosetta_core/include/rosetta_core/Config.h b/rosetta_core/include/rosetta_core/Config.h
+index aba03c3..1445957 100644
+--- a/rosetta_core/include/rosetta_core/Config.h
++++ b/rosetta_core/include/rosetta_core/Config.h
+@@ -351,6 +351,8 @@ struct RosettaConfig {
+                                     //                  re-read the full 80 B x num_instrs IR
+                                     //                  array from the tracee on every request
+                                     //                  (pre-optimization behaviour).
++    uint8_t loader_keep_aot;           // X87_KEEP_AOT  cooperative mode only: do not set
++                                       //               ROSETTA_DISABLE_AOT for the target
+     uint8_t loader_force_unsupported;  // X87_FORCE_UNSUPPORTED  treat the installed Rosetta
+                                        //                  as unsupported at launch, which
+                                        //                  exercises the fallback that runs a
+diff --git a/rosetta_core/src/ConfigEnv.cpp b/rosetta_core/src/ConfigEnv.cpp
+index 5975777..d39788d 100644
+--- a/rosetta_core/src/ConfigEnv.cpp
++++ b/rosetta_core/src/ConfigEnv.cpp
+@@ -370,6 +370,7 @@ RosettaConfig load_config_from_env() {
+     cfg.loader_dump_emit = env_truthy("X87_DUMP_EMIT") ? 1 : 0;
+     cfg.loader_no_tco_cache = env_truthy("X87_NO_TCO_CACHE") ? 1 : 0;
+     cfg.loader_no_ir_cache = env_truthy("X87_NO_IR_CACHE") ? 1 : 0;
++    cfg.loader_keep_aot = env_truthy("X87_KEEP_AOT") ? 1 : 0;
+     cfg.loader_force_unsupported = env_truthy("X87_FORCE_UNSUPPORTED") ? 1 : 0;
+     if (const char* v = std::getenv("X87_FORCE_ABANDON"); v != nullptr && v[0] != '\0') {
+         if (std::strcmp(v, "entry") == 0) {
+@@ -426,6 +427,9 @@ void print_env_help(std::FILE* out) {
+         "                                while the target is frozen at its exec stop,\n"
+         "                                which stalls every other Rosetta launch on\n"
+         "                                the machine until the dialog is answered.\n"
++        "  X87_KEEP_AOT=1                with --cooperative, let the target use Rosetta's\n"
++        "                                saved translations of Mach-O files; x87 code in\n"
++        "                                those files then runs without the hook\n"
+         "  X87_FORCE_UNSUPPORTED=1       treat the installed Rosetta as unsupported at\n"
+         "                                launch.  With --cooperative the target then\n"
+         "                                runs without the x87 hook, as on a Rosetta\n"
+diff --git a/rosetta_loader/src/main.cpp b/rosetta_loader/src/main.cpp
+index bec36de..310ee2d 100644
+--- a/rosetta_loader/src/main.cpp
++++ b/rosetta_loader/src/main.cpp
+@@ -1440,7 +1440,14 @@ int main(int argc, char* argv[]) try {
+     // harmless for default mode, which also wants AOT off. Set only once the
+     // runtime is known to be supported, so a target run without the hook keeps
+     // its AOT path.
+-    setenv("ROSETTA_DISABLE_AOT", "1", 1);
++    //
++    // X87_KEEP_AOT=1 leaves the variable as inherited in cooperative mode.
++    // Rosetta saves translations of Mach-O files only, so the code of the
++    // Windows programs and DLLs wine maps still comes through the hook. x87
++    // code in the Mach-O files (wine's own libraries, macOS) does not.
++    if (!cooperative || !g_cfg.loader_keep_aot) {
++        setenv("ROSETTA_DISABLE_AOT", "1", 1);
++    }
+ 
+     // Cooperative mode publishes its bootstrap service name (derived from the
+     // pid the parent keeps across execv) BEFORE forking, so the target inherits
+@@ -1639,7 +1646,8 @@ int main(int argc, char* argv[]) try {
+     // the single mechanism for both modes: it works pre-init regardless of when
+     // we attach, so we no longer poke the global from here (the old exec-stop
+     // memory write only worked for the default attach and was redundant once the
+-    // env var is always set).
++    // env var is always set). With X87_KEEP_AOT=1 the path stays enabled, and
++    // only code without a saved translation reaches the hook.
+ 
+     // X87_DISABLE_HOOK=1 — passthrough mode for benchmarks.
+     //

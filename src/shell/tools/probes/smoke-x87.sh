@@ -23,4 +23,14 @@ for architecture in i686 x86_64; do
   say "Testing $architecture x87 precision and rounding"
   trackmania_mac_python -m trackmania_mac.probes.probe_runner 60 env WINEPREFIX="$TRACKMANIA_MAC_PREFIX" WINEDEBUG=-all \
     "$wine_bin" "${probe_dir}/x87-${architecture}.exe"
+  test "$TRACKMANIA_MAC_X87" = on || continue
+  "$compiler" -O2 -Wall -Wextra -Werror \
+    "${PROJECT_DIR}/tests/x87-hook.c" -o "${probe_dir}/x87-hook-${architecture}.exe"
+  # Twice: a translation Rosetta saved in the first run would be used in the second.
+  for run in first second; do
+    say "Testing that $architecture Windows code reaches the x87 hook ($run run)"
+    trackmania_mac_python -m trackmania_mac.probes.probe_runner 60 env WINEPREFIX="$TRACKMANIA_MAC_PREFIX" WINEDEBUG=-all \
+      X87_KEEP_AOT=1 "$wine_bin" "${probe_dir}/x87-hook-${architecture}.exe" ||
+      die "x87 code of a Windows program ran without x87sidecar. Games may compute different physics. See Saved translations in docs/runtime.md."
+  done
 done

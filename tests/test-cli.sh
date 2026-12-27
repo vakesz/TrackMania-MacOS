@@ -79,6 +79,7 @@ else
   printf 'overrides=%s\n' "${WINEDLLOVERRIDES:-}" >>"$TRACKMANIA_MAC_TEST_LOG"
   printf 'sidecar=%s\n' "${ROSETTA_X87_PATH:-}" >>"$TRACKMANIA_MAC_TEST_LOG"
   printf 'rounding=%s,%s\n' "${X87_ENABLE_FMA_CONTRACT:-}" "${X87_FAST_ROUND:-}" >>"$TRACKMANIA_MAC_TEST_LOG"
+  printf 'keep_aot=%s\n' "${X87_KEEP_AOT:-}" >>"$TRACKMANIA_MAC_TEST_LOG"
   printf 'dxvk_conf=%s\n' "${DXVK_CONFIG_FILE:-}" >>"$TRACKMANIA_MAC_TEST_LOG"
   printf 'd3d_config=%s\n' "${WINE_D3D_CONFIG:-}" >>"$TRACKMANIA_MAC_TEST_LOG"
   printf 'max_msl=%s\n' "${MVK_MAX_MSL_VERSION:-}" >>"$TRACKMANIA_MAC_TEST_LOG"
@@ -320,6 +321,7 @@ grep -Fq "overrides=d3d9=n" "$CALL_LOG"
 grep -Fq 'overrides=d3d9=n;d3dx9_30,d3dx9_31,d3dx9_43,wined3d=b' "$CALL_LOG"
 grep -Fq "sidecar=${FAKE_BIN}/x87sidecar" "$CALL_LOG"
 grep -Fq 'rounding=0,0' "$CALL_LOG"
+grep -Fxq 'keep_aot=1' "$CALL_LOG"
 # Titles without the wine-fast-paths component run with the runtime's fast paths off.
 grep -Fxq 'fastpaths=1,1,1,1' "$CALL_LOG"
 if grep -vFxq 'fastpaths=1,1,1,1' < <(grep '^fastpaths=' "$CALL_LOG"); then

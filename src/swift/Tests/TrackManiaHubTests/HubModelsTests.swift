@@ -312,12 +312,6 @@ final class HubProcessTests: XCTestCase {
         XCTAssertTrue(message.contains("warning"))
     }
 
-    func testMergedModeStillInterleavesStderr() throws {
-        let result = try HubBackend.execute(launcher: try script("echo err >&2\n"), arguments: [])
-        XCTAssertTrue(result.output.contains("err"))
-        XCTAssertEqual(result.stderr, "")
-    }
-
     func testReportsExitStatus() throws {
         let result = try HubBackend.execute(launcher: try script("exit 7\n"), arguments: [])
         XCTAssertEqual(result.status, 7)

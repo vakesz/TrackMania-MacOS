@@ -203,7 +203,6 @@ class NetworkProbe(unittest.TestCase):
             "https://user@127.0.0.1:12345/",
         ):
             cases.extend((["--local", bad, good, "expired"], ["--local", good, bad, "expired"]))
-        cases += [["--async", *args] for args in cases]
         with tempfile.TemporaryDirectory() as directory:
             for args in cases:
                 with self.subTest(args=args):

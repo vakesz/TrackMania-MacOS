@@ -28,6 +28,7 @@ jobs:
       actions: read
     outputs:
       scripts: ${{ steps.areas.outputs.scripts }}
+      package: ${{ steps.areas.outputs.package }}
       swift: ${{ steps.areas.outputs.swift }}
       c-helpers: ${{ steps.areas.outputs.c-helpers }}
       x87: ${{ steps.areas.outputs.x87 }}
@@ -70,8 +71,8 @@ jobs:
     needs: changes
     timeout-minutes: 25
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.scripts == 'true') }}
-    # macOS 26 for its Xcode: the hub package test compiles the Icon Composer
-    # icon, which needs actool from Xcode 26 or later.
+    # macOS 26 for its Xcode: packaging the hub compiles the Icon Composer icon,
+    # and actool from Xcode 26 crashes on macOS 15.
     runs-on: macos-26
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -124,17 +125,25 @@ jobs:
           # A missing checkout or translator fails the test instead of skipping.
           echo "X87SIDECAR_REQUIRED=1" >>"$GITHUB_ENV"
       - name: Validate
-        # The tests mostly wait on subprocesses, so run two workers per vCPU.
-        # Packaging the hub runs on every check, pull requests included, so a
-        # broken package fails in review instead of at tag-build time.
+        # -j2 runs the single-threaded CLI script beside pytest. The tests mostly
+        # wait on subprocesses, so there are more workers than the three vCPUs.
+        run: make -j2 check-scripts PYTEST_WORKERS=5 PYTEST_FLAGS=--durations=15
+      # Build, sign and zip the hub app as a release does, so a broken package
+      # fails in review instead of at tag-build time. The release build keeps every
+      # core busy, so it runs after the tests. It has no job of its own: the account
+      # runs only a few macOS jobs at once, and a third one for each pull request
+      # would lengthen the queue.
+      - name: Package the hub
+        if: ${{ needs.changes.result != 'success' || needs.changes.outputs.package == 'true' }}
         env:
           TRACKMANIA_MAC_TEST_PACKAGE: "1"
-        run: make check-scripts PYTEST_WORKERS=6
+        run: uv run --frozen --group test pytest -q -rs tests/test_hub_package.py -k test_native_hub_bundle_and_zip
   # SwiftLint and the hub's Swift tests (make check-swift).
   swift:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.swift == 'true') }}
     timeout-minutes: 15
+    # macOS 15 for its default Xcode 16: the hub must build with it too.
     runs-on: macos-15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

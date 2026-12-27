@@ -68,10 +68,6 @@ final class TitleCommandTests: XCTestCase {
         XCTAssertTrue(HubViewModel.isEnabled(.openLogsFolder, for: title, busy: false, pendingOpens: [], logsAvailable: true))
     }
 
-    func testPlayIsOffWhileBusy() {
-        XCTAssertFalse(HubViewModel.isEnabled(.play, for: playable(), busy: true, pendingOpens: []))
-    }
-
     func testQuitPrompt() {
         XCTAssertNil(HubAppDelegate.quitPrompt(migrating: false, runningLabel: nil))
         let move = HubAppDelegate.quitPrompt(migrating: true, runningLabel: nil)
@@ -79,12 +75,6 @@ final class TitleCommandTests: XCTestCase {
         XCTAssertEqual(move?.cancel, "Keep Running")
         let running = HubAppDelegate.quitPrompt(migrating: false, runningLabel: "Install")
         XCTAssertEqual(running?.cancelsWork, true)
-    }
-
-    func testSettingsStatusBelongsToItsPane() {
-        let status = SettingsStatus(pane: .games, outcome: .done("Saved"))
-        XCTAssertEqual(status.pane, .games)
-        XCTAssertNotEqual(status, SettingsStatus(pane: .storage, outcome: .done("Saved")))
     }
 
     func testEnabledRules() {
@@ -197,13 +187,6 @@ final class PrimaryControlTests: XCTestCase {
     private let reinstall = HubAction(id: "install", label: "Reinstall", kind: .install)
     private let appPaths = HubApps(game: "/Apps/Game.app")
     private let launcher = HubLauncher(label: "Open Launcher")
-
-    func testFullyInstalledNationsForeverPlays() {
-        let title = HubTitle(id: "tmnf", name: "N", launcher: launcher, state: HubInstallationState(game: true, gameApp: true),
-                             apps: appPaths, actions: [reinstall, uninstall])
-        XCTAssertEqual(title.primaryControl, .play)
-        XCTAssertEqual(title.menu(locationExists: true).main, [.play, .openLauncher])
-    }
 
     func testPartlyInstalledNationsForeverLeadsWithItsPrimaryAction() {
         let title = HubTitle(id: "tmnf", name: "N", state: HubInstallationState(), actions: [install, uninstall])

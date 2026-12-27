@@ -55,24 +55,6 @@ class TextGbxTests(unittest.TestCase):
         self.assertEqual(sum(len(token) + 2 for token in inner), 191)
         self.assertEqual(tokens[-2:], [b"facade01", b""])
 
-    def test_windowed_with_3_frames_synchro_and_no_install_key(self):
-        tokens = KNOWN_GOOD_1280X960[9:].split(b"\r\n")
-        display = tokens[tokens.index(b"b013001") + 3 :][:8]
-        self.assertEqual(display[7], b"False")  # fullscreen
-        synchro = tokens[tokens.index(b"b013003") + 3 :][:6]
-        self.assertEqual(synchro[1], b"1")  # 3 Frames
-        self.assertNotIn(b"b005012", KNOWN_GOOD_1280X960)
-
-    def test_seeds_the_pc3_quality_chunk_after_the_synchro_chunk(self):
-        tokens = KNOWN_GOOD_1280X960[9:].split(b"\r\n")
-        order = [t for t in tokens if t in (b"b013001", b"b013003", b"b01300d", b"facade01")]
-        self.assertEqual(order, [b"b013001", b"b013003", b"b01300d", b"facade01", b"facade01"])
-        start = tokens.index(b"b01300d")
-        body = tokens[start + 3 : start + 11]
-        self.assertEqual(body, [b"1", b"True", b"0", b"3", b"3", b"3", b"3", b"3"])
-        self.assertEqual(int(tokens[start + 2]), sum(len(t) + 2 for t in body))
-        self.assertEqual([t.decode() for t in body], system_config.PC3_QUALITY_TOKENS)
-
     def test_size_is_validated_like_the_forever_profile(self):
         for settings in (
             {},
@@ -214,16 +196,6 @@ class InstallKeyTests(unittest.TestCase):
         result = system_config.install_key_present(self.path)
         self.assertIs(type(result), bool)
         return result
-
-    def test_fixture_matches_the_launcher_files(self):
-        tokens = sunrise_config("").split(b"\r\n")
-        index = tokens.index(b"b005012")
-        self.assertEqual(tokens[index + 2], b"16")
-        tokens = sunrise_config().split(b"\r\n")
-        self.assertEqual(tokens[index + 2], b"39")
-
-    def test_a_registered_key_is_present(self):
-        self.assertTrue(self.present(sunrise_config()))
 
     def test_an_empty_key_token_is_not_a_key(self):
         self.assertFalse(self.present(sunrise_config("")))

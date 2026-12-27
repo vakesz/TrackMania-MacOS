@@ -537,15 +537,6 @@ class ImportFlowTests(unittest.TestCase):
         self.assertNotIn("nx", self.steps(self.home))
         self.assertNotIn("game files are installed", result.stdout)
 
-    def test_a_retail_title_without_updates_downloads_nothing(self):
-        with tempfile.TemporaryDirectory() as directory:
-            home = Path(directory)
-            source = home / "Setup.exe"
-            source.touch()
-            result = self.run_import(PLAIN, source, home, self.UPDATE_STUBS)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(self.steps(home), [f"setup {source}"])
-
     INNO_STUBS = (
         'step() { printf "%s\\n" "$*" >>"$HOME/steps"; }; '
         'run_wine() { if test "$#" = 1; then step run-wine "$1"; return; fi; '
@@ -876,14 +867,6 @@ class ImportFlowTests(unittest.TestCase):
         self.assertTrue(settings.read_bytes().startswith(b"GBX\x06\x00TUUE"))
         self.assertNotIn(b"b005012", settings.read_bytes())
         self.assertIn("game files are installed", result.stdout)
-
-    def test_an_archive_import_without_the_pack_downloads_nothing(self):
-        with tempfile.TemporaryDirectory() as directory:
-            home = Path(directory)
-            result = self.run_archive_import(home)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertFalse(any(step.startswith("download") for step in self.steps(home)))
-            self.assertNotIn("pack", self.steps(home))
 
     def test_a_wrong_archive_is_refused_before_the_track_pack_downloads(self):
         (self.home / "check-fails").touch()

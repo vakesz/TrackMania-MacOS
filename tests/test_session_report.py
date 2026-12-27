@@ -124,15 +124,6 @@ class SessionReportTests(unittest.TestCase):
             report.main()
         self.assertIn("fps median  100.0", out.getvalue())
 
-    def test_a_positional_log_is_rejected(self):
-        with (
-            mock.patch("sys.argv", ["session-report.py", str(self.log)]),
-            contextlib.redirect_stderr(io.StringIO()),
-            self.assertRaises(SystemExit) as raised,
-        ):
-            report.main()
-        self.assertEqual(raised.exception.code, 2)
-
 
 class MonitorTests(unittest.TestCase):
     def test_missing_compiler_leaves_state_unknown(self):

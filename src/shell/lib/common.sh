@@ -773,6 +773,8 @@ configure_translation() {
       export ROSETTA_X87_PATH="${ROSETTA_X87_PATH:-$TRACKMANIA_MAC_SIDECAR}"
       test -x "$ROSETTA_X87_PATH" || die "Patched x87sidecar is missing. Run make install."
       export X87_ENABLE_FMA_CONTRACT=0 X87_FAST_ROUND=0
+      # Reuse Rosetta's saved translations of macOS and Wine libraries; 0 turns that off.
+      export X87_KEEP_AOT="${X87_KEEP_AOT:-1}"
       ;;
     off) unset ROSETTA_X87_PATH ;;
     *) die "Unknown TRACKMANIA_MAC_X87: $TRACKMANIA_MAC_X87 (use on or off)" ;;

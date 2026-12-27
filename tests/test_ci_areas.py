@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / ".github/scripts/ci-areas.sh"
-JOBS = ("scripts", "swift", "c-helpers", "x87", "patch-apply")
+JOBS = ("scripts", "package", "swift", "c-helpers", "x87", "patch-apply")
 
 
 def areas(*paths: str) -> set[str]:
@@ -33,8 +33,18 @@ CASES = (
     (set(), ("website/index.html", "docs/runtime.md", "docs/images/hub.png", "README.md")),
     (set(), (".github/SECURITY.md", ".github/workflows/pages.yml")),
     (set(), ()),
-    # Swift also runs scripts: the hub packaging test lives there.
-    ({"scripts", "swift"}, ("src/swift/Sources/TrackManiaHub/HubApp.swift",)),
+    ({"scripts", "package", "swift"}, ("src/swift/Sources/TrackManiaHub/HubApp.swift",)),
+    (
+        {"scripts", "package"},
+        (
+            "src/shell/tools/package-app.sh",
+            "src/shell/lib/apps/payload.sh",
+            "assets/titles/tmnf.svg",
+            "assets/branding/AppIcon.icon/icon.json",
+            "tests/test_hub_package.py",
+        ),
+    ),
+    ({"scripts", "package", "x87"}, ("pyproject.toml",)),
     (
         SCRIPTS,
         (
@@ -79,7 +89,14 @@ CASES = (
         {"scripts", "c-helpers", "patch-apply"},
         ("src/python/trackmania_mac/build/runtime_builder.py",),
     ),
-    ({"scripts", "swift"}, ("tests/fixtures/hub/snapshot.json",)),
+    # The Swift tests are not in the packaged hub.
+    (
+        {"scripts", "swift"},
+        (
+            "src/swift/Tests/TrackManiaHubTests/HubUITests.swift",
+            "tests/fixtures/hub/snapshot.json",
+        ),
+    ),
     (
         {"scripts", "x87", "patch-apply"},
         ("config/sources.json",),
@@ -98,9 +115,10 @@ CASES = (
             ".github/workflows/check.yml",
             ".github/scripts/ci-areas.sh",
             ".github/scripts/already-checked.sh",
-            "Makefile",
         ),
     ),
+    # Packaging does not go through make.
+    (ALL - {"package"}, ("Makefile",)),
 )
 
 
@@ -114,15 +132,10 @@ class CiAreaTests(unittest.TestCase):
 
     def test_a_mixed_change_runs_the_union(self):
         self.assertEqual(
-            areas("website/index.html", "src/swift/Sources/A.swift"), {"scripts", "swift"}
+            areas("website/index.html", "src/swift/Sources/A.swift"),
+            {"scripts", "package", "swift"},
         )
         self.assertEqual(areas("src/c/session.c", "uv.lock"), {"scripts", "c-helpers", "x87"})
-
-    def test_x87_changes_always_run_the_scripts_job(self):
-        # The native x87sidecar test is a part of that job, not a job of its own.
-        for expected, _paths in CASES:
-            if "x87" in expected:
-                self.assertIn("scripts", expected)
 
     def test_every_check_workflow_job_reads_an_area_output(self):
         workflow = (ROOT / ".github/workflows/check.yml").read_text()

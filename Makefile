@@ -6,7 +6,7 @@ ifneq ($(RUNTIME),$(filter auto download build,$(firstword $(RUNTIME))))
 $(error RUNTIME must be exactly one of: auto download build)
 endif
 
-.PHONY: help build package appbundle zip install play diag report configure doctor stop app setup check check-scripts check-swift smoke
+.PHONY: help build package appbundle zip install play diag report configure doctor stop app setup check check-scripts check-lint check-python check-cli check-swift smoke
 
 help:
 	@echo 'make build       Build the pinned Wine runtime from source'
@@ -59,14 +59,18 @@ check: check-scripts check-swift
 # pytest-xdist workers. CI sets more than its core count: the tests mostly wait
 # on subprocesses, so extra workers keep the runner busy.
 PYTEST_WORKERS ?= auto
+PYTEST_FLAGS ?=
 
 # ShellCheck reads every file on its own, following the libraries it sources
 # (-x), so the files are spread over a few processes. xargs fails if any fails.
 SHELLCHECK_JOBS ?= 4
 
 # CI runs each half as its own job, only when its files change
-# (.github/scripts/ci-areas.sh decides).
-check-scripts:
+# (.github/scripts/ci-areas.sh decides). The three parts do not depend on each
+# other, and CI runs them two at a time (make -j2).
+check-scripts: check-lint check-python check-cli
+
+check-lint:
 	@command -v shellcheck >/dev/null 2>&1 || (echo 'error: shellcheck is required (brew install shellcheck on macOS)' >&2; exit 1)
 	@echo 'shellcheck -x (all shell sources)'
 	@printf '%s\n' $(SHELL_SOURCES) $(EXTRA_SHELL_SOURCES) | xargs -n 1 -P $(SHELLCHECK_JOBS) shellcheck -x
@@ -74,7 +78,12 @@ check-scripts:
 	uv run --frozen --group lint ruff check src tests
 	uv run --frozen --group lint ruff format --check src tests
 	uv run --frozen --group typecheck mypy
-	uv run --frozen --group test pytest -q -n $(PYTEST_WORKERS) --dist worksteal
+
+check-python:
+	@command -v uv >/dev/null 2>&1 || (echo 'error: uv is required (https://docs.astral.sh/uv/)' >&2; exit 1)
+	uv run --frozen --group test pytest -q -n $(PYTEST_WORKERS) --dist worksteal $(PYTEST_FLAGS)
+
+check-cli:
 	./tests/test-cli.sh
 
 check-swift:
@@ -83,4 +92,4 @@ check-swift:
 	swift test --package-path src/swift
 
 smoke:
-	@status=0; for probe in sync shaders x87 x87sidecar audio network tls10 connect app-bundles; do ./src/shell/tools/probes/smoke-$$probe.sh || status=1; done; exit $$status
+	@status=0; for probe in sync shaders x87 x87sidecar audio network tls10 connect msl-version app-bundles parallel-compile fonts display; do ./src/shell/tools/probes/smoke-$$probe.sh || status=1; done; exit $$status

@@ -8,21 +8,35 @@
 # nothing.
 set -euo pipefail
 
-scripts=false swift=false c_helpers=false x87=false patch_apply=false
+scripts=false package=false swift=false c_helpers=false x87=false patch_apply=false
 
 every_job() {
-  scripts=true swift=true c_helpers=true x87=true patch_apply=true
+  scripts=true package=true swift=true c_helpers=true x87=true patch_apply=true
 }
 
 while IFS= read -r path; do
   test -n "$path" || continue
   case "$path" in
-    .github/workflows/check.yml | .github/scripts/*.sh | Makefile)
+    .github/workflows/check.yml | .github/scripts/*.sh)
       every_job ;;
-    # Swift also runs the scripts check: it carries the hub packaging test,
-    # which builds the app bundle the Swift job only compiles.
-    src/swift/*)
+    # Packaging the hub does not go through make.
+    Makefile)
+      scripts=true swift=true c_helpers=true x87=true patch_apply=true ;;
+    # package adds building the app bundle to the check job.
+    # Python tests read some Swift sources too.
+    src/swift/Tests/*)
       scripts=true swift=true ;;
+    src/swift/*)
+      scripts=true package=true swift=true ;;
+    # What else the hub bundle is built from. tests/test_payload.py runs the
+    # staged launcher on every scripts check, so other launcher sources stay out.
+    src/shell/tools/package-app.sh | src/shell/lib/apps/payload.sh \
+      | src/shell/lib/plist.sh | src/shell/lib/version.sh | assets/* \
+      | tests/test_hub_package.py)
+      scripts=true package=true ;;
+    # The project version in pyproject.toml ends up in the bundle.
+    pyproject.toml)
+      scripts=true package=true x87=true ;;
     # runtime_builder holds the fetch logic the patch-apply test mirrors.
     src/python/trackmania_mac/build/runtime_builder.py)
       scripts=true c_helpers=true patch_apply=true ;;
@@ -39,14 +53,14 @@ while IFS= read -r path; do
     config/sources.json)
       scripts=true x87=true patch_apply=true ;;
     # What the native x87sidecar test reads or runs under.
-    tests/test_x87_patch.py | patches/x87sidecar/* | pyproject.toml | uv.lock)
+    tests/test_x87_patch.py | patches/x87sidecar/* | uv.lock)
       scripts=true x87=true ;;
     # What the patch-apply test fetches and applies. x87sidecar stays out:
     # its own test and job cover it.
     patches/wine/* | patches/d9vk/* | patches/dxvk-x32/* | patches/dxvk-x64/* \
       | patches/moltenvk/* | tests/test_runtime_patches.py)
       scripts=true patch_apply=true ;;
-    src/* | tests/* | config/* | patches/* | assets/*)
+    src/* | tests/* | config/* | patches/*)
       scripts=true ;;
     # Tests read the website title artwork and the issue forms.
     website/assets/titles/* | .github/ISSUE_TEMPLATE/*)
@@ -59,5 +73,5 @@ while IFS= read -r path; do
   esac
 done
 
-printf 'scripts=%s\nswift=%s\nc-helpers=%s\nx87=%s\npatch-apply=%s\n' \
-  "$scripts" "$swift" "$c_helpers" "$x87" "$patch_apply"
+printf 'scripts=%s\npackage=%s\nswift=%s\nc-helpers=%s\nx87=%s\npatch-apply=%s\n' \
+  "$scripts" "$package" "$swift" "$c_helpers" "$x87" "$patch_apply"

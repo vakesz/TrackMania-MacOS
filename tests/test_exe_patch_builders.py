@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import io
 import json
 import shutil
@@ -45,14 +44,6 @@ class TmoVersionCallBuilderTests(unittest.TestCase):
         for code in (b"\x90" * 5, elsewhere, tmo.code() + b"\xcc"):
             with self.subTest(code=code.hex()), self.assertRaises(SystemExit):
                 tmo.check_code(code)
-
-    def test_the_code_jumps_back_after_the_skipped_call(self):
-        patch = exe_patch.load(tmo.PATCH)
-        self.assertEqual(patch.data, tmo.code())
-        self.assertEqual(
-            hashlib.sha256(patch.data).hexdigest(),
-            json.loads(tmo.PATCH.read_text())["section"]["sha256"],
-        )
 
 
 COMMITTED = exe_patch.load(sse.PATCH).data

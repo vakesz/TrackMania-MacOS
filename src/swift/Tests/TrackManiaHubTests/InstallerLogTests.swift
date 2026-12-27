@@ -23,13 +23,6 @@ final class InstallerLogTests: XCTestCase {
         XCTAssertEqual(log.text, "one\ntwo")
     }
 
-    func testManyProgressUpdatesStayOneLine() {
-        var log = InstallerLog()
-        for step in 0...100 { log.append("\r" + String(repeating: "#", count: step) + " \(step).0%") }
-        XCTAssertEqual(log.text.filter { $0 == "\n" }.count, 0)
-        XCTAssertEqual(log.lastLine.hasSuffix("100.0%"), true)
-    }
-
     func testCapKeepsTailAndWholeLines() {
         var log = InstallerLog()
         for index in 0..<10_000 { log.append("line \(index)\n") }

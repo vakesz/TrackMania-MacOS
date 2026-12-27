@@ -1,6 +1,7 @@
 #!/bin/bash
 # Check that Direct3D 9 shaders draw the same picture as MSL 3.0, which Play asks for, as with
-# MoltenVK's own choice of Metal language version (MoltenVK 0002).
+# MoltenVK's own choice of Metal language version, also when MSL 3.0 cannot be compiled because
+# Wine's Metal cache is out of reach (MoltenVK 0002).
 set -euo pipefail
 SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
 PROJECT_DIR="$(CDPATH='' cd -- "${SCRIPT_DIR}/../../../.." && pwd)"
@@ -22,6 +23,7 @@ i686-w64-mingw32-gcc -O2 -Wall -Wextra -Werror \
 # A draw skipped while its shader compiles would look like a fault. Ignore the user's settings too.
 printf 'dxvk.enableAsync = False\n' >"${probe_dir}/dxvk.conf"
 
+sandbox_rule=
 # Draws every case with the given setting of the version and prints the checksums. MoltenVK
 # names the version it uses in its log.
 draw() {
@@ -31,6 +33,7 @@ draw() {
     WINEPREFIX="$TRACKMANIA_MAC_PREFIX" WINEDEBUG=-all MVK_CONFIG_LOG_LEVEL=3 \
     WINEDLLOVERRIDES='d3d9=n;d3dx9_43,wined3d=b' WINE_D3D_CONFIG=renderer=gdi \
     DXVK_LOG_LEVEL=none DXVK_STATE_CACHE=0 DXVK_CONFIG_FILE="${probe_dir}/dxvk.conf" \
+    /usr/bin/sandbox-exec -p "(version 1)(allow default)${sandbox_rule}" \
     "$wine_bin" "${probe_dir}/d3d9-shader-draw.exe" 2>"$log"
 }
 
@@ -44,3 +47,15 @@ test "$newest" = "$capped" || {
   diff <(printf '%s\n' "$newest") <(printf '%s\n' "$capped") || true
   die "Some shaders draw differently as MSL 3.0."
 }
+
+# On macOS 14, MoltenVK's own choice needs the cache too, so there is nothing to fall back to.
+if grep -aFq 'Metal Shading Language 3.1' "${probe_dir}/newest.log"; then
+  exit 0
+fi
+say "Testing MVK_MAX_MSL_VERSION=30000 without access to Wine's Metal cache"
+sandbox_rule="(deny file* (subpath \"/private$(getconf DARWIN_USER_CACHE_DIR)org.winehq.wine\"))"
+blocked="$(draw "${probe_dir}/blocked.log" MVK_MAX_MSL_VERSION=30000)" \
+  || die "The shaders failed as MSL 3.0 without Wine's Metal cache."
+grep -aFq 'Ignoring MVK_MAX_MSL_VERSION' "${probe_dir}/blocked.log" \
+  || die "MoltenVK did not go back to its own version without Wine's Metal cache."
+test "$newest" = "$blocked" || die "Some shaders draw differently without Wine's Metal cache."

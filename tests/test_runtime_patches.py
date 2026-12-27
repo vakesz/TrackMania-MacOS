@@ -67,6 +67,8 @@ class MslVersionTests(unittest.TestCase):
     def test_play_sets_the_variable_that_the_moltenvk_patch_reads(self):
         (patch,) = (PATCHES / "moltenvk").glob("0002-*.patch")
         self.assertIn('mvkGetEnvVarNumber("MVK_MAX_MSL_VERSION"', patch.read_text())
+        # Without this a damaged or blocked Metal cache leaves the capped version with no shaders.
+        self.assertIn("raiseMSLVersion(mtlCompileOptions)", patch.read_text())
         play = (ROOT / "src/shell/lib/commands/play.sh").read_text()
         self.assertIn('"MVK_MAX_MSL_VERSION=${MVK_MAX_MSL_VERSION:-30000}"', play)
 

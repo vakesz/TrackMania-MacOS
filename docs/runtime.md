@@ -35,7 +35,7 @@ order to the exact revisions in `config/sources.json`.
 | DXVK 0003 (dxvk-x64 only) | Stand-in vertex shaders for two geometry shaders | No automated test; source in `patches/dxvk-x64/standin-shaders.c` |
 | DXVK 0004 (dxvk-x64 only) | Fetch descriptor sets in batches | No automated test; see [Trackmania (2020)](#trackmania-2020) |
 | MoltenVK 0001 | Reuse the dependency sources supplied in a source release | Source archive preparation |
-| MoltenVK 0002 | Let `MVK_MAX_MSL_VERSION` cap the Metal language version, so new shaders compile faster (see [Metal language version](#metal-language-version)) | `tests/d3d9-shader-draw.c` draws the same 128 images with the cap set and unset (`smoke-msl-version.sh`) |
+| MoltenVK 0002 | Let `MVK_MAX_MSL_VERSION` cap the Metal language version, so new shaders compile faster (see [Metal language version](#metal-language-version)) | `tests/d3d9-shader-draw.c` draws the same 128 images with the cap set, unset, and set without access to the Metal cache (`smoke-msl-version.sh`) |
 | x87sidecar 0001 | Scoped PC24/PC53 arithmetic and float-store rounding within a binary64-backed implementation | Bit-exact numeric, allocator, host-state and interruption probes |
 | x87sidecar 0002 | Skip the scoped FPCR write when the guest rounds to nearest and the host FPCR already gives the same results | The same probes in all translator modes |
 | x87sidecar 0003 | Skip the f32 operand check for values loaded from a 32-bit float | The same probes in all translator modes |
@@ -282,6 +282,15 @@ leaves every Vulkan feature, limit and extension that MoltenVK reports as it was
 2.4 has no atomic floats. macOS keeps separate cached shaders for each version, so the
 first run after an update compiles the shaders in use once more. The effect on
 macOS 14 and 15, where MoltenVK picks 3.1 and 3.2, has not been measured.
+
+Below MSL 3.2, the Metal compiler reads its standard library from a file it keeps
+in the Metal cache folder of Wine (`com.apple.metalfe` in
+`$(getconf DARWIN_USER_CACHE_DIR)org.winehq.wine`). When that file is damaged or the
+folder cannot be used, compiling as 3.0 fails and MoltenVK compiles as its own
+choice instead, for the rest of the run: slower, but the game starts. With
+`MVK_CONFIG_LOG_LEVEL=2` it says so. On macOS 14 that does not help: MoltenVK's own
+choice there, 3.1, needs the same file, with or without the cap. Quit the game and
+delete that folder to repair the cache; macOS fills it again.
 
 ### Competition Patch and CoreMod downloads
 

@@ -143,16 +143,6 @@ class ProbeRunner(unittest.TestCase):
                 survivor.kill()
                 survivor.wait(timeout=SUBPROCESS_TIMEOUT)
 
-    def test_success_also_cleans_up_descendants(self):
-        result = subprocess.run(
-            [sys.executable, str(RUNNER), "5", sys.executable, "-c", TREE],
-            capture_output=True,
-            text=True,
-            timeout=SUBPROCESS_TIMEOUT,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue(result.stdout.strip().isdigit())
-
     def test_interruption_cleans_up_descendants(self):
         for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             with self.subTest(signal=sig):

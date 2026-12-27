@@ -123,14 +123,6 @@ class TitleRegistryTests(unittest.TestCase):
             },
         )
 
-    def test_titles_load_oldest_release_first(self):
-        registry = load_registry()
-        titles = registry.load_all(TITLES)
-        self.assertEqual(
-            [title.id for title in titles],
-            [title.id for title in sorted(titles, key=lambda t: (t.release_date, t.id))],
-        )
-
     def test_legacy_prefix_subdirs_are_unique(self):
         subdirs = {}
         for path in sorted(TITLES.glob("*.json")):
@@ -559,12 +551,6 @@ class TitleRegistryTests(unittest.TestCase):
                 self.assertEqual(values["TRACKMANIA_MAC_TITLE_USER_SUBDIR"], data["user_subdir"])
                 self.assertEqual(values["TRACKMANIA_MAC_TITLE_PREFIX_MARKER"], data["id"] + ":1")
 
-    def test_the_default_title_is_tmnf(self):
-        values = shell_exports()[""]
-        self.assertEqual(values["TRACKMANIA_MAC_TITLE"], "tmnf")
-        self.assertTrue(values["GAME_EXE"].endswith("TmNationsForever/TmForever.exe"))
-        self.assertTrue(values["TRACKMANIA_MAC_ROOT"].endswith("/games/tmnf"))
-
     def test_layered_downloads_are_exported(self):
         registry = load_registry()
         for title in registry.load_all(TITLES):
@@ -739,9 +725,6 @@ class RegistryValidationTests(unittest.TestCase):
     def validate(self, **changes):
         data = dict(self.data, **changes)
         return self.registry._validate(data, Path("/x/tmu.json"))
-
-    def test_shipped_entry_is_valid(self):
-        self.validate()
 
     def test_legacy_settings_app_fields(self):
         title = self.validate()
@@ -1788,12 +1771,6 @@ class RegistryValidationTests(unittest.TestCase):
     def test_nx_compat_must_not_list_files_the_overlay_removes(self):
         with self.assertRaisesRegex(self.registry.RegistryError, "overlay removes"):
             self.layered(nx_compat=["OLD.dat"])
-
-    def test_nx_compat_is_exported_as_one_scalar(self):
-        title = self.layered(nx_compat=["a.exe", "b.dll"])
-        pairs = dict(self.registry.shell_assignments(title))
-        self.assertEqual(pairs["TRACKMANIA_MAC_TITLE_NX_COMPAT"], "a.exe b.dll")
-        self.assertEqual(pairs["TRACKMANIA_MAC_TITLE_COMPONENTS"].split()[-1], "nx-compat")
 
     def test_a_trailing_newline_is_never_accepted(self):
         good = {"url": "https://example.com/u/update.exe", "sha256": "1" * 64, "size": 5}

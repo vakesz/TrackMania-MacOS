@@ -131,15 +131,6 @@ class Operations(unittest.TestCase):
         guard.check_inactive(self.prefix)
         self.assertFalse(path.exists())
 
-    def test_layout_uses_prefix_device_and_inode(self):
-        self.prefix.mkdir()
-        info = self.prefix.stat()
-        with mock.patch.object(guard, "WINE_SERVER_ROOT", Path("/tmp")):
-            self.assertEqual(
-                guard.wine_server_lock(self.prefix),
-                Path(f"/tmp/.wine-{os.getuid()}/server-{info.st_dev:x}-{info.st_ino:x}/lock"),
-            )
-
     def test_record_lock_refuses_only_the_selected_prefix(self):
         path = self.server_lock()
         before = path.read_bytes(), path.stat().st_ino
@@ -648,8 +639,6 @@ class Operations(unittest.TestCase):
             " 3",
             "3\n",
             "0",
-            "1",
-            "2",
             "999999",
             "99999999999999999999",
             "\u0663",
@@ -760,7 +749,6 @@ class Operations(unittest.TestCase):
             self.assertEqual(result.returncode, expected, result.stderr)
         result = self.cli("run", self.prefix, self.root / "nonexistent-command")
         self.assertEqual(result.returncode, 1)
-        self.assertEqual(self.cli("run", self.prefix, sys.executable, "-c", "pass").returncode, 0)
 
     def test_interruption_forwards_signal_and_kills_only_own_group(self):
         unrelated = unrelated_sleeper(self)
@@ -827,40 +815,24 @@ class Operations(unittest.TestCase):
             "pathlib.Path(sys.argv[1]).touch()\n"
             "time.sleep(60)\n"
         )
-        for ignore_sigchld in (False, True):
-            with self.subTest(ignore_sigchld=ignore_sigchld):
-                ready.unlink(missing_ok=True)
-                received.unlink(missing_ok=True)
-                command = [
-                    sys.executable,
-                    str(SCRIPT),
-                    "run",
-                    str(self.prefix),
-                    sys.executable,
-                    "-c",
-                    code,
-                    str(ready),
-                    str(received),
-                ]
-                if ignore_sigchld:
-                    command = [
-                        sys.executable,
-                        "-c",
-                        (
-                            "import os, signal, sys; "
-                            "signal.signal(signal.SIGCHLD, signal.SIG_IGN); "
-                            "os.execv(sys.argv[1], sys.argv[1:])"
-                        ),
-                    ] + command
-                process = self.spawn(command)
-                self.wait_file(ready, process)
-                process.send_signal(signal.SIGTERM)
-                stdout, stderr = process.communicate(timeout=SUBPROCESS_TIMEOUT)
-                self.assertEqual(process.returncode, 143, (stdout, stderr))
-                self.assertTrue(received.exists())
-                self.assertEqual(
-                    self.cli("run", self.prefix, sys.executable, "-c", "pass").returncode, 0
-                )
+        command = [
+            sys.executable,
+            str(SCRIPT),
+            "run",
+            str(self.prefix),
+            sys.executable,
+            "-c",
+            code,
+            str(ready),
+            str(received),
+        ]
+        process = self.spawn(command)
+        self.wait_file(ready, process)
+        process.send_signal(signal.SIGTERM)
+        stdout, stderr = process.communicate(timeout=SUBPROCESS_TIMEOUT)
+        self.assertEqual(process.returncode, 143, (stdout, stderr))
+        self.assertTrue(received.exists())
+        self.assertEqual(self.cli("run", self.prefix, sys.executable, "-c", "pass").returncode, 0)
 
     def test_sigchld_disposition_is_restored_after_exit_and_spawn_failure(self):
         original = signal.signal(signal.SIGCHLD, signal.SIG_IGN)

@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 import shutil
@@ -108,17 +109,33 @@ class BuildRevisionRecord(unittest.TestCase):
         (self.project / "pyproject.toml").write_text('[project]\nversion = "9.9.9"\n')
         self.assertEqual(self.stage(name="dirty").read_text(), revision + "\ndirty\n")
 
-    def test_game_settings_are_staged_for_settings_seeding(self):
-        # install seeds title settings (game_profile, system_config) from it.
+    def test_the_staged_hub_runs_without_the_checkout(self):
+        # Only some packages ship; a hub import of any other fails here.
         self.commit()
-        staged = self.stage().parent / "game-settings.json"
-        source = self.project / "config/game-settings.json"
-        self.assertEqual(staged.read_bytes(), source.read_bytes())
+        staged = self.stage().parents[1]
+        home = self.root / "home"
+        home.mkdir()
+        result = subprocess.run(
+            [str(staged / "src/shell/cli/trackmania-mac"), "hub", "snapshot"],
+            cwd=staged,
+            env={**ENV, "HOME": str(home), "TRACKMANIA_MAC_PYTHON": sys.executable},
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(json.loads(result.stdout)["titles"])
 
-    def test_pinned_roots_are_staged_for_installer_checks(self):
-        # install/authenticode.py finds its root under config/trust in launchers and the hub.
+    def test_game_settings_and_pinned_roots_are_staged(self):
+        # install seeds title settings from game-settings.json, and install/authenticode.py
+        # finds its root under config/trust, in launchers and the hub.
         self.commit()
-        staged = self.stage().parent / "trust"
+        config = self.stage().parent
+        self.assertEqual(
+            (config / "game-settings.json").read_bytes(),
+            (self.project / "config/game-settings.json").read_bytes(),
+        )
+        staged = config / "trust"
         sources = sorted((ROOT / "config/trust").glob("*.cer"))
         self.assertTrue(sources)
         self.assertEqual(sorted(p.name for p in staged.iterdir()), [p.name for p in sources])
@@ -195,8 +212,11 @@ class BuildRevisionRecord(unittest.TestCase):
             self.stage(name="again").read_text(), self.git("rev-parse", "HEAD") + "\nclean\n"
         )
 
-    def test_a_tree_without_git_records_nothing(self):
-        self.assertFalse(self.stage().exists())
+    def test_a_tree_without_git_or_a_pin_records_neither(self):
+        record = self.stage()
+        self.assertTrue(record.parent.is_dir())
+        self.assertFalse(record.exists())
+        self.assertFalse((record.parent / "runtime-pin").exists())
 
     def test_pin_is_copied_with_the_payload_and_restaged_from_it(self):
         (self.project / "config/runtime-pin").write_text("1.2.3 " + "a" * 64 + "\n")
@@ -204,9 +224,6 @@ class BuildRevisionRecord(unittest.TestCase):
         self.assertEqual(first.read_text(), "1.2.3 " + "a" * 64 + "\n")
         second = self.stage(project=first.parent.parent, name="restaged").parent / "runtime-pin"
         self.assertEqual(second.read_text(), first.read_text())
-
-    def test_no_pin_means_none_is_staged(self):
-        self.assertFalse((self.stage().parent / "runtime-pin").exists())
 
     def test_release_assets_digests_are_copied_and_restaged(self):
         source = self.project / "config/release-assets.sha256"

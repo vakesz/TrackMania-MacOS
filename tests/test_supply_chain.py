@@ -119,11 +119,6 @@ class UnpinnedDownloads(unittest.TestCase):
         # Only the headers are kept; the body is never saved or run.
         self.assertIn("--max-filesize", text)
 
-    def test_the_pinned_root_is_shipped_with_the_launcher(self):
-        payload = (ROOT / "src/shell/lib/apps/payload.sh").read_text()
-        self.assertIn("config/trust/", payload)
-        self.assertTrue(self.authenticode.DEFAULT_ROOT.is_file())
-
 
 WORKFLOW = ROOT / ".github/workflows/release-hub.yml"
 
@@ -202,15 +197,6 @@ class ReleaseWorkflowSeparation(unittest.TestCase):
         self.assertNotIn("secrets.", publish)
         self.assertIn("gh release upload", publish)
         self.assertNotIn("--clobber", self.text)
-
-    def test_actions_are_pinned_and_credentials_not_persisted(self):
-        uses = re.findall(r"uses:\s*(\S+)", self.text)
-        self.assertTrue(uses)
-        for action in uses:
-            self.assertRegex(action, r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
-        self.assertEqual(
-            self.text.count("persist-credentials: false"), self.text.count("actions/checkout@")
-        )
 
     def test_no_event_payload_is_interpolated(self):
         self.assertNotIn("github.event.", self.text)

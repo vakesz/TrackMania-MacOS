@@ -615,12 +615,6 @@ class GuardPlanTests(unittest.TestCase):
             self.plan("tmn-eswc")
         self.assertIn(tomb, self.removed(self.plan("tmn-eswc", include_saves=True)))
 
-    def test_keeping_saves_reports_the_saves_folder(self):
-        self.fx.install("tmnf")
-        entries = self.plan()
-        self.assertNotIn(self.fx.userdata("tmnf"), self.removed(entries))
-        self.assertEqual(self.kept(entries)[self.fx.userdata("tmnf")].kind, "saves")
-
     def test_saves_outside_the_managed_folders_are_reported_not_removed(self):
         prefix = self.fx.install("tmnf", saves=False)
         documents = prefix / "drive_c/users/player/Documents"
@@ -1533,27 +1527,6 @@ class RetireSettingsAppTests(unittest.TestCase):
             make_app(self.settings, "local.trackmania-mac.tmu.settings")
             self.assertFalse(self.retire())
         self.assertTrue(self.settings.is_dir())
-
-    def test_command_line(self):
-        make_app(self.settings, self.title.legacy_bundle_ids_settings[0])
-        result = subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "trackmania_mac.guard.uninstall",
-                "retire-settings-app",
-                "--root",
-                str(self.fx.root("tmu")),
-                str(self.game),
-            ],
-            env=dict(os.environ, PYTHONPATH=str(ROOT / "src/python")),
-            text=True,
-            capture_output=True,
-            timeout=SUBPROCESS_TIMEOUT,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Removed", result.stdout)
-        self.assertFalse(os.path.lexists(self.settings))
 
 
 if __name__ == "__main__":

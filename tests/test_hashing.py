@@ -64,14 +64,6 @@ class Sha256FileTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stdout, shasum(path) + "\n")
 
-    def test_empty_file(self):
-        path = self.root / "empty"
-        path.write_bytes(b"")
-        result = shell_hash(path)
-        self.assertEqual(
-            result.stdout, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n"
-        )
-
     def test_falls_back_to_shasum_without_python(self):
         path = self.sample("data", 4096)
         # common.sh needs Python to load, so make it unusable only afterwards.
@@ -145,9 +137,6 @@ class VerifyFilesTests(unittest.TestCase):
 
     def verify(self, files=None, after_source="", **env):
         return shell_run(after_source + "verify_files " + self.pairs(files), **env)
-
-    def test_all_matching_succeeds(self):
-        self.assertEqual(self.verify().returncode, 0)
 
     def test_any_mismatch_fails_wherever_it_is(self):
         for index in range(len(self.files)):

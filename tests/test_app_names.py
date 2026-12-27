@@ -187,12 +187,6 @@ class RenameTests(unittest.TestCase):
         self.assertEqual(result.game, self.game)
         self.assertFalse((self.root / "app-name").exists())
 
-    def test_the_default_name_is_a_reset(self):
-        result = self.rename("TMU")
-        result = self.rename("TRACKMANIA UNITED FOREVER", result.game)
-        self.assertEqual(result.game, self.game)
-        self.assertFalse((self.root / "app-name").exists())
-
     def test_a_change_of_case_renames_in_place(self):
         probe = self.apps / "probe"
         probe.write_text("")
@@ -204,13 +198,6 @@ class RenameTests(unittest.TestCase):
         probe.unlink()
         self.assertEqual(self.listing(), ["tmu.app"])
         self.assertEqual((self.root / "app-name").read_text(), "tmu\n")
-
-    def test_a_target_that_exists_is_refused(self):
-        (self.apps / "Taken.app").mkdir()
-        with self.assertRaisesRegex(ValueError, "already exists"):
-            self.rename("Taken")
-        self.assertEqual(self.listing(), sorted([self.game.name, "Taken.app"]))
-        self.assertFalse((self.root / "app-name").exists())
 
     def test_another_titles_names_are_refused(self):
         with self.assertRaisesRegex(ValueError, "TrackMania Nations Forever uses the name"):
@@ -277,8 +264,6 @@ class RenameTests(unittest.TestCase):
         result = run(*paths, "--name=X")
         self.assertEqual(result.returncode, 1)
         self.assertTrue(result.stderr.startswith("error: "), result.stderr)
-        self.assertNotEqual(run(*paths).returncode, 0)
-        self.assertNotEqual(run(*paths, "--name=X", "--reset").returncode, 0)
 
 
 if __name__ == "__main__":

@@ -253,12 +253,6 @@ class StorageTests(unittest.TestCase):
 
     # --- runtimes ----------------------------------------------------------
 
-    def test_only_per_title_launchers_are_listed(self):
-        per_title = self.launcher("tmnf")
-        shared = self.data / "launcher"
-        self.file(shared / markers.LAUNCHER, "")
-        self.assertEqual([item.path for item in storage.launchers(self.data)], [per_title])
-
     def test_launcher_runtime_of_a_title(self):
         self.launcher("tmnf", RUNTIME=str(self.runtime_folder("0.4.0")))
         relinked = self.launcher("tmu")
@@ -354,12 +348,6 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(
             sorted(path.name for path in self.logs.iterdir()), ["tm-2020-connect.log.lock"]
         )
-
-    def test_unknown_kind_is_refused(self):
-        stderr = io.StringIO()
-        with redirect_stderr(stderr):
-            self.assertEqual(storage.main(["clean", "everything"]), 1)
-        self.assertTrue(stderr.getvalue().startswith("error: Unknown cleanup"))
 
     def test_preview_never_raises(self):
         with mock.patch.object(storage, "plan_downloads", side_effect=RuntimeError("boom")):

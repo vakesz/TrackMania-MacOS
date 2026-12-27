@@ -512,7 +512,10 @@ extension HubViewModel {
             "Missing required runtime file",
             "Runtime binary is not executable"
         ]
-        guard signatures.contains(where: output.contains) else { return nil }
+        // The signatures are ASCII, so compare bytes: a grapheme-aware search is slow on a
+        // long log and misses a signature that a combining mark happens to follow.
+        let bytes = Data(output.utf8)
+        guard signatures.contains(where: { bytes.range(of: Data($0.utf8)) != nil }) else { return nil }
         return String(localized: """
             A file may have been removed by antivirus software. Exclude \
             ~/Library/TrackManiaMacOS in your antivirus settings, then install again.

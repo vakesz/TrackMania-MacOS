@@ -185,29 +185,58 @@ class _Writer:
 
     def __init__(self, dest: Path):
         self.dest = dest
-        self.names: dict[Path, set[str]] = {}
+        # Each folder is listed once and the listing is kept up to date here:
+        # folded name -> the spellings on disk. The prefix lock keeps this app's
+        # other operations and the game from writing meanwhile, but not the
+        # player. A file they add mid-run is never replaced (exclusive rename),
+        # though on a case-sensitive volume a name differing only in case from
+        # one written here may go unnoticed.
+        self.listings: dict[Path, dict[str, list[str]]] = {}
+        self.swept: set[Path] = set()
 
-    def _listed(self, folder: Path) -> set[str]:
-        """The folded names in FOLDER; stale temporary files are removed first."""
-        if folder not in self.names:
-            names = set()
+    def _children(self, folder: Path) -> dict[str, list[str]]:
+        """FOLDER's listing; one that fails raises and is not kept."""
+        if folder not in self.listings:
+            names: dict[str, list[str]] = {}
             for child in os.listdir(folder):
-                path = folder / child
-                if _TEMP.fullmatch(child):
-                    info = os.lstat(path)
-                    if stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid():
-                        path.unlink()
-                        continue
-                names.add(archives.fold(child))
-            self.names[folder] = names
-        return self.names[folder]
+                names.setdefault(game_saves._fold(child), []).append(child)
+            self.listings[folder] = names
+        return self.listings[folder]
+
+    def _listed(self, folder: Path) -> dict[str, list[str]]:
+        """FOLDER's listing; stale temporary files are removed first."""
+        names = self._children(folder)
+        if folder not in self.swept:
+            for key, spellings in list(names.items()):
+                for child in list(spellings):
+                    if _TEMP.fullmatch(child):
+                        path = folder / child
+                        info = os.lstat(path)
+                        if stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid():
+                            path.unlink()
+                            spellings.remove(child)
+                if not spellings:
+                    del names[key]
+            self.swept.add(folder)
+        return names
+
+    def _spelled(self, folder: Path, name: str) -> str:
+        """game_saves._spelled from the kept listing."""
+        try:
+            names = self._children(folder)
+        except OSError:
+            return name
+        return game_saves._choose(folder, name, names.get(game_saves._fold(name), []))
+
+    def _add(self, folder: Path, name: str) -> None:
+        self._listed(folder).setdefault(game_saves._fold(name), [name])
 
     def _folder(self, parts: typing.Sequence[str]) -> Path:
         """DEST/PARTS as real folders, created as needed; _Blocked when one cannot be."""
         path = self.dest
         for part in parts:
             try:
-                spelled = game_saves._spelled(path, part)
+                spelled = self._spelled(path, part)
             except game_saves.Skipped as reason:
                 raise _Blocked(str(reason)) from None
             path = path / spelled
@@ -216,7 +245,7 @@ class _Writer:
                     info = os.lstat(path)
                 except FileNotFoundError:
                     os.mkdir(path, archives.DIR_MODE)
-                    self._listed(path.parent).add(archives.fold(spelled))
+                    self._add(path.parent, spelled)
                     info = os.lstat(path)
             except OSError as error:
                 if error.errno in _NAME_ERRORS:
@@ -235,9 +264,9 @@ class _Writer:
         parts = relative.split("/")
         folder = self._folder(parts[:-1])
         names = self._listed(folder)
-        if archives.fold(parts[-1]) in names:
+        if game_saves._fold(parts[-1]) in names:
             try:
-                existing = folder / game_saves._spelled(folder, parts[-1])
+                existing = folder / self._spelled(folder, parts[-1])
             except game_saves.Skipped as reason:
                 raise _Blocked(str(reason)) from None
             if not stat.S_ISREG(os.lstat(existing).st_mode):
@@ -263,7 +292,8 @@ class _Writer:
             try:
                 game_saves._rename_new(temporary, target)
             except FileExistsError:
-                names.add(archives.fold(parts[-1]))
+                # Not in the listing, so how it is spelled is unknown.
+                del self.listings[folder]
                 return False
             except OSError as error:
                 if error.errno in _NAME_ERRORS:
@@ -272,7 +302,7 @@ class _Writer:
         finally:
             if os.path.lexists(temporary):
                 temporary.unlink()
-        names.add(archives.fold(parts[-1]))
+        self._add(folder, parts[-1])
         return True
 
 

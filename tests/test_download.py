@@ -153,8 +153,9 @@ class ResumeDownloads(unittest.TestCase):
         self.addCleanup(server.release.set)
         return server
 
-    def start(self, server, *extra, prelude="", suffix="", python=sys.executable):
-        # The waits between attempts are recorded, not slept.
+    def start(self, server, *extra, prelude="", suffix=" || exit 5", python=sys.executable):
+        # The waits between attempts are recorded, not slept. Like the callers that
+        # use "|| die", the suffix turns errexit off inside download_verified.
         script = (
             '. src/shell/lib/common.sh; sleep() { echo "slept $1"; }; '
             + prelude
@@ -216,6 +217,58 @@ class ResumeDownloads(unittest.TestCase):
     def test_a_server_without_ranges_starts_over(self):
         self.partial.write_bytes(self.BODY[: self.MIB])
         self.assert_published(self.download(self.serve(ranges=False)))
+
+    def test_older_curl_reports_a_server_without_ranges_as_too_large(self):
+        # curl 8.7 (macOS 14 and 15) compares the whole file with the rest of the limit.
+        older = 'curl() { command curl "$@" || { test "$?" != 33 || return 63; return 1; }; }; '
+        self.partial.write_bytes(self.BODY[: self.MIB])
+        server = self.serve(ranges=False)
+        self.assert_published(self.download(server, str(len(self.BODY)), prelude=older))
+        self.assertEqual(len(server.starts), 2)
+
+    def test_older_curl_reports_a_complete_file_as_an_error(self):
+        older = (
+            'curl() { local code; code="$(command curl "$@" --write-out "%{http_code}")" || return; '
+            'printf "%s" "$code"; test "$code" != 416 || return 22; }; '
+        )
+        for held in (self.BODY, bytes(len(self.BODY))):
+            with self.subTest(damaged=held != self.BODY):
+                self.dest.unlink(missing_ok=True)
+                self.partial.write_bytes(held)
+                self.assert_published(self.download(self.serve(), prelude=older))
+
+    def test_a_part_that_cannot_be_kept_from_the_sweep_is_not_claimed(self):
+        self.partial.write_bytes(self.BODY[: self.MIB])
+        os.utime(self.partial, (time.time() - 24 * 60 * 60,) * 2)
+        server = self.serve()
+        self.assert_published(self.download(server, prelude="touch() { return 1; }; "))
+        self.assertEqual(server.starts, [0])
+
+    def test_an_unwritable_folder_is_an_error(self):
+        self.cache.chmod(0o500)
+        self.addCleanup(self.cache.chmod, 0o700)
+        server = self.serve()
+        result = self.download(server)
+        self.assertEqual(result.returncode, 5, result.stderr)
+        self.assertIn("Cannot stage download", result.stderr)
+        self.assertEqual(server.starts, [])
+
+    def test_a_part_that_disappears_is_an_error(self):
+        server = self.serve(drop_at=2 * self.MIB)
+        result = self.download(server, prelude=f'sleep() {{ rm -f "{self.partial}"; }}; ')
+        self.assertEqual(result.returncode, 5, result.stderr)
+        self.assertIn("Cannot stage download", result.stderr)
+        self.assertEqual(self.names(), [])
+
+    def test_a_part_that_cannot_be_emptied_never_loops_or_is_published(self):
+        # Truncation fails on a file made read-only after the claim.
+        server = self.serve()
+        self.partial.write_bytes(bytes(len(self.BODY)))
+        lock = f'touch() {{ command touch "$@" && chmod 400 "{self.partial}"; }}; '
+        result = self.download(server, prelude=lock)
+        self.assertEqual(result.returncode, 5, result.stderr)
+        self.assertLessEqual(len(server.starts), 6)
+        self.assertFalse(self.dest.exists())
 
     def test_a_server_without_ranges_that_always_drops_is_given_up(self):
         server = self.serve(ranges=False, drop_at=2 * self.MIB)

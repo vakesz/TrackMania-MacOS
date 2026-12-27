@@ -633,10 +633,10 @@ claim_partial() {
   test -f "$1" && test ! -L "$1" && test -O "$1" && test -r "$1" && test -w "$1" || return 1
   { exec 9<"$1"; } 2>/dev/null || return 1
   # The last holder may have published or removed the file since it was opened.
+  # The touch keeps an old part from the sweep that follows.
   if "$TRACKMANIA_MAC_PYTHON" -I -c 'import fcntl; fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)' >/dev/null 2>&1 \
-    && test "$(stat -f '%d:%i' "$1" 2>/dev/null)" = "$(stat -f '%d:%i' <&9)"; then
-    # Keep it from the sweep of another download, whatever its age.
-    touch -c "$1" 2>/dev/null || true
+    && test "$(stat -f '%d:%i' "$1" 2>/dev/null)" = "$(stat -f '%d:%i' <&9)" \
+    && touch -c "$1" 2>/dev/null; then
     return 0
   fi
   exec 9<&-
@@ -652,7 +652,7 @@ download_verified() (
   local destination="$2"
   local expected="$3"
   local max_bytes="${4:-}"
-  local partial cleanup before size status limit=()
+  local partial cleanup before size status http limit=()
   local failures=0 resumed=false restarted=false
 
   [[ "$expected" =~ ^[0-9a-fA-F]{64}$ ]] || die "Invalid download SHA-256."
@@ -690,8 +690,10 @@ download_verified() (
     if test -z "$max_bytes" || test "$before" -lt "$max_bytes"; then
       # curl counts only the bytes of this request against the limit.
       test -z "$max_bytes" || limit=(--max-filesize "$((max_bytes - before))")
-      curl -q --fail --location --continue-at - --connect-timeout 20 --speed-limit 1024 --speed-time 60 \
-        ${limit[@]+"${limit[@]}"} --progress-bar --output "$partial" "$url" || status=$?
+      http="$(curl -q --fail --location --continue-at - --connect-timeout 20 --speed-limit 1024 --speed-time 60 \
+        ${limit[@]+"${limit[@]}"} --progress-bar --write-out '%{http_code}' --output "$partial" "$url")" || status=$?
+      # Nothing left to send: curl before 8.7 calls that an error.
+      if test "$status:$http" = 22:416; then status=0; fi
     fi
     if test "$status" = 0; then
       if verify_file "$partial" "$expected"; then break; fi
@@ -702,11 +704,13 @@ download_verified() (
       continue
     fi
     case "$status" in
-      # The disk is full or the file too large: nothing worth keeping.
-      23|63) : >"$partial"; die "Download failed: $url" ;;
-      # The server cannot resume.
-      33)
+      # The disk is full: free the space.
+      23) : >"$partial"; die "Download failed: $url" ;;
+      # The server cannot resume and sends the whole file. curl before 8.14 may
+      # call that too large (63), as the limit is what is left of the file.
+      33|63)
         : >"$partial"
+        if test "$status:$before" = 63:0; then die "Download failed: $url"; fi
         if ! "$restarted"; then restarted=true; continue; fi
         ;;
     esac

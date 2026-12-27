@@ -1338,6 +1338,20 @@ class SessionTests(unittest.TestCase):
                 finally:
                     os.close(fd)
 
+    def test_a_helper_that_stays_leaves_the_cleanup_its_time(self):
+        for cleanup_timeout, expected in ((15, session.HELPER_EXIT_SECONDS), (0.2, 0.02)):
+            with self.subTest(cleanup_timeout=cleanup_timeout):
+                clock = [100.0]
+
+                def wait(limit, clock=clock):
+                    clock[0] += limit
+
+                with mock.patch.object(session.time, "monotonic", lambda clock=clock: clock[0]):
+                    session._let_helper_end(
+                        mock.Mock(poll=lambda: None), mock.Mock(wait=wait), [], cleanup_timeout
+                    )
+                self.assertAlmostEqual(clock[0] - 100, expected)
+
     def test_the_helper_may_leave_before_the_prefix_is_shut_down(self):
         # Shutting Wine down while the helper is leaving makes the end of a game slower.
         driver = (
@@ -1351,7 +1365,7 @@ class SessionTests(unittest.TestCase):
                 with mock.patch.dict(os.environ, self.env, clear=True):
                     fd = guard.acquire(self.prefix)
                 try:
-                    command = self.command(options=["--cleanup-timeout", "60"], guarded=False)
+                    command = self.command(options=["--cleanup-timeout", "3600"], guarded=False)
                     process = self.spawn(
                         [sys.executable, "-c", driver, *command[3:]],
                         env=dict(self.env, FAKE_SCENARIO="leaving", **{guard.TOKEN: str(fd)}),

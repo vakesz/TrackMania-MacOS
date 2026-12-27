@@ -569,13 +569,14 @@ class _Cleanup:
     deadline: "float | None" = None
 
 
-def _let_helper_end(helper_host, waiter, interrupted, deadline):
+def _let_helper_end(helper_host, waiter, interrupted, cleanup_timeout):
     """Wait a moment for the helper, which exits right after its final result.
 
     Shutting the wineserver down while the helper is still leaving takes about
-    half a second longer. Best effort: a helper that stays is left to the cleanup.
+    half a second longer. Best effort: a helper that stays is left to the cleanup,
+    which keeps nearly all of its time however short that is.
     """
-    deadline = min(deadline, time.monotonic() + HELPER_EXIT_SECONDS)
+    deadline = time.monotonic() + min(HELPER_EXIT_SECONDS, cleanup_timeout / 10)
     while helper_host.poll() is None:
         _check_interrupt(interrupted)
         remaining = deadline - time.monotonic()
@@ -621,7 +622,7 @@ def _supervise(
                     label = "exception status" if code in EXCEPTION_STATUSES else "target status"
                     _log(f"{label} 0x{code:08x} ({code})")
                 deadline = cleanup.deadline = time.monotonic() + cleanup_timeout
-                _let_helper_end(helper_host, waiter, interrupted, deadline)
+                _let_helper_end(helper_host, waiter, interrupted, cleanup_timeout)
                 _cleanup(server, env, deadline, interrupted)
                 # Prefix shutdown can change the host exit status. The
                 # native result, not that host status, identifies game exit.

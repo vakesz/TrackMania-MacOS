@@ -9,7 +9,7 @@
   "app_name": "Trackmania (2020).app",
   "launcher_label": "Ubisoft Connect",
   "bundle_id_game": "local.trackmania-mac.tm-2020.game",
-  "legacy_settings_app_name": "Ubisoft Connect.app",
+  "legacy_settings_app_name": "Trackmania (2020) Settings.app",
   "legacy_bundle_ids_settings": ["local.trackmania-mac.tm-2020.settings"],
   "game_dir_name": "Trackmania",
   "game_exe": "Trackmania.exe",

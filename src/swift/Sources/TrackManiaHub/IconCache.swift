@@ -8,7 +8,6 @@ final class IconCache {
     static let shared = IconCache()
 
     private let cache = NSCache<NSString, NSImage>()
-    private(set) var loadCount = 0
 
     func image(atPath path: String) -> NSImage? {
         let modified = (try? URL(fileURLWithPath: path).resourceValues(forKeys: [.contentModificationDateKey]))?
@@ -16,7 +15,6 @@ final class IconCache {
         guard let modified else { return nil }
         let key = "\(path)|\(modified)" as NSString
         if let cached = cache.object(forKey: key) { return cached }
-        loadCount += 1
         // NSImage decodes SVG natively on recent macOS; a nil or zero-sized result falls back to the tile.
         guard let image = NSImage(contentsOfFile: path), image.size.width > 0, image.size.height > 0 else {
             return nil

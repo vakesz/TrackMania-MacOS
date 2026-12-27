@@ -50,16 +50,14 @@ import secrets
 import stat
 import sys
 import typing
-import unicodedata
 from pathlib import Path
 
 from trackmania_mac.guard import managed_paths
 from trackmania_mac.hub import registry
+from trackmania_mac.install import archives
 
 RECOVERED = "Recovered from game folder"
 LINK_PREFIX = ".trackmania-mac-link."
-# The uninstall check walks at most this many entries of a save folder.
-MAX_ENTRIES = 200_000
 # Free names tried for a recovered copy before giving up.
 MAX_SUFFIX = 1000
 WINDOWS_GAME_DIR = ("drive_c", "Program Files (x86)")
@@ -69,11 +67,6 @@ class Skipped(Exception):
     """A save folder left as it is, with the reason."""
 
 
-def _fold(name: str) -> str:
-    # macOS compares names case- and normalization-insensitively.
-    return unicodedata.normalize("NFD", name).casefold()
-
-
 def _matches(folder: Path, name: str) -> list[str]:
     """Every entry of FOLDER named NAME ignoring case (more than one only on a
     case-sensitive volume), exact spelling first."""
@@ -81,8 +74,8 @@ def _matches(folder: Path, name: str) -> list[str]:
         children = os.listdir(folder)
     except OSError:
         return []
-    wanted = _fold(name)
-    return _ordered([child for child in children if _fold(child) == wanted], name)
+    wanted = archives.fold(name)
+    return _ordered([child for child in children if archives.fold(child) == wanted], name)
 
 
 def _ordered(found: typing.Iterable[str], name: str) -> list[str]:
@@ -266,11 +259,11 @@ def _move_into(folder: Folder, target: Path, report: typing.Callable[[str], None
         )
     recovered: Path | None = None
     moved = 0
-    present = {_fold(name) for name in os.listdir(target)}
+    present = {archives.fold(name) for name in os.listdir(target)}
     for name in sorted(os.listdir(source)):
         entry = source / name
-        if _fold(name) not in present:
-            present.add(_fold(name))
+        if archives.fold(name) not in present:
+            present.add(archives.fold(name))
             try:
                 _rename_new(entry, target / name)
                 moved += 1
@@ -368,10 +361,6 @@ def run(
     return warnings
 
 
-def _inside(path: Path, root: Path) -> bool:
-    return path == root or root in path.parents
-
-
 def _reached(path: Path, root: Path, parts: typing.Sequence[str]) -> typing.Iterator[Path]:
     """Every folder inside ROOT that PATH/PARTS names, whatever the case of each part.
 
@@ -388,9 +377,11 @@ def _reached(path: Path, root: Path, parts: typing.Sequence[str]) -> typing.Iter
         if stat.S_ISLNK(info.st_mode):
             try:
                 child = child.resolve(strict=True)
-            except (OSError, RuntimeError):
+            except (OSError, RuntimeError) as error:
+                if isinstance(error, PermissionError):
+                    raise  # It may lead inside ROOT: refuse, never skip.
                 continue
-            if not _inside(child, root) or not child.is_dir():
+            if not managed_paths._holds(root, child) or not child.is_dir():
                 continue
         elif not stat.S_ISDIR(info.st_mode):
             continue
@@ -424,16 +415,9 @@ def saves_left(prefix: Path, title: registry.Title) -> Path | None:
 def _holds_files(folder: Path) -> bool:
     """True when anything but folders lies inside FOLDER, at any depth."""
     pending = [folder]
-    seen = 0
     while pending:
         with os.scandir(pending.pop()) as entries:
             for entry in entries:
-                seen += 1
-                if seen > MAX_ENTRIES:
-                    raise RuntimeError(
-                        f"The save folder {folder} is too large to check (>{MAX_ENTRIES} entries); move it "
-                        "yourself before uninstalling"
-                    )
                 if not entry.is_dir(follow_symlinks=False):
                     return True
                 pending.append(Path(entry.path))
@@ -451,10 +435,6 @@ def check_prefix(prefix: Path, title: registry.Title) -> None:
         )
 
 
-def _current_title() -> registry.Title:
-    return registry.get(managed_paths._current_title())
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("command", choices=("link", "check"))
@@ -462,7 +442,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("userdata")
     args = parser.parse_args(argv)
     try:
-        warnings = run(args.command, args.game_dir, args.userdata, _current_title())
+        title = registry.get(managed_paths._current_title())
+        warnings = run(args.command, args.game_dir, args.userdata, title)
     except (OSError, ValueError, registry.RegistryError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

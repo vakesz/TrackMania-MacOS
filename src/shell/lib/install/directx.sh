@@ -35,7 +35,6 @@ install_directx_runtime() (
   repair_runtime_dlls
 
   printf '%s\n' "$DIRECTX_SHA256" >"$DIRECTX_MARKER"
-  rm -rf "$extract_dir"
   directx_is_current || die "DirectX runtime installation failed."
   say "Installed DirectX End-User Runtimes $DIRECTX_VERSION"
 )

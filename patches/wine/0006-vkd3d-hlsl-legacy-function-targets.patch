@@ -9,8 +9,8 @@ it so global initializers use the compilation target.
 
 Effect compile expressions pass their explicit target to the lookup rather
 than selecting against fx_2_0. This argument never changes the context or
-the target used while parsing another function's body. The effect probe
-reflects native SDK output; Wine FX2 shader-state emission remains unsupported.
+the target used while parsing another function's body. Wine FX2 shader-state
+emission remains unsupported.
 
 Based on Wine 6a4bd25b. The backcompat flag is 0x20 because Wine 11.23 took 0x10 for BACKCOMPAT_ALLOW_PACKOFFSET_OVERLAP. Native SDKs 30 and 36 establish the expected
 success/failure and executable shader output. SDKs 37 and 43 verify the
@@ -124,7 +124,7 @@ index be894a6..1e0354c 100644
  struct hlsl_type *hlsl_get_type(struct hlsl_scope *scope, const char *name, bool recursive, bool case_insensitive);
  struct hlsl_ir_var *hlsl_get_var_in_scope(struct hlsl_scope *scope, const char *name);
 diff --git a/libs/vkd3d/libs/vkd3d-shader/hlsl.y b/libs/vkd3d/libs/vkd3d-shader/hlsl.y
-index da6b62e..5e992ad 100644
+index da6b62e..90a3cd8 100644
 --- a/libs/vkd3d/libs/vkd3d-shader/hlsl.y
 +++ b/libs/vkd3d/libs/vkd3d-shader/hlsl.y
 @@ -34,6 +34,12 @@ struct parse_fields
@@ -140,13 +140,15 @@ index da6b62e..5e992ad 100644
  struct parse_initializer
  {
      struct hlsl_ir_node **args;
-@@ -433,6 +439,19 @@ static void add_explicit_conversion(struct hlsl_ctx *ctx, struct hlsl_block *blo
+@@ -433,10 +439,23 @@ static void add_explicit_conversion(struct hlsl_ctx *ctx, struct hlsl_block *blo
      add_cast(ctx, block, instr, dst_type, loc);
  }
  
+-static uint32_t add_modifiers(struct hlsl_ctx *ctx, uint32_t modifiers, uint32_t mod,
 +static uint32_t variable_modifiers(struct hlsl_ctx *ctx, struct parse_modifiers *modifiers,
-+        const struct vkd3d_shader_location *loc)
-+{
+         const struct vkd3d_shader_location *loc)
+ {
+-    if (modifiers & mod)
 +    if (modifiers->profile)
 +    {
 +        hlsl_error(ctx, loc, VKD3D_SHADER_ERROR_HLSL_UNKNOWN_MODIFIER,
@@ -157,10 +159,24 @@ index da6b62e..5e992ad 100644
 +    return modifiers->modifiers;
 +}
 +
- static uint32_t add_modifiers(struct hlsl_ctx *ctx, uint32_t modifiers, uint32_t mod,
-         const struct vkd3d_shader_location *loc)
- {
-@@ -3066,13 +3085,15 @@ static int function_compare(const struct hlsl_ir_function_decl *candidate,
++static struct parse_modifiers add_modifiers(struct hlsl_ctx *ctx, struct parse_modifiers modifiers, uint32_t mod,
++        const struct vkd3d_shader_location *loc)
++{
++    if (modifiers.modifiers & mod)
+     {
+         struct vkd3d_string_buffer *string;
+ 
+@@ -446,7 +465,8 @@ static uint32_t add_modifiers(struct hlsl_ctx *ctx, uint32_t modifiers, uint32_t
+         hlsl_release_string_buffer(ctx, string);
+         return modifiers;
+     }
+-    return modifiers | mod;
++    modifiers.modifiers |= mod;
++    return modifiers;
+ }
+ 
+ static void append_conditional_break(struct hlsl_ctx *ctx, struct hlsl_block *cond_block)
+@@ -3066,13 +3086,15 @@ static int function_compare(const struct hlsl_ir_function_decl *candidate,
  }
  
  static struct hlsl_ir_function_decl *find_function_call(struct hlsl_ctx *ctx,
@@ -177,7 +193,7 @@ index da6b62e..5e992ad 100644
      int compare;
      size_t i;
      struct
-@@ -3085,14 +3106,22 @@ static struct hlsl_ir_function_decl *find_function_call(struct hlsl_ctx *ctx,
+@@ -3085,14 +3107,22 @@ static struct hlsl_ir_function_decl *find_function_call(struct hlsl_ctx *ctx,
          return NULL;
      func = RB_ENTRY_VALUE(entry, struct hlsl_ir_function, entry);
  
@@ -201,7 +217,7 @@ index da6b62e..5e992ad 100644
  
              /* The candidate is worse; skip it. */
              if (compare < 0)
-@@ -5791,7 +5820,7 @@ static struct hlsl_block *add_call(struct hlsl_ctx *ctx, const struct hlsl_ident
+@@ -5791,7 +5821,7 @@ static struct hlsl_block *add_call(struct hlsl_ctx *ctx, const struct hlsl_ident
              goto fail;
      }
  
@@ -210,7 +226,7 @@ index da6b62e..5e992ad 100644
      {
          if (!add_user_call(ctx, decl, args, loc))
              goto fail;
-@@ -5865,7 +5894,7 @@ static struct hlsl_block *add_shader_compilation(struct hlsl_ctx *ctx, const cha
+@@ -5865,7 +5895,7 @@ static struct hlsl_block *add_shader_compilation(struct hlsl_ctx *ctx, const cha
          goto out;
      }
  
@@ -219,7 +235,7 @@ index da6b62e..5e992ad 100644
      {
          if (rb_get(&ctx->functions, function_name))
          {
-@@ -7203,7 +7232,7 @@ static char *take_unqualified_identifier(struct hlsl_ctx *ctx, struct hlsl_ident
+@@ -7203,7 +7233,7 @@ static char *take_unqualified_identifier(struct hlsl_ctx *ctx, struct hlsl_ident
      bool boolval;
      char *name;
      struct hlsl_identifier identifier;
@@ -228,7 +244,7 @@ index da6b62e..5e992ad 100644
      struct hlsl_block *block;
      struct list *list;
      struct parse_fields fields;
-@@ -7451,6 +7480,7 @@ static char *take_unqualified_identifier(struct hlsl_ctx *ctx, struct hlsl_ident
+@@ -7451,6 +7481,7 @@ static char *take_unqualified_identifier(struct hlsl_ctx *ctx, struct hlsl_ident
  %type <intval> array
  
  %type <modifiers> var_modifiers
@@ -236,7 +252,7 @@ index da6b62e..5e992ad 100644
  
  %type <identifier> any_identifier
  %type <identifier> var_identifier
-@@ -7654,7 +7684,7 @@ buffer_declaration:
+@@ -7654,7 +7685,7 @@ buffer_declaration:
              if ($4.semantic.name)
                  hlsl_error(ctx, &@4, VKD3D_SHADER_ERROR_HLSL_INVALID_SEMANTIC, "Semantics are not allowed on buffers.");
  
@@ -245,7 +261,7 @@ index da6b62e..5e992ad 100644
              {
                  parse_colon_attributes_cleanup(&$4);
                  vkd3d_free($3);
-@@ -7710,7 +7740,7 @@ struct_declaration_without_vars:
+@@ -7710,7 +7741,7 @@ struct_declaration_without_vars:
                  hlsl_error(ctx, &@2, VKD3D_SHADER_ERROR_HLSL_INVALID_SYNTAX,
                      "Anonymous struct type must declare a variable.");
  
@@ -254,7 +270,7 @@ index da6b62e..5e992ad 100644
                  hlsl_error(ctx, &@1, VKD3D_SHADER_ERROR_HLSL_INVALID_MODIFIER,
                          "Modifiers are not allowed on struct type declarations.");
          }
-@@ -7844,7 +7874,7 @@ field:
+@@ -7844,7 +7875,7 @@ field:
        var_modifiers field_type variables_def ';'
          {
              struct hlsl_type *type;
@@ -263,7 +279,7 @@ index da6b62e..5e992ad 100644
  
              if (!(type = apply_type_modifiers(ctx, $2, &modifiers, true, &@1)))
                  YYABORT;
-@@ -7977,6 +8007,7 @@ func_declaration:
+@@ -7977,6 +8008,7 @@ func_declaration:
                  }
              }
              hlsl_pop_scope(ctx);
@@ -271,7 +287,7 @@ index da6b62e..5e992ad 100644
  
              if (!$1.first)
                  parse_function_cleanup(&$1);
-@@ -7984,6 +8015,7 @@ func_declaration:
+@@ -7984,6 +8016,7 @@ func_declaration:
      | func_prototype ';'
          {
              hlsl_pop_scope(ctx);
@@ -279,7 +295,7 @@ index da6b62e..5e992ad 100644
              if (!$1.first)
                  parse_function_cleanup(&$1);
          }
-@@ -7994,7 +8026,7 @@ func_prototype_no_attrs:
+@@ -7994,7 +8027,7 @@ func_prototype_no_attrs:
          {
              struct hlsl_scope *upper = ctx->cur_scope->upper;
              struct hlsl_scope *namespace;
@@ -288,7 +304,7 @@ index da6b62e..5e992ad 100644
              struct hlsl_ir_var *var;
              struct hlsl_type *type;
              char *func_name;
-@@ -8018,6 +8050,9 @@ func_prototype_no_attrs:
+@@ -8018,6 +8051,9 @@ func_prototype_no_attrs:
                  YYABORT;
              }
  
@@ -298,7 +314,7 @@ index da6b62e..5e992ad 100644
              /* Functions are unconditionally inlined. */
              modifiers &= ~HLSL_MODIFIER_INLINE;
  
-@@ -8057,7 +8092,7 @@ func_prototype_no_attrs:
+@@ -8057,7 +8093,7 @@ func_prototype_no_attrs:
                  hlsl_error(ctx, &@5, VKD3D_SHADER_ERROR_HLSL_INVALID_RESERVATION,
                          "packoffset() is not allowed on functions.");
  
@@ -307,7 +323,7 @@ index da6b62e..5e992ad 100644
              {
                  const struct hlsl_func_parameters *params = &$$.decl->parameters;
                  size_t i;
-@@ -8079,6 +8114,8 @@ func_prototype_no_attrs:
+@@ -8079,6 +8115,8 @@ func_prototype_no_attrs:
                  }
  
                  hlsl_identifier_cleanup(&$3);
@@ -316,7 +332,7 @@ index da6b62e..5e992ad 100644
  
                  /* We implement function invocation by copying to input
                   * parameters, emitting a HLSL_IR_CALL instruction, then copying
-@@ -8151,6 +8188,8 @@ func_prototype_no_attrs:
+@@ -8151,6 +8189,8 @@ func_prototype_no_attrs:
                      YYABORT;
                  }
  
@@ -325,7 +341,7 @@ index da6b62e..5e992ad 100644
                  hlsl_add_function(ctx, func_name, $$.decl);
  
                  $$.first = true;
-@@ -8477,11 +8516,12 @@ parameter:
+@@ -8477,11 +8517,12 @@ parameter:
  parameter_decl:
        var_modifiers type_no_void unqualified_identifier arrays colon_attributes
          {
@@ -340,7 +356,7 @@ index da6b62e..5e992ad 100644
              if (!(type = apply_type_modifiers(ctx, $2, &modifiers, true, &@1)))
                  YYABORT;
  
-@@ -8656,7 +8696,7 @@ so_type:
+@@ -8656,7 +8697,7 @@ so_type:
  resource_format:
        var_modifiers type
          {
@@ -349,7 +365,7 @@ index da6b62e..5e992ad 100644
  
              if (!($$ = apply_type_modifiers(ctx, $2, &modifiers, true, &@1)))
                  YYABORT;
-@@ -8963,7 +9003,7 @@ typedef_type:
+@@ -8963,7 +9004,7 @@ typedef_type:
  typedef:
        KW_TYPEDEF var_modifiers typedef_type type_specs ';'
          {
@@ -358,7 +374,7 @@ index da6b62e..5e992ad 100644
              struct hlsl_type *type;
  
              if (!(type = apply_type_modifiers(ctx, $3, &modifiers, false, &@2)))
-@@ -9242,7 +9282,7 @@ variable_def:
+@@ -9242,7 +9283,7 @@ variable_def:
  variable_def_typed:
        var_modifiers struct_spec variable_def
          {
@@ -367,7 +383,7 @@ index da6b62e..5e992ad 100644
              struct hlsl_type *type;
  
              if (!(type = apply_type_modifiers(ctx, $2, &modifiers, true, &@1)))
-@@ -9257,7 +9297,7 @@ variable_def_typed:
+@@ -9257,7 +9298,7 @@ variable_def_typed:
          }
      | var_modifiers type variable_def
          {
@@ -376,7 +392,7 @@ index da6b62e..5e992ad 100644
              struct hlsl_type *type;
  
              if (!(type = apply_type_modifiers(ctx, $2, &modifiers, true, &@1)))
-@@ -9321,119 +9361,149 @@ arrays:
+@@ -9321,7 +9362,7 @@ arrays:
  var_modifiers:
        %empty
          {
@@ -385,164 +401,10 @@ index da6b62e..5e992ad 100644
          }
      | KW_EXTERN var_modifiers
          {
--            $$ = add_modifiers(ctx, $2, HLSL_STORAGE_EXTERN, &@1);
-+            $$ = $2;
-+            $$.modifiers = add_modifiers(ctx, $2.modifiers, HLSL_STORAGE_EXTERN, &@1);
-         }
-     | KW_NOINTERPOLATION var_modifiers
-         {
--            $$ = add_modifiers(ctx, $2, HLSL_STORAGE_NOINTERPOLATION, &@1);
-+            $$ = $2;
-+            $$.modifiers = add_modifiers(ctx, $2.modifiers, HLSL_STORAGE_NOINTERPOLATION, &@1);
-         }
-     | KW_CENTROID var_modifiers
-         {
--            $$ = add_modifiers(ctx, $2, HLSL_STORAGE_CENTROID, &@1);
-+            $$ = $2;
-+            $$.modifiers = add_modifiers(ctx, $2.modifiers, HLSL_STORAGE_CENTROID, &@1);
-         }
-     | KW_LINEAR var_modifiers
-         {
--            $$ = add_modifiers(ctx, $2, HLSL_STORAGE_LINEAR, &@1);
-+            $$ = $2;
-+            $$.modifiers = add_modifiers(ctx, $2.modifiers, HLSL_STORAGE_LINEAR, &@1);
-         }
-     | KW_NOPERSPECTIVE var_modifiers
-         {
--            $$ = add_modifiers(ctx, $2, HLSL_STORAGE_NOPERSPECTIVE, &@1);
-+            $$ = $2;
-+            $$.modifiers = add_modifiers(ctx, $2.modifiers, HLSL_STORAGE_NOPERSPECTIVE, &@1);
-         }
-     | KW_SHARED var_modifiers
-         {
--            $$ = add_modifiers(ctx, $2, HLSL_STORAGE_SHARED, &@1);
-+            $$ = $2;
-+            $$.modifiers = add_modifiers(ctx, $2.modifiers, HLSL_STORAGE_SHARED, &@1);
-         }
-     | KW_GROUPSHARED var_modifiers
-         {
--            $$ = add_modifiers(ctx, $2, HLSL_STORAGE_GROUPSHARED, &@1);
-+            $$ = $2;
-+            $$.modifiers = add_modifiers(ctx, $2.modifiers, HLSL_STORAGE_GROUPSHARED, &@1);
-         }
-     | KW_STATIC var_modifiers
-         {
--            $$ = add_modifiers(ctx, $2, HLSL_STORAGE_STATIC, &@1);
-+            $$ = $2;
-+            $$.modifiers = add_modifiers(ctx, $2.modifiers, HLSL_STORAGE_STATIC, &@1);
-         }
-     | KW_UNIFORM var_modifiers
-         {
--            $$ = add_modifiers(ctx, $2, HLSL_STORAGE_UNIFORM, &@1);
-+            $$ = $2;
-+            $$.modifiers = add_modifiers(ctx, $2.modifiers, HLSL_STORAGE_UNIFORM, &@1);
-         }
-     | KW_VOLATILE var_modifiers
-         {
--            $$ = add_modifiers(ctx, $2, HLSL_MODIFIER_VOLATILE, &@1);
-+            $$ = $2;
-+            $$.modifiers = add_modifiers(ctx, $2.modifiers, HLSL_MODIFIER_VOLATILE, &@1);
-         }
-     | KW_CONST var_modifiers
-         {
--            $$ = add_modifiers(ctx, $2, HLSL_MODIFIER_CONST, &@1);
-+            $$ = $2;
-+            $$.modifiers = add_modifiers(ctx, $2.modifiers, HLSL_MODIFIER_CONST, &@1);
-         }
-     | KW_ROW_MAJOR var_modifiers
-         {
--            $$ = add_modifiers(ctx, $2, HLSL_MODIFIER_ROW_MAJOR, &@1);
-+            $$ = $2;
-+            $$.modifiers = add_modifiers(ctx, $2.modifiers, HLSL_MODIFIER_ROW_MAJOR, &@1);
-         }
-     | KW_COLUMN_MAJOR var_modifiers
-         {
--            $$ = add_modifiers(ctx, $2, HLSL_MODIFIER_COLUMN_MAJOR, &@1);
-+            $$ = $2;
-+            $$.modifiers = add_modifiers(ctx, $2.modifiers, HLSL_MODIFIER_COLUMN_MAJOR, &@1);
-         }
-     | KW_IN var_modifiers
-         {
--            $$ = add_modifiers(ctx, $2, HLSL_STORAGE_IN, &@1);
-+            $$ = $2;
-+            $$.modifiers = add_modifiers(ctx, $2.modifiers, HLSL_STORAGE_IN, &@1);
-         }
-     | KW_OUT var_modifiers
-         {
--            $$ = add_modifiers(ctx, $2, HLSL_STORAGE_OUT, &@1);
-+            $$ = $2;
-+            $$.modifiers = add_modifiers(ctx, $2.modifiers, HLSL_STORAGE_OUT, &@1);
-         }
-     | KW_INOUT var_modifiers
-         {
--            $$ = add_modifiers(ctx, $2, HLSL_STORAGE_IN | HLSL_STORAGE_OUT, &@1);
-+            $$ = $2;
-+            $$.modifiers = add_modifiers(ctx, $2.modifiers, HLSL_STORAGE_IN | HLSL_STORAGE_OUT, &@1);
-         }
-     | KW_INLINE var_modifiers
-         {
--            $$ = add_modifiers(ctx, $2, HLSL_MODIFIER_INLINE, &@1);
-+            $$ = $2;
-+            $$.modifiers = add_modifiers(ctx, $2.modifiers, HLSL_MODIFIER_INLINE, &@1);
-         }
-     | KW_EXPORT var_modifiers
-         {
--            $$ = add_modifiers(ctx, $2, HLSL_STORAGE_EXPORT, &@1);
-+            $$ = $2;
-+            $$.modifiers = add_modifiers(ctx, $2.modifiers, HLSL_STORAGE_EXPORT, &@1);
-         }
-     | KW_UNORM var_modifiers
-         {
--            $$ = add_modifiers(ctx, $2, HLSL_MODIFIER_UNORM, &@1);
-+            $$ = $2;
-+            $$.modifiers = add_modifiers(ctx, $2.modifiers, HLSL_MODIFIER_UNORM, &@1);
-         }
-     | KW_SNORM var_modifiers
-         {
--            $$ = add_modifiers(ctx, $2, HLSL_MODIFIER_SNORM, &@1);
-+            $$ = $2;
-+            $$.modifiers = add_modifiers(ctx, $2.modifiers, HLSL_MODIFIER_SNORM, &@1);
-         }
-     | KW_LINE var_modifiers
-         {
--            $$ = add_modifiers(ctx, $2, HLSL_PRIMITIVE_LINE, &@1);
-+            $$ = $2;
-+            $$.modifiers = add_modifiers(ctx, $2.modifiers, HLSL_PRIMITIVE_LINE, &@1);
-         }
-     | KW_LINEADJ var_modifiers
-         {
--            $$ = add_modifiers(ctx, $2, HLSL_PRIMITIVE_LINEADJ, &@1);
-+            $$ = $2;
-+            $$.modifiers = add_modifiers(ctx, $2.modifiers, HLSL_PRIMITIVE_LINEADJ, &@1);
-         }
-     | KW_POINT var_modifiers
-         {
--            $$ = add_modifiers(ctx, $2, HLSL_PRIMITIVE_POINT, &@1);
-+            $$ = $2;
-+            $$.modifiers = add_modifiers(ctx, $2.modifiers, HLSL_PRIMITIVE_POINT, &@1);
-         }
-     | KW_TRIANGLE var_modifiers
-         {
--            $$ = add_modifiers(ctx, $2, HLSL_PRIMITIVE_TRIANGLE, &@1);
-+            $$ = $2;
-+            $$.modifiers = add_modifiers(ctx, $2.modifiers, HLSL_PRIMITIVE_TRIANGLE, &@1);
-         }
-     | KW_TRIANGLEADJ var_modifiers
-         {
--            $$ = add_modifiers(ctx, $2, HLSL_PRIMITIVE_TRIANGLEADJ, &@1);
-+            $$ = $2;
-+            $$.modifiers = add_modifiers(ctx, $2.modifiers, HLSL_PRIMITIVE_TRIANGLEADJ, &@1);
-         }
-     | var_modifier_identifier var_modifiers
-         {
-             $$ = $2;
- 
-             if (!strcmp($1, "precise"))
--                $$ = add_modifiers(ctx, $2, HLSL_MODIFIER_PRECISE, &@1);
-+                $$.modifiers = add_modifiers(ctx, $2.modifiers, HLSL_MODIFIER_PRECISE, &@1);
+@@ -9431,9 +9472,14 @@ var_modifiers:
+                 $$ = add_modifiers(ctx, $2, HLSL_MODIFIER_PRECISE, &@1);
              else if (!strcmp($1, "single"))
--                $$ = add_modifiers(ctx, $2, HLSL_MODIFIER_SINGLE, &@1);
-+                $$.modifiers = add_modifiers(ctx, $2.modifiers, HLSL_MODIFIER_SINGLE, &@1);
+                 $$ = add_modifiers(ctx, $2, HLSL_MODIFIER_SINGLE, &@1);
 +            else if ($$.profile)
 +                hlsl_error(ctx, &@1, VKD3D_SHADER_ERROR_HLSL_INVALID_MODIFIER,
 +                        "Multiple function target qualifiers.");
@@ -556,7 +418,7 @@ index da6b62e..5e992ad 100644
              vkd3d_free($1);
          }
  
-@@ -10013,7 +10083,7 @@ postfix_expr:
+@@ -10013,7 +10059,7 @@ postfix_expr:
      /* var_modifiers is necessary to avoid shift/reduce conflicts. */
      | var_modifiers type '(' initializer_expr_list ')'
          {
@@ -565,7 +427,7 @@ index da6b62e..5e992ad 100644
                  hlsl_error(ctx, &@1, VKD3D_SHADER_ERROR_HLSL_INVALID_MODIFIER,
                          "Modifiers are not allowed on constructors.");
  
-@@ -10084,7 +10154,7 @@ unary_expr:
+@@ -10084,7 +10130,7 @@ unary_expr:
      /* var_modifiers is necessary to avoid shift/reduce conflicts. */
      | '(' var_modifiers type arrays ')' unary_expr
          {

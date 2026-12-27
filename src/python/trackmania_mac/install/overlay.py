@@ -37,6 +37,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import hashlib
+import io
 import os
 import pathlib
 import re
@@ -56,19 +57,10 @@ MAX_UNPACK_RATIO = 16
 MAX_ENTRIES = 1_000_000
 # Names Python could import or run from a folder on sys.path.
 PYTHON_SUFFIXES = (".py", ".pyc", ".pyo", ".pth")
-FILE_MODE = archives.FILE_MODE
-DIR_MODE = archives.DIR_MODE
-ZIP_MAGIC = archives.ZIP_MAGIC
-ZIP_UNIX = archives.ZIP_UNIX
-_Entry = archives.Entry
-_zip_entries = archives.zip_entries
-_tar_entries = archives.tar_entries
-_member_name = archives.member_name
-_fold = archives.fold
 
 
 def _members(
-    entries: typing.Iterable[_Entry],
+    entries: typing.Iterable[archives.Entry],
     last: str,
     remove: typing.Sequence[str],
     archive_size: int,
@@ -77,16 +69,16 @@ def _members(
     ignore: typing.Sequence[str] = (),
     keep_out: typing.Sequence[str] = (),
     label: str = "Overlay",
-) -> dict[str, _Entry]:
+) -> dict[str, archives.Entry]:
     """Every entry to unpack by its checked name relative to root, in archive order."""
     lower = label.lower()
-    checked: dict[str, _Entry] = {}
+    checked: dict[str, archives.Entry] = {}
     spellings: dict[str, str] = {}
     unpacked = 0
     for count, entry in enumerate(entries, start=1):
         if count > MAX_ENTRIES:
             raise ValueError(f"The {lower} has more than {MAX_ENTRIES} entries")
-        name = _member_name(entry.name, lower)
+        name = archives.member_name(entry.name, lower)
         if name.lower().endswith(PYTHON_SUFFIXES):
             raise ValueError(f"{label} entries must not be Python files: {name}")
         unpacked += 0 if entry.is_dir else entry.size
@@ -99,14 +91,14 @@ def _members(
         parts = name.split("/")
         for index in range(1, len(parts) + 1):
             prefix = "/".join(parts[:index])
-            if spellings.setdefault(_fold(prefix), prefix) != prefix:
+            if spellings.setdefault(archives.fold(prefix), prefix) != prefix:
                 raise ValueError(f"Colliding {lower} paths: {name}")
         if name in checked:
             raise ValueError(f"Duplicate {lower} entry: {name}")
         checked[name] = entry
     # Folders above the root, such as an archive's top folder, write nothing.
     above_root = {"/".join(root.split("/")[:index]) for index in range(1, root.count("/") + 1)}
-    members: dict[str, _Entry] = {}
+    members: dict[str, archives.Entry] = {}
     ignored = set(ignore)
     for name, entry in checked.items():
         if root and name == root:
@@ -136,9 +128,9 @@ def _members(
     # Folders the game keeps elsewhere (its save folders, linked after the unpack)
     # are never written: their own folder entries are left out, and a file in one
     # is refused unless it is skipped.
-    kept_out = [_fold(folder) for folder in keep_out]
+    kept_out = [archives.fold(folder) for folder in keep_out]
     for name in list(members):
-        spelled = _fold(name)
+        spelled = archives.fold(name)
         if not any(spelled == folder or spelled.startswith(folder + "/") for folder in kept_out):
             continue
         if not members[name].is_dir:
@@ -147,9 +139,9 @@ def _members(
     final = members.get(last)
     if final is None or final.is_dir:
         raise ValueError(f"The {lower} does not contain {last}")
-    folded = {_fold(name) for name in members}
+    folded = {archives.fold(name) for name in members}
     for name in remove:
-        if _fold(name) in folded:
+        if archives.fold(name) in folded:
             raise ValueError(f"The {lower} itself contains {name}, which it should remove")
     return members
 
@@ -176,17 +168,6 @@ def _check_target(dest: pathlib.Path, name: str, is_dir: bool) -> None:
         raise ValueError(f"A folder or special file is in the way: {target}")
 
 
-def _remove(dest: pathlib.Path, name: str) -> None:
-    path = dest / name
-    try:
-        info = os.lstat(path)
-    except FileNotFoundError:
-        return
-    if stat.S_ISDIR(info.st_mode):
-        raise ValueError(f"Refusing to remove a folder: {path}")
-    path.unlink()
-
-
 def _sweep_staging(parent: pathlib.Path) -> None:
     """Remove staging folders a killed run left; the prefix lock rules out a live one."""
     pattern = re.compile(re.escape(STAGING_PREFIX) + r"[A-Za-z0-9_]+")
@@ -200,7 +181,7 @@ def _sweep_staging(parent: pathlib.Path) -> None:
 
 
 def apply(
-    archive: str | typing.BinaryIO,
+    archive: str | io.BufferedReader,
     expected: str,
     game_dir: str,
     last: str,
@@ -211,49 +192,43 @@ def apply(
     keep_out: typing.Sequence[str] = (),
     label: str = "Overlay",
 ) -> None:
-    """Unpack ARCHIVE over GAME_DIR (see the module docstring). ARCHIVE is a
-    path, or a binary file already open for reading (read from its start and
-    left open), so a caller that checked the open file hashes that file. ignore names
-    files outside the root, as full archive paths, that are checked and left
-    out; keep_out names folders, relative to the root, that are never written.
-    label starts the error messages ("Overlay", "Game archive")."""
+    """Unpack ARCHIVE over GAME_DIR (see the module docstring; keep_out is relative to
+    the root). ARCHIVE is a path, or a binary file already open for reading (read from its
+    start and left open), so a caller that checked the open file hashes that file."""
     lower = label.lower()
     if not re.fullmatch(r"[0-9a-f]{64}", expected):
         raise ValueError(f"Invalid {lower} SHA-256")
-    last = _member_name(last, lower)
-    root = _member_name(root, lower) if root else ""
-    skip = [_member_name(name, lower) for name in skip]
+    last = archives.member_name(last, lower)
+    root = archives.member_name(root, lower) if root else ""
+    skip = [archives.member_name(name, lower) for name in skip]
     if last in skip:
         raise ValueError(f"The {lower} cannot skip {last}")
-    ignore = [_member_name(name, lower) for name in ignore]
-    keep_out = [_member_name(name, lower) for name in keep_out]
+    ignore = [archives.member_name(name, lower) for name in ignore]
+    keep_out = [archives.member_name(name, lower) for name in keep_out]
     for name in remove:
-        if "/" in name or _member_name(name, lower) != name:
+        if "/" in name or archives.member_name(name, lower) != name:
             raise ValueError(f"Unsafe file to remove: {name!r}")
     dest = pathlib.Path(game_dir)
     info = os.lstat(dest)
     if not stat.S_ISDIR(info.st_mode):
         raise ValueError(f"The game folder is not a plain folder: {dest}")
     if isinstance(archive, str):
-        opened: typing.ContextManager[typing.BinaryIO] = pathlib.Path(archive).open("rb")
+        opened: typing.ContextManager[io.BufferedReader] = pathlib.Path(archive).open("rb")
     else:
         opened = contextlib.nullcontext(archive)
     with opened as stream:
         stream.seek(0)
-        checksum = hashlib.sha256()
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            checksum.update(chunk)
-        if checksum.hexdigest() != expected:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
             raise ValueError(f"{_archive_label(label)} SHA-256 mismatch")
         archive_size = os.fstat(stream.fileno()).st_size
         stream.seek(0)
-        is_zip = stream.read(len(ZIP_MAGIC)) == ZIP_MAGIC
+        is_zip = stream.read(len(archives.ZIP_MAGIC)) == archives.ZIP_MAGIC
         stream.seek(0)
         with contextlib.ExitStack() as stack:
             if is_zip:
-                entries = _zip_entries(stack.enter_context(zipfile.ZipFile(stream)), label)
+                entries = archives.zip_entries(stack.enter_context(zipfile.ZipFile(stream)), label)
             else:
-                entries = _tar_entries(
+                entries = archives.tar_entries(
                     stack.enter_context(tarfile.open(fileobj=stream, mode="r:*")), label
                 )
             members = _members(
@@ -269,7 +244,7 @@ def _archive_label(label: str) -> str:
 
 def _merge(
     dest: pathlib.Path,
-    members: dict[str, _Entry],
+    members: dict[str, archives.Entry],
     last: str,
     remove: typing.Sequence[str],
     label: str = "Overlay",
@@ -287,9 +262,9 @@ def _merge(
         for name, entry in members.items():
             path = staging / name
             if entry.is_dir:
-                path.mkdir(mode=DIR_MODE, parents=True, exist_ok=True)
+                path.mkdir(mode=archives.DIR_MODE, parents=True, exist_ok=True)
                 continue
-            path.parent.mkdir(mode=DIR_MODE, parents=True, exist_ok=True)
+            path.parent.mkdir(mode=archives.DIR_MODE, parents=True, exist_ok=True)
             source = entry.open()
             if source is None:  # Only non-regular members have no data.
                 raise ValueError(f"Cannot read {label.lower()} entry: {name}")
@@ -297,17 +272,17 @@ def _merge(
                 shutil.copyfileobj(source, target)
                 if target.tell() != entry.size:
                     raise ValueError(f"{label} entry has the wrong size: {name}")
-            path.chmod(FILE_MODE)
+            path.chmod(archives.FILE_MODE)
         files = [name for name, entry in members.items() if not entry.is_dir]
         files.sort(key=lambda name: name == last)
         for name, entry in members.items():
             if entry.is_dir:
-                (dest / name).mkdir(mode=DIR_MODE, parents=True, exist_ok=True)
+                (dest / name).mkdir(mode=archives.DIR_MODE, parents=True, exist_ok=True)
         for name in files:
-            (dest / name).parent.mkdir(mode=DIR_MODE, parents=True, exist_ok=True)
+            (dest / name).parent.mkdir(mode=archives.DIR_MODE, parents=True, exist_ok=True)
             os.replace(staging / name, dest / name)
         for name in remove:
-            _remove(dest, name)
+            (dest / name).unlink(missing_ok=True)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
 

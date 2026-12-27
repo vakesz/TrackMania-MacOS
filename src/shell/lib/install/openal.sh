@@ -2,7 +2,7 @@
 # OpenAL Soft in place of TMNF's Creative OpenAL. Sourced by install.sh after common.sh.
 
 install_openal() (
-  local extract_dir entry cleanup current
+  local extract_dir cleanup current
 
   current="$(game_openal)"
   case "$current" in
@@ -34,11 +34,6 @@ install_openal() (
   fi
 
   download_verified "$OPENAL_SOFT_URL" "$OPENAL_SOFT_ARCHIVE" "$OPENAL_SOFT_SHA256"
-  while IFS= read -r entry; do
-    case "$entry" in
-      /*|../*|*/../*|*/..) die "Unsafe path in OpenAL Soft archive: $entry" ;;
-    esac
-  done < <(unzip -Z1 "$OPENAL_SOFT_ARCHIVE")
 
   sweep_stale "$TRACKMANIA_MAC_CACHE" '*-extract.*'
   extract_dir="$(mktemp -d "${TRACKMANIA_MAC_CACHE}/openal-extract.XXXXXX")"

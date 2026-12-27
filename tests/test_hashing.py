@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -11,20 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def shell_hash(path, after_source="", **env):
-    return subprocess.run(
-        [
-            "bash",
-            "-euc",
-            ". src/shell/lib/common.sh; " + after_source + 'sha256_file "$1"',
-            "fixture",
-            str(path),
-        ],
-        cwd=ROOT,
-        env={**os.environ, **env},
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    return shell_run(after_source + "sha256_file " + shlex.quote(str(path)), **env)
 
 
 def shell_run(command, **env):
@@ -67,22 +55,8 @@ class Sha256FileTests(unittest.TestCase):
     def test_falls_back_to_shasum_without_python(self):
         path = self.sample("data", 4096)
         # common.sh needs Python to load, so make it unusable only afterwards.
-        result = shell_hash(
-            path, after_source="have() { return 1; }; ", TRACKMANIA_MAC_PYTHON=sys.executable
-        )
+        result = shell_hash(path, after_source="python_is_usable() { return 1; }; ")
         self.assertEqual(result.stdout, shasum(path) + "\n")
-
-    def test_module_prints_only_the_digest(self):
-        path = self.sample("data", 2048)
-        result = subprocess.run(
-            [sys.executable, "-m", "trackmania_mac.install.hashing", "sha256", str(path)],
-            env={**os.environ, "PYTHONPATH": str(ROOT / "src/python")},
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertEqual(result.stdout, shasum(path) + "\n")
-        self.assertEqual(result.stderr, "")
 
     def test_module_prints_one_digest_per_path_in_order(self):
         paths = [
@@ -97,6 +71,7 @@ class Sha256FileTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, "".join(shasum(path) + "\n" for path in paths))
+        self.assertEqual(result.stderr, "")
 
     def test_module_prints_nothing_when_any_path_is_unreadable(self):
         path = self.sample("data", 16)
@@ -159,18 +134,11 @@ class VerifyFilesTests(unittest.TestCase):
         self.assertNotEqual(self.verify().returncode, 0)
 
     def test_falls_back_to_shasum_without_python(self):
-        fallback = "have() { return 1; }; "
-        self.assertEqual(
-            self.verify(after_source=fallback, TRACKMANIA_MAC_PYTHON=sys.executable).returncode, 0
-        )
+        fallback = "python_is_usable() { return 1; }; "
+        self.assertEqual(self.verify(after_source=fallback).returncode, 0)
         files = list(self.files)
         files[2] = (files[2][0], "0" * 64)
-        self.assertNotEqual(
-            self.verify(
-                files, after_source=fallback, TRACKMANIA_MAC_PYTHON=sys.executable
-            ).returncode,
-            0,
-        )
+        self.assertNotEqual(self.verify(files, after_source=fallback).returncode, 0)
 
     def test_falls_back_to_shasum_when_the_hashing_module_fails(self):
         broken = self.root / "broken"

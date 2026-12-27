@@ -1,5 +1,4 @@
 const repository = "vakesz/TrackMania-MacOS";
-const releaseFallback = `https://github.com/${repository}/releases/latest`;
 
 const downloadButtons = document.querySelectorAll("#download-button, #download-button-bottom");
 
@@ -20,9 +19,7 @@ async function loadLatestRelease() {
       button.href = download.browser_download_url;
       button.querySelector("span").textContent = `Download ${release.tag_name}`;
     }
-  } catch {
-    for (const button of downloadButtons) button.href = releaseFallback;
-  }
+  } catch {}
 }
 
 loadLatestRelease();

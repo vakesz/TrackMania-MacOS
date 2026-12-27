@@ -18,6 +18,8 @@ VALUES = (
     'it\'s a "test" $HOME `x` ; & | < > ( ) { } * ? ! [ ]',
     "trailing\\backslash",
     "café über",
+    "/Applications/TMU #1.app",
+    "/Applications/a~b.app",
     "",
     "1280x720",
 )
@@ -64,9 +66,10 @@ class WordValueTests(unittest.TestCase):
             "'single'",
             "$'\\101\\'\\\\'",
             "",
-            # Bash 3.2 leaves these bare; both decoders refuse them (fail closed).
             "a#b",
             "a~b",
+            "~",
+            "#a",
         ]
         for word in words:
             with self.subTest(word=word):
@@ -103,6 +106,66 @@ class ReadTests(unittest.TestCase):
         self.assertEqual(settings["TITLE"], "tmnf")
         self.assertEqual(settings["APP"], "/Applications/TrackMania Nations Forever.app")
         self.assertEqual(settings["WINDOW_SIZE"], "1280x720")
+
+    def update(self, *settings: str, locale: str = "C") -> dict[str, str]:
+        """The settings after the shell's update_launcher_config KEY VALUE ... on the file."""
+        common = COMMON.read_text()
+        start = common.index("readonly TRACKMANIA_MAC_LAUNCH_SETTINGS=(")
+        functions = [
+            f"LEGACY_ENV_PREFIX={legacy.ENV_PREFIX}",
+            common[start : common.index(")", start) + 1],
+            _function(COMMON, "launch_option_valid"),
+            *(
+                line
+                for line in WRAPPERS.read_text().splitlines()
+                if "LAUNCHER_SETTING_LINE='" in line
+            ),
+            *(
+                _function(WRAPPERS, name)
+                for name in (
+                    "shell_word_value",
+                    "launcher_config_settings",
+                    "launcher_config_dialect",
+                    "update_launcher_config",
+                )
+            ),
+            'publish_file() { mv "$1" "$2"; }',
+            'update_launcher_config "$@"',
+        ]
+        result = shell("\n".join(functions), str(self.path), *settings, locale=locale)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return launcher_config.read(self.path)
+
+    def test_a_change_drops_the_other_options_that_are_not_valid(self):
+        # The hub cannot send a renderer, or a resolution the title does not support.
+        for prefix in launcher_config.DIALECTS:
+            with self.subTest(prefix=prefix):
+                self.write(
+                    f"{prefix}TITLE=tmnf",
+                    f"{prefix}RENDERER=bogus",
+                    f"{prefix}RESOLUTION=4k",
+                    f"{prefix}X87=off",
+                    f"{prefix}AUDIO=loud",
+                )
+                self.assertEqual(
+                    self.update("AUDIO", "on"), {"TITLE": "tmnf", "X87": "off", "AUDIO": "on"}
+                )
+
+    def test_an_app_path_the_shell_records_can_be_read_and_updated(self):
+        for locale in ("C", "en_US.UTF-8"):
+            for name in ("TMU #1", "a~b", "\u65e5"):
+                with self.subTest(locale=locale, name=name):
+                    app = f"/Applications/{name}.app"
+                    self.write("TRACKMANIA_MAC_TITLE=tmu")
+                    word = shell('printf "%q" "$1"', app, locale=locale).stdout
+                    with self.path.open("ab") as stream:
+                        setting = b"TRACKMANIA_MAC_APP"
+                        stream.write(b'if test -z "${%s:-}"; then ' % setting)
+                        stream.write(b"export %s=%s; fi\n" % (setting, word))
+                    self.assertEqual(launcher_config.read(self.path)["APP"], app)
+                    self.update("AUDIO", "off", locale=locale)
+                    settings = self.update("APP", app, locale=locale)
+                    self.assertEqual((settings["APP"], settings["AUDIO"]), (app, "off"))
 
     def test_an_earlier_releases_names_are_read_in_their_own_dialect(self):
         old = legacy.ENV_PREFIX

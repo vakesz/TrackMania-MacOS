@@ -5,11 +5,6 @@ struct HeroHeaderView<Actions: View>: View {
     let title: HubTitle
     @ViewBuilder let actions: Actions
 
-    init(title: HubTitle, @ViewBuilder actions: () -> Actions) {
-        self.title = title
-        self.actions = actions()
-    }
-
     var body: some View {
         HStack(alignment: .top, spacing: HubSpacing.medium) {
             GameIconView(title: title, size: 80)

@@ -8,16 +8,12 @@ import io
 import os
 import stat
 import struct
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src" / "python"))
-
-from trackmania_mac.install import pe_flags  # noqa: E402
+from trackmania_mac.install import pe_flags
 
 LFANEW = 0x80
 FLAGS_AT = LFANEW + 24 + 70

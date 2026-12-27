@@ -103,9 +103,16 @@ static unsigned long long checksum(ID3D11Resource *source, D3D11_RESOURCE_DIMENS
     ID3D11DeviceContext_Map(context, staging, 0, D3D11_MAP_READ, 0, &map);
     if (kind == D3D11_RESOURCE_DIMENSION_TEXTURE2D)
     {
+        unsigned first = *(unsigned *)map.pData;
+        int changed = 0;
         for (int y = 0; y < SIZE; y++)
             for (int x = 0; x < SIZE; x++)
-                sum = (sum ^ ((unsigned *)((char *)map.pData + y * map.RowPitch))[x]) * 1099511628211ull;
+            {
+                unsigned pixel = ((unsigned *)((char *)map.pData + y * map.RowPitch))[x];
+                changed += pixel != first;
+                sum = (sum ^ pixel) * 1099511628211ull;
+            }
+        printf("first pixel %08x, pixels that differ from it: %d of %d\n", first, changed, SIZE * SIZE);
     }
     else
     {
@@ -284,24 +291,6 @@ int main(void)
         }
     }
 
-    {
-        D3D11_TEXTURE2D_DESC desc = target_desc;
-        D3D11_MAPPED_SUBRESOURCE map;
-        ID3D11Texture2D *staging;
-        int changed = 0;
-        desc.Usage = D3D11_USAGE_STAGING;
-        desc.BindFlags = 0;
-        desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-        ID3D11Device_CreateTexture2D(device, &desc, NULL, &staging);
-        ID3D11DeviceContext_CopyResource(context, (ID3D11Resource *)staging, (ID3D11Resource *)target);
-        ID3D11DeviceContext_Map(context, (ID3D11Resource *)staging, 0, D3D11_MAP_READ, 0, &map);
-        unsigned first = *(unsigned *)map.pData;
-        for (int y = 0; y < SIZE; y++)
-            for (int x = 0; x < SIZE; x++)
-                changed += ((unsigned *)((char *)map.pData + y * map.RowPitch))[x] != first;
-        printf("first pixel %08x, pixels that differ from it: %d of %d\n", first, changed, SIZE * SIZE);
-        ID3D11DeviceContext_Unmap(context, (ID3D11Resource *)staging, 0);
-    }
     printf("drawcheck image %016llx compute %016llx\n",
            checksum((ID3D11Resource *)target, D3D11_RESOURCE_DIMENSION_TEXTURE2D, 0),
            checksum((ID3D11Resource *)structured, D3D11_RESOURCE_DIMENSION_BUFFER, 64 * 4));

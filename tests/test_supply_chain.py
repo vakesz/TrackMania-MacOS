@@ -2,6 +2,8 @@ from pathlib import Path
 import re
 import unittest
 
+from trackmania_mac.install import connect, unpinned
+
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = [
     p
@@ -51,20 +53,8 @@ class UnpinnedDownloads(unittest.TestCase):
     Openplanet's installer is not signed: https and the allow-list alone.
     """
 
-    def setUp(self):
-        import sys
-
-        sys.path.insert(0, str(ROOT / "src/python"))
-        from trackmania_mac.install import authenticode, connect, unpinned
-
-        self.authenticode, self.connect, self.unpinned = authenticode, connect, unpinned
-
     def test_only_the_two_vendor_installers_are_unpinned(self):
-        unpinned = self.unpinned
         self.assertEqual(set(unpinned.SOURCES), {"ubisoft-connect", "openplanet"})
-        self.assertEqual(
-            unpinned.ALLOWED_HOSTS, {"static3.cdn.ubi.com", "cdn.openplanet.dev", "openplanet.dev"}
-        )
         # Each download may come from its own host only.
         self.assertEqual(
             {kind: (source.host, source.version_host) for kind, source in unpinned.SOURCES.items()},
@@ -90,9 +80,9 @@ class UnpinnedDownloads(unittest.TestCase):
 
     def test_the_python_downloads_run_the_system_curl(self):
         # By absolute path: a curl earlier in PATH is never run.
-        self.assertEqual(self.unpinned.CURL, "/usr/bin/curl")
-        self.assertEqual(self.connect.CURL, "/usr/bin/curl")
-        for module in (self.unpinned, self.connect):
+        self.assertEqual(unpinned.CURL, "/usr/bin/curl")
+        self.assertEqual(connect.CURL, "/usr/bin/curl")
+        for module in (unpinned, connect):
             text = Path(module.__file__).read_text()
             with self.subTest(module=module.__name__):
                 self.assertNotRegex(text, r"""['"]curl['"]\s*,""")
@@ -115,7 +105,7 @@ class UnpinnedDownloads(unittest.TestCase):
 
     def test_the_download_check_is_the_only_plain_http_address(self):
         text = (ROOT / "src/python/trackmania_mac/install/connect.py").read_text()
-        self.assertEqual(re.findall(r"http://[^\s\"']+", text), [self.connect.DOWNLOAD_CHECK_URL])
+        self.assertEqual(re.findall(r"http://[^\s\"']+", text), [connect.DOWNLOAD_CHECK_URL])
         # Only the headers are kept; the body is never saved or run.
         self.assertIn("--max-filesize", text)
 

@@ -21,7 +21,7 @@ Results, FPCR, FPSR sticky flags, NZCV and borrowed registers are the same on
 both paths. X87_PC24_ERROR_TERM=0 emits the code of 0001 to 0006 unchanged.
 
 diff --git a/rosetta_core/src/X87Precision.cpp b/rosetta_core/src/X87Precision.cpp
-index 007f227..45fd6aa 100644
+index 4634bc8..f9c3499 100644
 --- a/rosetta_core/src/X87Precision.cpp
 +++ b/rosetta_core/src/X87Precision.cpp
 @@ -2,6 +2,8 @@
@@ -30,10 +30,10 @@ index 007f227..45fd6aa 100644
  #include <cstdint>
 +#include <cstdlib>
 +#include <cstring>
- #include <vector>
  
  #include "rosetta_core/AssemblerHelpers.hpp"
-@@ -66,6 +68,19 @@ void arithmetic(AssemblerBuffer& b, X87Arithmetic op, int dst, int lhs, int rhs)
+ #include "rosetta_core/TranslatorHelpers.hpp"
+@@ -27,6 +29,19 @@ void arithmetic(AssemblerBuffer& b, X87Arithmetic op, int dst, int lhs, int rhs)
          emit_fp_dp2(b, 1, static_cast<int>(op), dst, lhs, rhs);
  }
  
@@ -53,7 +53,7 @@ index 007f227..45fd6aa 100644
  // RC is independent of PC. No flag-setting instructions: guest NZCV survives.
  // Keep FPSR untouched, so old flags and the operation's new sticky flags survive.
  // This is the upstream exception contract, not x87 SW exception/trap emulation.
-@@ -73,8 +88,12 @@ void arithmetic(AssemblerBuffer& b, X87Arithmetic op, int dst, int lhs, int rhs)
+@@ -34,8 +49,12 @@ void arithmetic(AssemblerBuffer& b, X87Arithmetic op, int dst, int lhs, int rhs)
  // Fast path: for guest RC=nearest the slow path installs FPCR=0. When the host
  // FPCR already is 0, the operation runs as is: same result, same FPSR, and no
  // MSR FPCR, which serialises the FP pipeline (~30 ns each in x87-heavy code).
@@ -66,9 +66,9 @@ index 007f227..45fd6aa 100644
 +template<class Emit, class Shortcut = NoShortcut>
 +void rounded(AssemblerBuffer& b, int base, int saved, int rc, Emit emit, Shortcut shortcut = {}) {
      Label nearest, down, up, ready, slow, done;
-     b.emit(0xd53b4400 | saved);
+     emit_mrs_fpcr(b, saved);
      emit_ldr_str_imm(b, 1, 0, 1, 0, base, rc);
-@@ -86,6 +105,7 @@ void rounded(AssemblerBuffer& b, int base, int saved, int rc, Emit emit) {
+@@ -47,6 +66,7 @@ void rounded(AssemblerBuffer& b, int base, int saved, int rc, Emit emit) {
      emit();
      done.branch(b);
      slow.bind(b);
@@ -76,8 +76,8 @@ index 007f227..45fd6aa 100644
      emit_ldr_str_imm(b, 1, 0, 1, 0, base, rc);
      extract(b, rc, rc, 10, 2);
      nearest.zero(b, rc);
-@@ -109,13 +129,162 @@ void rounded(AssemblerBuffer& b, int base, int saved, int rc, Emit emit) {
-     b.emit(0xd51b4400 | saved);
+@@ -70,13 +90,162 @@ void rounded(AssemblerBuffer& b, int base, int saved, int rc, Emit emit) {
+     emit_msr_fpcr(b, saved);
      done.bind(b);
  }
 +
@@ -86,7 +86,7 @@ index 007f227..45fd6aa 100644
 +// other than nearest store them without writing FPCR.
 +void store_exact_f32(AssemblerBuffer& b, int saved, int rc, int dst, int src, Label& done) {
 +    Label inexact, in_range;
-+    b.emit(0x9e660000 | (src << 5) | saved);  // FMOV X, D
++    emit_fmov_d_to_x(b, saved, src);
 +    mask(b, rc, saved, 0x1fffffff);
 +    inexact.zero(b, rc, true);
 +    extract(b, rc, saved, 52, 11);
@@ -101,7 +101,7 @@ index 007f227..45fd6aa 100644
 +    emit_fcvt_d_to_s(b, dst, src);
 +    done.branch(b);
 +    inexact.bind(b);
-+    b.emit(0xd53b4400 | saved);  // MRS FPCR
++    emit_mrs_fpcr(b, saved);
 +}
 +
 +// PC24 arithmetic without writing FPCR. MSR FPCR and MSR FPSR serialise the FP
@@ -137,7 +137,7 @@ index 007f227..45fd6aa 100644
 +                int rhs, int tmp, int rc, int bits, int discard, Label& done) {
 +    const bool sum = op == X87Arithmetic::Add || op == X87Arithmetic::Sub;
 +    Label general, restore, odd, zero_result, nearest, down, away, cut;
-+    b.emit(0xd53b4400 | tmp);         // MRS FPCR
++    emit_mrs_fpcr(b, tmp);
 +    general.bit(b, tmp, 0, true);     // FIZ
 +    mask(b, tmp, tmp, 0x01c00000);    // host nearest, no flush-to-zero
 +    general.zero(b, tmp, true);
@@ -148,13 +148,13 @@ index 007f227..45fd6aa 100644
 +        outside.zero(b, tmp, true);
 +    };
 +    if (op == X87Arithmetic::Div || op == X87Arithmetic::Sqrt) {
-+        b.emit(0x9e660000 | (lhs << 5) | bits);  // FMOV X, D
++        emit_fmov_d_to_x(b, bits, lhs);
 +        check_window(bits, general);
 +    }
 +    const int t1 = alloc_free_fpr(result);
 +    b.emit(0xd53b4420 | discard);  // MRS FPSR
 +    arithmetic(b, op, t1, lhs, rhs);
-+    b.emit(0x9e660000 | (t1 << 5) | bits);
++    emit_fmov_d_to_x(b, bits, t1);
 +    if (sum) {
 +        Label nonzero;
 +        mask(b, tmp, bits, 0x7fffffffffffffff);
@@ -183,12 +183,12 @@ index 007f227..45fd6aa 100644
 +        const int factor = op == X87Arithmetic::Div ? rhs : t1;
 +        b.emit(0x1f408000 | (factor << 16) | (lhs << 10) | (t1 << 5) | t1);  // FMSUB: lhs - r * f
 +    }
-+    b.emit(0x9e660000 | (t1 << 5) | tmp);
++    emit_fmov_d_to_x(b, tmp, t1);
 +    free_fpr(result, t1);
 +    int sign = bits;
 +    if (op == X87Arithmetic::Div) {
 +        sign = discard;
-+        b.emit(0x9e660000 | (lhs << 5) | sign);
++        emit_fmov_d_to_x(b, sign, lhs);
 +    }
 +    emit_logical_shifted_reg(b, 1, 2, 0, 0, sign, 0, tmp, discard);  // EOR
 +    mask(b, tmp, tmp, 0x7fffffffffffffff);
@@ -208,17 +208,17 @@ index 007f227..45fd6aa 100644
 +    cut.bit(b, bits, 63);         // toward -infinity, positive value
 +    away.bind(b);
 +    or_mask(b, discard, 31, 0x1fffffff);
-+    add(b, bits, bits, discard);
++    emit_add_reg(b, 1, bits, bits, discard);
 +    cut.branch(b);
 +    nearest.bind(b);
 +    extract(b, tmp, bits, 29, 1);  // retained low bit, for ties-to-even
 +    or_mask(b, discard, 31, 0x0fffffff);
-+    add(b, bits, bits, tmp);
-+    add(b, bits, bits, discard);
++    emit_add_reg(b, 1, bits, bits, tmp);
++    emit_add_reg(b, 1, bits, bits, discard);
 +    cut.bind(b);
 +    mask(b, bits, bits, ~uint64_t(0x1fffffff));
 +    zero_result.bind(b);
-+    b.emit(0x9e670000 | (bits << 5) | dst);  // FMOV D, X
++    emit_fmov_x_to_d(b, dst, bits);
 +    done.branch(b);
 +    restore.bind(b);
 +    b.emit(0xd51b4420 | discard);  // MSR FPSR
@@ -240,7 +240,7 @@ index 007f227..45fd6aa 100644
      free_gpr(result, rc);
      free_gpr(result, saved);
  }
-@@ -197,6 +366,9 @@ void emit_x87_arithmetic(TranslationResult& result, AssemblerBuffer& b, int base
+@@ -158,6 +327,9 @@ void emit_x87_arithmetic(TranslationResult& result, AssemblerBuffer& b, int base
      precise.bind(b);
      free_fpr(result, single_lhs);
  

@@ -39,6 +39,36 @@ def system_reg(install_dir: str, game_id: int = GAME_ID) -> str:
     )
 
 
+class WineLineTests(unittest.TestCase):
+    def test_only_the_unquoted_arguments_are_escaped_for_cmd(self):
+        with tempfile.TemporaryDirectory(dir="/private/tmp") as folder:
+            (Path(folder) / "prefix/drive_c").mkdir(parents=True)
+            script = (
+                ". src/shell/lib/common.sh; . src/shell/lib/install/connect.sh; "
+                'connect_wine_bounded() { cat "$TRACKMANIA_MAC_PREFIX/drive_c/trackmania-mac-run.bat"; }; '
+                'connect_wine_line 1 "$TRACKMANIA_MAC_PREFIX/drive_c/A & B^2 100%/x.exe" '
+                "'/D=C:\\A & B^2 100%'"
+            )
+            result = subprocess.run(
+                ["/bin/bash", "-euc", script],
+                cwd=ROOT,
+                env={
+                    "PATH": "/usr/bin:/bin",
+                    "HOME": folder,
+                    "TRACKMANIA_MAC_PREFIX": f"{folder}/prefix",
+                    "TRACKMANIA_MAC_TITLE": "tm-2020",
+                },
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            result.stdout.splitlines()[1],
+            '"C:\\A & B^2 100%%\\x.exe" /D=C:\\A ^& B^^2 100%%',
+        )
+
+
 class GameDirTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory(dir="/private/tmp")
@@ -186,6 +216,12 @@ class OpenplanetFolderTests(unittest.TestCase):
         self.link()
         self.assertEqual(self.lines, [])
 
+    def test_a_deleted_target_is_created_again(self):
+        self.link()
+        (self.userdata / "OpenplanetNext").rmdir()
+        self.assertTrue(self.link().is_dir())
+        self.assertEqual(self.lines, [])
+
     def test_moves_a_real_folder_once_and_never_overwrites(self):
         real = self.profile / "OpenplanetNext"
         (real / "Plugins").mkdir(parents=True)
@@ -308,6 +344,17 @@ class OpenplanetStateTests(unittest.TestCase):
             (prefix / markers.OPENPLANET).write_text("{")
             self.assertEqual(state()["status"], "missing")
 
+    def test_a_failed_marker_write_leaves_no_staging_file(self):
+        with tempfile.TemporaryDirectory(dir="/private/tmp") as folder:
+            prefix = Path(folder)
+            (prefix / "Trackmania.exe").write_bytes(b"MZ")
+            with (
+                mock.patch.object(connect.os, "replace", side_effect=OSError("disk full")),
+                self.assertRaisesRegex(OSError, "disk full"),
+            ):
+                connect.record_openplanet(prefix, prefix, "1.29.14", game_exe="Trackmania.exe")
+            self.assertEqual(os.listdir(prefix), ["Trackmania.exe"])
+
     def test_choice_defaults_to_on(self):
         with tempfile.TemporaryDirectory(dir="/private/tmp") as folder:
             root = Path(folder)
@@ -358,18 +405,13 @@ class SoftwareCompositingTests(unittest.TestCase):
         )
         self.assertEqual(list(self.state.parent.iterdir()), [self.state])
 
-    def test_malformed_json_is_replaced_with_a_warning(self):
+    def test_malformed_or_deeply_nested_json_is_replaced_with_a_warning(self):
         self.state.parent.mkdir(parents=True)
-        self.state.write_text("{oops")
-        self.assertTrue(self.run_edit())
-        self.assertEqual(
-            json.loads(self.state.read_text()), {"hardware_acceleration_mode": {"enabled": False}}
-        )
-        self.assertEqual(len(self.lines), 1)
-
-    def test_deeply_nested_json_is_malformed_not_a_crash(self):
-        self.state.parent.mkdir(parents=True)
-        for text in ("[" * 200_000 + "]" * 200_000, '{"a": ' * 200_000 + "1" + "}" * 200_000):
+        for text in (
+            "{oops",
+            "[" * 200_000 + "]" * 200_000,
+            '{"a": ' * 200_000 + "1" + "}" * 200_000,
+        ):
             self.state.write_text(text)
             self.lines.clear()
             with self.subTest(text=text[:4]):
@@ -429,9 +471,6 @@ class CheckDownloadTests(unittest.TestCase):
         for response, status in cases.items():
             with self.subTest(status=status):
                 self.assertEqual(connect._download_status(response)[0], status)
-        self.assertIn(
-            "server: nginx", connect._download_status("HTTP/1.1 200 OK\r\nServer: nginx\r\n\r\n")[1]
-        )
 
     def test_a_missing_curl_reads_as_no_answer(self):
         with mock.patch.object(connect, "CURL", "/nonexistent/curl"):

@@ -134,10 +134,9 @@ two carry `error`, empty `state`, `locations` and `includes`, no actions
 and `null` for the other live fields.
 
 - `id`, `name`, `shortName`: the registry's id, full name and short name.
-- `status`, `releaseDate`, `notes`, `link`, `cdKeyHelp`, `installerNote`,
-  `requiresSerial`, `sourceSize`, `trackPack`, `includes`: described in
-  [Titles](#titles) and at the top of this page.
-- `engine`: the registry's engine name, shown on the title's page.
+- `status`, `releaseDate`, `notes`, `link`, `cdKeyHelp`, `requiresSerial`,
+  `sourceSize`, `trackPack`, `includes`: described in [Titles](#titles) and at
+  the top of this page.
 - `kind`: the installer kind: `online`, `online-retail`, `online-trial`,
   `steam-copy`, `disk-image`, `archive` or `ubisoft-connect`.
 - `launcher`: `{"label"}` once the Game app is ready, else `null`. `label` names the
@@ -307,7 +306,7 @@ TMLoader, Competition Patch, CoreMod, OpenAL Soft; [Settings](#settings) can cle
 operation lock), or another title's files. Every title has its own root and
 saves folder, and none holds another's. The action refuses
 while the game is running or another operation holds the prefix, and an app
-that is not ours, a symlink or an older launcher app is reported and kept.
+that is not ours or a symlink is reported and kept.
 
 The guard plans and removes in one Python process; the shell only confirms and
 prints, and never reads a plan back. Each folder is first renamed to a tombstone
@@ -315,8 +314,7 @@ prints, and never reads a plan back. Each folder is first renamed to a tombstone
 that stops halfway is finished by the next uninstall. Tombstones are only
 recognised where the original folder would be accepted: prefix tombstones in the
 title's own root, saves tombstones as `saves/.<id>.trackmania-mac-removing.<hex>`,
-launcher tombstones as `launchers/<id>`. Tombstones that an earlier release
-left, named `.tmnf-removing`, are recognised and finished the same way. Keeping
+launcher tombstones as `launchers/<id>`. Keeping
 saves never deletes a saves tombstone: it is renamed back to `saves/<id>` when
 that name is free, and kept otherwise; the snapshot then reports it as `saves`. A planned
 folder that is itself a mount point is kept ("is a mounted volume; unmount it
@@ -394,7 +392,10 @@ journal in the data folder (`.migration.json`) records each planned rename; a
 failure renames everything back, and an interrupted move resumes the next time
 the hub or a command runs. Old folders are removed only once they are empty.
 Locations you set with `TRACKMANIA_MAC_SUPPORT` or `TRACKMANIA_MAC_CACHE`, and a
-prefix without our marker, stay where they are. The move also converts the
+prefix without our marker, stay where they are. A prefix from v0.1.0 to v0.3.0
+moves too and gets this release's marker; run Install before you play again,
+because its Game app is not converted. An old folder you replaced with a link
+keeps the link and the emptied folder behind it. The move also converts the
 Game app: its marker and bundle identifier (`local.tmnf.*`) become
 `local.trackmania-mac.*`, and its executable (the process name) becomes
 `TrackManiaMac` in place of `TMNF`; the old ones are still recognised until
@@ -438,14 +439,6 @@ Each title entry also carries `link`, a related page shown under its notes, as
 registry's optional `link_url` (https only) and `link_label` (one line, at most
 60 characters), which are set together or not at all. Trackmania (2020) uses it
 for the project its support is based on. The hub opens only https links.
-
-Each title entry also carries `installerNote`, text or `null`, from the registry's
-optional `installer_note` (one line, at most 300 characters, disk-image and
-archive titles only). When present, the hub shows it in an alert with a first button named for the
-kind ("Choose Installer…", or "Choose Archive…" for an archive title) and
-"Cancel" before the import file picker opens; Cancel stops the import. The hub
-picks the label from the title's `kind`, as it does the picker's text.
-A title with a downloadable source has no file picker, so it shows no note.
 
 Each title entry also carries `releaseDate`, the title's first release as
 `YYYY-MM-DD` (the registry's required `release_date`; `null` only for an entry
@@ -501,8 +494,8 @@ lists what differs in the contract.
 
 **Launcher.** The title's app is **Trackmania (2020)**; its launcher is Ubisoft
 Connect (the registry's `launcher_label`), so the snapshot's `launcher.label` is
-`"Open Ubisoft Connect"`. An earlier release's **Ubisoft Connect** app is
-removed like any Settings app. Renaming the app is not supported for this kind,
+`"Open Ubisoft Connect"`. An earlier release's **Trackmania (2020)
+Settings** app is removed like any Settings app. Renaming the app is not supported for this kind,
 so `appNames` is `null`.
 
 **Install notice.** `installNotice` carries the text of the sign-in notice and a
@@ -818,11 +811,12 @@ hub does not change it. `resolution` and `frameRate` are the display presets
 reads as its default. The file is read without running it, and only lines in
 the exact form the installer writes are accepted; otherwise `editable` is `false` and `reason`
 says to reinstall the apps. A recorded value that is not valid reads as its
-default, with `reason` naming it, and the next change replaces it.
+default, with `reason` naming it, and the next change of any setting removes it.
 
 `trackmania-mac hub run TITLE set-defaults` with at least one of the flags runs
 `trackmania-mac defaults` for that title, which checks the values the way
-`play` does and rewrites only those lines. It holds the title's prefix lock and
+`play` does, rewrites only those lines and drops a recorded launch option that
+is not valid. It holds the title's prefix lock and
 the app lock, so it exits with status 75 while the game runs. The change
 applies the next time the game starts. Installing or updating the apps keeps
 the recorded defaults; a `TRACKMANIA_MAC_WINDOW_SIZE`, `_AUDIO`, `_X87`,

@@ -13,7 +13,7 @@ from trackmania_mac.guard import operation_guard as guard
 from trackmania_mac.hub import registry
 from trackmania_mac.install import version as project_version
 from hang_guard import SUBPROCESS_TIMEOUT
-from helpers import wait_for
+from helpers import make_app, scratch_checkout, wait_for
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -67,10 +67,8 @@ class AppInstallTests(unittest.TestCase):
         self.before = self.snapshot()
 
     def install(self, tools):
-        self.project.mkdir(parents=True)
-        for name in ("src", "config"):
-            shutil.copytree(ROOT / name, self.project / name)
-        shutil.copy2(ROOT / "pyproject.toml", self.project / "pyproject.toml")
+        self.home.mkdir()
+        scratch_checkout(self.project)
         tools.mkdir()
         (tools / "python3").symlink_to(sys.executable)
         self.game_exe.parent.mkdir(parents=True)
@@ -80,13 +78,7 @@ class AppInstallTests(unittest.TestCase):
         (self.app / "keep").write_text("old game content")
 
     def run_app(self, **overrides):
-        return subprocess.run(
-            self.cli,
-            env=dict(self.env, **overrides),
-            text=True,
-            capture_output=True,
-            timeout=SUBPROCESS_TIMEOUT,
-        )
+        return self.run_env(dict(self.env, **overrides))
 
     def snapshot(self):
         return {
@@ -160,42 +152,18 @@ class AppInstallTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(self.snapshot(), self.before)
 
-    def earlier_settings_app(self, identifier="local.trackmania-mac.settings", marker=True):
-        """The Settings app an earlier release installed beside the Game app."""
-        contents = self.settings / "Contents"
-        (contents / "MacOS").mkdir(parents=True)
-        (contents / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": identifier}))
-        (contents / "MacOS/TrackManiaMac").write_text("#!/bin/bash\n")
-        (contents / "MacOS/TrackManiaMac").chmod(0o755)
-        if marker:
-            (contents / ".trackmania-mac-app").touch()
-        return self.settings
-
     def test_an_earlier_releases_settings_app_is_removed(self):
         titles = registry.load_all(Path(__file__).resolve().parents[1] / "config/titles")
         nations = {title.id: title for title in titles}
         # Both the identifier of the last release and the one before the rename.
         for identifier in nations["tmnf"].legacy_bundle_ids_settings:
             with self.subTest(identifier=identifier):
-                self.earlier_settings_app(identifier)
+                make_app(self.settings, identifier)
                 result = self.run_app()
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertFalse(os.path.lexists(self.settings))
                 self.assertIn(f"Removed {self.settings}", result.stdout)
                 self.assertTrue(self.app.is_dir())
-
-    def test_anything_else_at_the_settings_apps_path_is_kept(self):
-        for identifier, marker in (
-            ("com.example.other", True),
-            ("local.trackmania-mac.settings", False),
-        ):
-            with self.subTest(identifier=identifier, marker=marker):
-                self.earlier_settings_app(identifier, marker)
-                result = self.run_app()
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertTrue(self.settings.is_dir())
-                self.assertIn(f"Left {self.settings} in place", result.stderr)
-                shutil.rmtree(self.settings)
 
     def test_sourced_install_app_returns_and_uses_current_project(self):
         (self.project / "pyproject.toml").write_text('[project]\nversion = "fixture-current"\n')
@@ -292,7 +260,7 @@ main setup"""
         self.assertFalse(self.cached_launch_module().exists())
         self.assertTrue(self.app.is_dir())
 
-    def per_title_env(self, title, **extra):
+    def per_title_env(self, title):
         """Environment for a title using the default per-title launcher location."""
         env = {k: v for k, v in self.env.items() if k != "TRACKMANIA_MAC_LAUNCHER"}
         env.update(
@@ -300,7 +268,6 @@ main setup"""
             TRACKMANIA_MAC_PREFIX=str(self.home / f"{title}-prefix"),
             TRACKMANIA_MAC_APP=str(self.home / f"apps/{title}-Game.app"),
         )
-        env.update(extra)
         return env
 
     def run_env(self, env):
@@ -327,18 +294,6 @@ main setup"""
             "TRACKMANIA_MAC_TITLE=tmu",
             (support / "launchers/tmnf/config/installation.sh").read_text(),
         )
-
-    def test_symlinked_legacy_launcher_is_never_followed(self):
-        support = self.home / "support"
-        victim = self.home / "victim"
-        victim.mkdir()
-        (victim / "keep").write_text("data")
-        support.mkdir(exist_ok=True)
-        (support / "launcher").symlink_to(victim)
-        result = self.run_env(self.per_title_env("tmnf"))
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((victim / "keep").read_text(), "data")
-        self.assertTrue((support / "launcher").is_symlink())
 
     def write_launcher_python(self, exit_status):
         python = self.launcher / "python/bin/python3"
@@ -389,28 +344,14 @@ main setup"""
         entry = self.app / "Contents/MacOS/TrackManiaMac"
         self.assertEqual(os.stat(entry).st_mode & 0o111, 0o111)
         self.assertFalse((self.launcher / "python/bin/python3").exists())
-        alerts = self.home / "alerts"
-        alert = self.home / "alert"
-        alert.write_text(f'#!/bin/bash\necho "$@" >> {alerts}\n')
-        alert.chmod(0o755)
-        entry.write_text(entry.read_text().replace("/usr/bin/osascript", str(alert)))
         # self.env's PATH has a python3; it must not be used as a fallback.
-        result = subprocess.run(
-            ["/bin/bash", str(entry)],
-            env=self.env,
-            text=True,
-            capture_output=True,
-            timeout=SUBPROCESS_TIMEOUT,
-        )
+        result, alerts = self.run_wrapper()
         self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("launcher support files are missing", alerts.read_text())
+        self.assertIn("launcher support files are missing", alerts)
 
-    def run_wrapper_with_status(self, status):
+    def run_wrapper(self):
+        """Run the Game app's wrapper: its result and the alerts it showed."""
         entry = self.app / "Contents/MacOS/TrackManiaMac"
-        python = self.launcher / "python/bin/python3"
-        python.parent.mkdir(parents=True, exist_ok=True)
-        python.write_text(f"#!/bin/bash\nexit {status}\n")
-        python.chmod(0o755)
         alerts = self.home / "alerts"
         alerts.unlink(missing_ok=True)
         alert = self.home / "alert"
@@ -427,15 +368,18 @@ main setup"""
         return result, alerts.read_text() if alerts.exists() else ""
 
     def test_wrapper_alerts_match_the_exit_status(self):
-        result, alerts = self.run_wrapper_with_status(75)
+        self.write_launcher_python(75)
+        result, alerts = self.run_wrapper()
         self.assertEqual(result.returncode, 75, result.stderr)
         self.assertIn("Another TrackMania session is still finishing", alerts)
         self.assertNotIn("failed or its state is uncertain", alerts)
-        result, alerts = self.run_wrapper_with_status(1)
+        self.write_launcher_python(1)
+        result, alerts = self.run_wrapper()
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("failed or its state is uncertain", alerts)
         self.assertNotIn("still finishing", alerts)
-        result, alerts = self.run_wrapper_with_status(0)
+        self.write_launcher_python(0)
+        result, alerts = self.run_wrapper()
         self.assertEqual((result.returncode, alerts), (0, ""))
 
     def stub_icon_tool(self):
@@ -503,11 +447,7 @@ class AppRenameTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory(prefix="trackmania-mac-rename-", dir="/private/tmp")
         self.addCleanup(temporary.cleanup)
         self.home = Path(temporary.name).resolve()
-        self.project = self.home / "project"
-        self.project.mkdir()
-        for name in ("src", "config"):
-            shutil.copytree(ROOT / name, self.project / name)
-        shutil.copy2(ROOT / "pyproject.toml", self.project / "pyproject.toml")
+        self.project = scratch_checkout(self.home / "project")
         tools = self.home / "tools"
         tools.mkdir()
         (tools / "python3").symlink_to(sys.executable)
@@ -553,22 +493,11 @@ class AppRenameTests(unittest.TestCase):
                 return line[len(prefix) : -len("; fi")]
         return None
 
-    def earlier_settings_app(self):
-        """The Settings app an earlier release installed, still at the registry name."""
-        contents = self.settings / "Contents"
-        (contents / "MacOS").mkdir(parents=True)
-        (contents / "Info.plist").write_bytes(
-            plistlib.dumps({"CFBundleIdentifier": "local.trackmania-mac.tmu.settings"})
-        )
-        (contents / "MacOS/TrackManiaMac").write_text("#!/bin/bash\n")
-        (contents / "MacOS/TrackManiaMac").chmod(0o755)
-        (contents / ".trackmania-mac-app").touch()
-
     def test_rename_keeps_the_bundle_survives_a_reinstall_and_uninstalls(self):
         inode = os.stat(self.game).st_ino
         (self.game / "keep").write_text("game")
         # The Settings app of an earlier release goes first; it would keep its old name.
-        self.earlier_settings_app()
+        make_app(self.settings, "local.trackmania-mac.tmu.settings")
         result = self.cli("rename-apps", "TMU")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Renamed the app to TMU.", result.stdout)

@@ -16,14 +16,18 @@ ROOT = Path(__file__).resolve().parents[4]
 STOCK = "stock"  # stock Rosetta x87: exact, and the reference for every comparison
 
 
-def settings():
-    """(wine, prefix, installed sidecar, game directory) as src/shell/lib/common.sh resolves them."""
+def settings(title=None):
+    """(wine, prefix, installed sidecar, game directory) as src/shell/lib/common.sh resolves them,
+    for the title id TITLE instead of the selected one when given."""
     script = (
         '. "$1/src/shell/lib/common.sh"; wine_binary || exit 1; '
         'printf "%s\\n" "$TRACKMANIA_MAC_PREFIX" "$TRACKMANIA_MAC_SIDECAR" "$GAME_DIR"'
     )
     result = subprocess.run(
-        ["/bin/bash", "-c", script, "settings", str(ROOT)], capture_output=True, text=True
+        ["/bin/bash", "-c", script, "settings", str(ROOT)],
+        env={**os.environ, "TRACKMANIA_MAC_TITLE": title} if title else None,
+        capture_output=True,
+        text=True,
     )
     if result.returncode:
         raise SystemExit("Wine is not installed. Run make install first.")
@@ -31,6 +35,11 @@ def settings():
     if not Path(prefix, "system.reg").is_file():
         raise SystemExit(f"Wine prefix is missing: {prefix}. Run make install first.")
     return Path(wine), Path(prefix), Path(sidecar), Path(game)
+
+
+def game_exe_windows(title):
+    """The title's installed executable as the Windows path Wine runs."""
+    return f"C:\\Program Files (x86)\\{title.game_dir_name}\\{title.game_exe}"
 
 
 def environment(prefix, sidecar):

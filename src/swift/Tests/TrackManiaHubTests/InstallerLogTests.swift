@@ -218,23 +218,6 @@ final class InstallerProgressTests: XCTestCase {
         XCTAssertEqual(InstallerProgress.parse(log), InstallerProgress())
     }
 
-    /// The previous implementation, which re-split the whole log on every call.
-    private func reference(_ log: InstallerLog) -> InstallerProgress {
-        var result = InstallerProgress()
-        result.fraction = InstallerProgress.percent(in: log.lastLine)
-        for line in log.text.split(whereSeparator: \.isNewline).reversed() {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if result.error == nil, trimmed.hasPrefix("error: ") {
-                result.error = String(trimmed.dropFirst("error: ".count))
-            }
-            if result.stage == nil, !InstallerProgress.isNoise(trimmed), !InstallerProgress.isRuntimeChatter(line) {
-                result.stage = trimmed
-            }
-            if result.error != nil, result.stage != nil { break }
-        }
-        return result
-    }
-
     func testMatchesFullRescanForChunkedInput() {
         let transcript = "$ trackmania-mac hub run trackmania-mac install\nDownloading runtime.tar.xz\n"
             + "#####   30.0%\r######  60.0%\r#######  100.0%\n"
@@ -246,7 +229,8 @@ final class InstallerProgressTests: XCTestCase {
             while !rest.isEmpty {
                 log.append(String(rest.prefix(chunk)))
                 rest = rest.dropFirst(chunk)
-                XCTAssertEqual(InstallerProgress.parse(log), reference(log), "chunk \(chunk), after \(log.text.debugDescription)")
+                XCTAssertEqual(InstallerProgress.parse(log), parse(String(transcript.dropLast(rest.count))),
+                               "chunk \(chunk), after \(log.text.debugDescription)")
             }
         }
     }

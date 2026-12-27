@@ -20,10 +20,12 @@ signal state recovery aborts on translated code that branches backward
 ("unsupported CFG structure"). X87_PC24_RUNS=0 disables the fast bodies.
 
 diff --git a/rosetta_core/src/X87IRLower.cpp b/rosetta_core/src/X87IRLower.cpp
-index a111063..5b6fd74 100644
+index 08e1d54..a35444b 100644
 --- a/rosetta_core/src/X87IRLower.cpp
 +++ b/rosetta_core/src/X87IRLower.cpp
-@@ -2,7 +2,10 @@
+@@ -1,8 +1,12 @@
++#include "rosetta_core/X87Label.hpp"
+ #include "rosetta_core/X87Precision.hpp"
  #include <algorithm>
  #include <cstdint>
  #include <cstdio>
@@ -34,7 +36,7 @@ index a111063..5b6fd74 100644
  #include <iterator>
  #include <utility>
  
-@@ -603,6 +606,159 @@ static void lower_fma_reduce(AssemblerBuffer& buf, TranslationResult* result, FP
+@@ -603,6 +607,104 @@ static void lower_fma_reduce(AssemblerBuffer& buf, TranslationResult* result, FP
      fprs.node_fpr[chain[N - 1]] = static_cast<int8_t>(D_result);
  }
  
@@ -61,61 +63,6 @@ index a111063..5b6fd74 100644
 +// X87_PC24_RUNS=0 disables the fast body.
 +
 +namespace {
-+
-+// A branch target in the instruction buffer. Only forward branches (uses before
-+// bind()) are emitted: Rosetta's signal state recovery asserts on translated code
-+// that branches backward ("unsupported CFG structure").
-+struct FLabel {
-+    int64_t pos = -1;
-+    struct Use {
-+        uint64_t at;
-+        int kind;  // 0: B imm26, 1: CBZ/CBNZ imm19, 2: TBZ/TBNZ imm14
-+    };
-+    std::vector<Use> uses;
-+
-+    static void patch(AssemblerBuffer& b, const Use& u, int64_t target) {
-+        const uint32_t words = static_cast<uint32_t>((target - static_cast<int64_t>(u.at)) / 4);
-+        uint32_t& w = b.data[u.at / 4];
-+        if (u.kind == 0) {
-+            w = (w & ~0x03ffffffu) | (words & 0x03ffffffu);
-+        } else if (u.kind == 1) {
-+            w = (w & ~(0x7ffffu << 5)) | ((words & 0x7ffffu) << 5);
-+        } else {
-+            w = (w & ~(0x3fffu << 5)) | ((words & 0x3fffu) << 5);
-+        }
-+    }
-+    void use(AssemblerBuffer& b, uint32_t word, int kind) {
-+        const Use u{b.end, kind};
-+        b.emit(word);
-+        if (pos >= 0) {
-+            patch(b, u, pos);
-+        } else {
-+            uses.push_back(u);
-+        }
-+    }
-+    void branch(AssemblerBuffer& b) { use(b, 0x14000000u, 0); }
-+    void cbz(AssemblerBuffer& b, bool is_64bit, bool nonzero, int reg) {
-+        use(b, 0x34000000u | (uint32_t(is_64bit) << 31) | (uint32_t(nonzero) << 24) | uint32_t(reg), 1);
-+    }
-+    void tbz(AssemblerBuffer& b, int reg, unsigned bit, bool nonzero) {
-+        use(b, 0x36000000u | ((bit & 32u) << 26) | ((bit & 31u) << 19) | (uint32_t(nonzero) << 24) | uint32_t(reg),
-+            2);
-+    }
-+    void bind(AssemblerBuffer& b) {
-+        pos = static_cast<int64_t>(b.end);
-+        for (const auto& u : uses) {
-+            patch(b, u, pos);
-+        }
-+        uses.clear();
-+    }
-+};
-+
-+void emit_and_mask(AssemblerBuffer& b, bool is_64bit, int dst, int src, uint64_t value) {
-+    LogicalImmEncoding e;
-+    const bool ok = is_bitmask_immediate(is_64bit, value, e);
-+    (void)ok;
-+    emit_and_imm(b, is_64bit ? 1 : 0, dst, e.N, e.immr, e.imms, src);
-+}
 +
 +bool pc24_runs_enabled() {
 +    static const bool enabled = [] {
@@ -194,7 +141,7 @@ index a111063..5b6fd74 100644
  // ── Main lowering ───────────────────────────────────────────────────────────
  
  void lower(Context& ctx, TranslationResult* result) {
-@@ -667,7 +823,213 @@ void lower(Context& ctx, TranslationResult* result) {
+@@ -667,7 +769,213 @@ void lower(Context& ctx, TranslationResult* result) {
          }
      }
  
@@ -221,16 +168,16 @@ index a111063..5b6fd74 100644
 +               snap.gmask == result->free_gpr_mask && snap.fmask == result->free_fpr_mask &&
 +               memcmp(snap.fpr, fprs.node_fpr, sizeof(snap.fpr)) == 0;
 +    };
-+    std::vector<FLabel> exact_at(try_fast ? static_cast<size_t>(ctx.num_nodes) : 0);
-+    FLabel exact_start, epilogue_at;
++    std::vector<Label> exact_at(try_fast ? static_cast<size_t>(ctx.num_nodes) : 0);
++    Label exact_start, epilogue_at;
 +    struct Deopt {
-+        FLabel stub;
++        Label stub;
 +        int node;
 +    };
 +    std::deque<Deopt> deopts;
-+    auto deopt_at = [&](int node) -> FLabel& {
++    auto deopt_at = [&](int node) -> Label& {
 +        if (deopts.empty() || deopts.back().node != node) {
-+            deopts.push_back(Deopt{FLabel{}, node});
++            deopts.push_back(Deopt{Label{}, node});
 +        }
 +        return deopts.back().stub;
 +    };
@@ -252,7 +199,7 @@ index a111063..5b6fd74 100644
 +        emit_fcvt_s_to_d(buf, Dt, Dt);
 +        buf.emit(0x5e60e400u | (uint32_t(Dd) << 16) | (uint32_t(Dt) << 5) | uint32_t(Dt));  // FCMEQ D, D, D
 +        emit_fmov_d_to_x(buf, Xt, Dt);
-+        deopt_at(i).cbz(buf, true, false, Xt);
++        deopt_at(i).zero(buf, Xt);
 +        emit_fcvt_d_to_s(buf, Dd, Dd);
 +        free_gpr(*result, Xt);
 +        free_fpr(*result, Dt);
@@ -305,7 +252,7 @@ index a111063..5b6fd74 100644
 +                buf.emit(0x1e260000u | (uint32_t(Sd) << 5) | uint32_t(Wt));  // FMOV W, S
 +                emit_bitfield(buf, 0, 2, 0, 23, 30, Wt, Wt);
 +                emit_add_imm(buf, 0, 1, 0, 0, 255, Wt, Wt);
-+                deopt_at(i).cbz(buf, false, false, Wt);
++                deopt_at(i).zero(buf, Wt);
 +                free_gpr(*result, Wt);
 +                return true;
 +            }
@@ -351,26 +298,26 @@ index a111063..5b6fd74 100644
 +                emit_bitfield(buf, 0, 2, 0, 23, 30, Wt, Wt);                // exponent
 +                if (n.op != Op::FMul && n.op != Op::FDiv) {
 +                    emit_add_imm(buf, 0, 1, 0, 0, 255, Wt, Wt);
-+                    deopt_at(i).cbz(buf, false, false, Wt);
++                    deopt_at(i).zero(buf, Wt);
 +                } else {
 +                    // Exponent 1..254 is the common case: (e + 1) & 0xfe is zero only
 +                    // for 0 and 255. The rare path stays inline: Rosetta's signal
 +                    // state recovery rejects translated code that branches backward.
-+                    FLabel ok;
-+                    FLabel& exit = deopt_at(i);
++                    Label ok;
++                    Label& exit = deopt_at(i);
 +                    emit_add_imm(buf, 0, 0, 0, 0, 1, Wt, Wt);
-+                    emit_and_mask(buf, false, Wt, Wt, 0xfe);
-+                    ok.cbz(buf, false, true, Wt);
++                    mask(buf, Wt, Wt, 0xfe);
++                    ok.zero(buf, Wt, true);
 +                    buf.emit(0x1e260000u | (uint32_t(Sr) << 5) | uint32_t(Wt));  // FMOV W, S
 +                    emit_bitfield(buf, 0, 2, 0, 31, 30, Wt, Wt);                // LSL #1
-+                    exit.cbz(buf, false, true, Wt);  // subnormal (underflow), infinity, NaN
++                    exit.zero(buf, Wt, true);  // subnormal (underflow), infinity, NaN
 +                    buf.emit(0x1e260000u | (uint32_t(Sn) << 5) | uint32_t(Wt));
 +                    emit_bitfield(buf, 0, 2, 0, 31, 30, Wt, Wt);
-+                    ok.cbz(buf, false, false, Wt);  // 0 * x, 0 / x: an exact zero
++                    ok.zero(buf, Wt);  // 0 * x, 0 / x: an exact zero
 +                    if (n.op == Op::FMul) {
 +                        buf.emit(0x1e260000u | (uint32_t(Sm) << 5) | uint32_t(Wt));
 +                        emit_bitfield(buf, 0, 2, 0, 31, 30, Wt, Wt);
-+                        ok.cbz(buf, false, false, Wt);
++                        ok.zero(buf, Wt);
 +                    }
 +                    exit.branch(buf);  // underflow to zero
 +                    ok.bind(buf);
@@ -408,7 +355,7 @@ index a111063..5b6fd74 100644
      for (int i = 0; i < ctx.num_nodes; i++) {
          auto& n = ctx.nodes[i];
          if (n.flags & kDead) {
-@@ -679,6 +1041,20 @@ void lower(Context& ctx, TranslationResult* result) {
+@@ -679,6 +987,20 @@ void lower(Context& ctx, TranslationResult* result) {
          if ((n.flags & kFmaReduceMember) && !(n.flags & kFmaReduceHead)) {
              continue;
          }
@@ -429,7 +376,7 @@ index a111063..5b6fd74 100644
  
          switch (n.op) {
              // ── Value nodes ─────────────────────────────────────────────────
-@@ -1517,10 +1893,84 @@ void lower(Context& ctx, TranslationResult* result) {
+@@ -1532,10 +1854,85 @@ void lower(Context& ctx, TranslationResult* result) {
              }
  
          }  // switch
@@ -443,7 +390,7 @@ index a111063..5b6fd74 100644
 +    };  // emit_nodes
 +
 +    // ── PC24 fast body, then the exact body ─────────────────────────────────
-+    uint64_t fast_entry = 0;
++    uint64_t fast_entry = 0, exact_entry = 0;
 +    if (try_fast) {
 +        const unsigned char* cache0 = reinterpret_cast<const unsigned char*>(&result->x87_cache);
 +        std::vector<unsigned char> saved_cache(cache0, cache0 + sizeof(result->x87_cache));
@@ -455,11 +402,11 @@ index a111063..5b6fd74 100644
 +        fast_entry = buf.end;
 +        emit_ldr_str_imm(buf, 1, 0, 1, 0, Xbase, Wd_tmp);   // LDRH control_word
 +        emit_bitfield(buf, 0, 2, 0, 8, 11, Wd_tmp, Wd_tmp);  // PC and RC fields
-+        exact_start.cbz(buf, false, true, Wd_tmp);
++        exact_start.zero(buf, Wd_tmp, true);
 +        emit_mrs_fpcr(buf, Wd_tmp);
-+        exact_start.tbz(buf, Wd_tmp, 0, true);  // FIZ
-+        emit_and_mask(buf, true, Wd_tmp, Wd_tmp, 0x03c00000);
-+        exact_start.cbz(buf, true, true, Wd_tmp);
++        exact_start.bit(buf, Wd_tmp, 0, true);  // FIZ
++        mask(buf, Wd_tmp, Wd_tmp, 0x03c00000);
++        exact_start.zero(buf, Wd_tmp, true);
 +
 +        emit_nodes(true);
 +        take(snaps[static_cast<size_t>(ctx.num_nodes)]);
@@ -489,6 +436,7 @@ index a111063..5b6fd74 100644
 +        rc_cache_valid = rc_cache_valid_initial;
 +        fprs.compute_last_uses(ctx);
 +        exact_start.bind(buf);
++        exact_entry = buf.end;
 +    }
 +    emit_nodes(false);
 +    if (try_fast) {
@@ -503,7 +451,7 @@ index a111063..5b6fd74 100644
 +        }
 +        if (!fast_ok) {
 +            // Never run the fast body: its entry becomes a branch to the exact one.
-+            const uint32_t words = static_cast<uint32_t>((exact_start.pos - static_cast<int64_t>(fast_entry)) / 4);
++            const uint32_t words = static_cast<uint32_t>((exact_entry - fast_entry) / 4);
 +            buf.data[fast_entry / 4] = 0x14000000u | (words & 0x03ffffffu);
 +        }
 +        if (g_rosetta_config != nullptr && g_rosetta_config->log_ir_split) {

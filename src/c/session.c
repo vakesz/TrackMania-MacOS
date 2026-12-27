@@ -57,7 +57,6 @@ typedef struct session
     HANDLE job;
     Process *processes;
     size_t count, capacity;
-    WCHAR *watch[WATCH_CAP];
     BY_HANDLE_FILE_INFORMATION watch_file[WATCH_CAP];
     Reference conhost, desktop, services;
     unsigned int watch_count;
@@ -171,7 +170,7 @@ failed:
 /* Verify an exact native runtime image once, against the helper's own runtime.
  * Missing/mismatched references disable only that exemption. Keep the image
  * open without write/delete sharing so the cached bytes and file ID stay valid. */
-static int native_reference(Session *s, const WCHAR *name, Reference *out)
+static void native_reference(const WCHAR *name, Reference *out)
 {
     static const WCHAR runtime[] = L"\\..\\lib\\wine\\x86_64-windows\\";
     WCHAR module[PATH_CAP], native[PATH_CAP], *slash, *reference_path = NULL, *canonical = NULL;
@@ -181,18 +180,7 @@ static int native_reference(Session *s, const WCHAR *name, Reference *out)
     BYTE image_bytes[16384], reference_bytes[16384];
     DWORD length, remaining, count, image_read, reference_read;
     ULONGLONG begin = GetTickCount64();
-    int matched = 0, ok = 1;
-    (void)s;
-#ifndef _WIN64
-    BOOL wow64, redirected = FALSE;
-    void *redirection = NULL;
-    if (!IsWow64Process(GetCurrentProcess(), &wow64)) goto done;
-    if (wow64)
-    {
-        if (!Wow64DisableWow64FsRedirection(&redirection)) goto done;
-        redirected = TRUE;
-    }
-#endif
+    int matched = 0;
     length = GetModuleFileNameW(NULL, module, PATH_CAP);
     if (!length || length >= PATH_CAP || !(slash = wcsrchr(module, L'\\')) ||
             (size_t)(slash - module) + sizeof(runtime) / sizeof(*runtime) + wcslen(name) > PATH_CAP) goto done;
@@ -228,13 +216,6 @@ static int native_reference(Session *s, const WCHAR *name, Reference *out)
     if (GetTickCount64() - begin >= SETTLE_MS) goto done;
     matched = 1;
 done:
-#ifndef _WIN64
-    if (redirected && !Wow64RevertWow64FsRedirection(redirection))
-    {
-        matched = 0;
-        ok = problem(s, "filesystem_redirection_failed");
-    }
-#endif
     if (matched)
     {
         out->path = canonical;
@@ -249,7 +230,6 @@ done:
     }
     if (reference != INVALID_HANDLE_VALUE) CloseHandle(reference);
     free(reference_path);
-    return ok;
 }
 
 /* Windows CRT quoting, including empty strings. Safe arguments stay bare:
@@ -375,7 +355,7 @@ static int poll_process(Session *s, Process *p)
 /* A program in the native System32 directory that is byte-identical to this
  * runtime's own copy, such as lsass.exe, which Wine's services.exe starts on
  * demand. The image must be the very file that was compared. */
-static int builtin_system_image(Session *s, const WCHAR *canonical, const BY_HANDLE_FILE_INFORMATION *identity)
+static int builtin_system_image(const WCHAR *canonical, const BY_HANDLE_FILE_INFORMATION *identity)
 {
     WCHAR system[PATH_CAP], *directory = NULL;
     const WCHAR *name = wcsrchr(canonical, L'\\');
@@ -387,7 +367,7 @@ static int builtin_system_image(Session *s, const WCHAR *canonical, const BY_HAN
     if (!directory || (size_t)(name - canonical) != wcslen(directory) ||
             CompareStringOrdinal(canonical, (int)(name - canonical), directory, -1, TRUE) != CSTR_EQUAL)
         goto done;
-    if (!native_reference(s, name + 1, &reference)) goto done;
+    native_reference(name + 1, &reference);
     matched = reference.path && same_file(identity, &reference.file);
 done:
     free(directory);
@@ -445,23 +425,7 @@ static int register_process(Session *s, HANDLE handle, DWORD pid, int baseline, 
         if (GetTickCount64() - image_begin >= POLL_MS || WaitForSingleObject(handle, 25) != WAIT_TIMEOUT)
             goto failed;
     }
-#ifndef _WIN64
-    {
-        BOOL wow64;
-        void *redirection = NULL;
-        DWORD error;
-        /* QueryFullProcessImageName returns the actual image path, including
-         * native System32 images. Do not reopen them through WOW64 redirection. */
-        if (!IsWow64Process(GetCurrentProcess(), &wow64) ||
-                (wow64 && !Wow64DisableWow64FsRedirection(&redirection))) goto failed;
-        canonical = path_name(image, 1, &identity);
-        error = GetLastError();
-        if (wow64 && !Wow64RevertWow64FsRedirection(redirection)) goto failed;
-        SetLastError(error);
-    }
-#else
     canonical = path_name(image, 1, &identity);
-#endif
     if (!canonical)
     {
         if (GetLastError() == ERROR_NOT_SUPPORTED) reason = "file_identity_unavailable";
@@ -501,7 +465,7 @@ static int register_process(Session *s, HANDLE handle, DWORD pid, int baseline, 
             same_file(&identity, &s->services.file);
     /* Only outside the job: a service the game starts in the job stays unknown. */
     p->service_candidate = !baseline && !root && !p->watched && !in_job && s->services.path &&
-            builtin_system_image(s, canonical, &identity);
+            builtin_system_image(canonical, &identity);
     fprintf(stderr, "session: pid=%lu observed%s%s%s%s image=%ls\n", pid, root ? " root" : "",
             p->watched ? " target" : "", in_job ? " job" : " outside-job",
             baseline ? " baseline" : "", canonical);
@@ -755,12 +719,13 @@ int wmain(int argc, WCHAR **argv)
     if (!watch_count) raw_watch[watch_count++] = argv[target];
     for (i = 0; i < watch_count; ++i)
     {
-        s.watch[i] = path_name(raw_watch[i], 1, &s.watch_file[i]);
-        if (!s.watch[i])
+        WCHAR *watch = path_name(raw_watch[i], 1, &s.watch_file[i]);
+        if (!watch)
         {
             s.reason = GetLastError() == ERROR_NOT_SUPPORTED ? "file_identity_unavailable" : "watch_path_invalid";
             goto done;
         }
+        free(watch);
         ++s.watch_count;
     }
     if (raw_redirect)
@@ -793,9 +758,10 @@ int wmain(int argc, WCHAR **argv)
     for (arg = target + 1; arg < argc; ++arg)
         if (!quote(command, &used, argv[arg])) goto long_command;
 
-    if (!service_ready(&s) || !native_reference(&s, L"conhost.exe", &s.conhost) ||
-            !native_reference(&s, L"explorer.exe", &s.desktop) ||
-            !native_reference(&s, L"services.exe", &s.services)) goto done;
+    if (!service_ready(&s)) goto done;
+    native_reference(L"conhost.exe", &s.conhost);
+    native_reference(L"explorer.exe", &s.desktop);
+    native_reference(L"services.exe", &s.services);
     s.job = CreateJobObjectW(NULL, NULL);
     if (!s.job) { s.reason = "job_setup_failed"; goto done; }
     if (!prefix_snapshot(&s, 1)) goto done;
@@ -807,7 +773,6 @@ int wmain(int argc, WCHAR **argv)
     if (!CreateProcessW(desktop ? explorer : executable, command, NULL, NULL, FALSE,
             CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT, NULL, NULL, &startup, &child))
     {
-        state = "failed";
         s.reason = "create_process_failed";
         goto done;
     }
@@ -926,7 +891,7 @@ unverified:
              * settle window to do so; host cleanup then stops what is left,
              * but only when everything the job started is still recognized. */
             int quiet = accounted && !ambiguous;
-            if (quiet && (!root || root->exited || now - redirect_since >= SETTLE_MS))
+            if (quiet && (root->exited || now - redirect_since >= SETTLE_MS))
             {
                 state = "redirected";
                 status = 0;
@@ -944,7 +909,7 @@ unverified:
             {
                 if (!accounted) s.reason = "unobserved_job_process";
                 else if (ambiguous) s.reason = "ambiguous_process_activity";
-                else if (root && root->exited && !live_job)
+                else if (root->exited && !live_job)
                 {
                     state = "failed";
                     s.reason = "command_not_started";
@@ -959,14 +924,13 @@ unverified:
             int settled;
             if (!idle) { idle = 1; idle_since = now; }
             settled = now - idle_since >= SETTLE_MS;
-            if (!settled && root && root->exited && !live_job && accounted && !ambiguous)
+            if (!settled && root->exited && !live_job && accounted && !ambiguous)
             {
                 /* Only a finished root, an empty job and a fresh matching
                  * count skip the handoff window; the settled branch below then
                  * reports exactly what it would after the full wait. */
                 JOBOBJECT_BASIC_ACCOUNTING_INFORMATION fresh;
                 SettleFacts facts = {0};
-                facts.root_known = 1;
                 facts.root_exited = root->exited;
                 facts.live_targets = live_targets;
                 facts.live_job = live_job;
@@ -991,7 +955,7 @@ unverified:
             {
                 if (!accounted) { s.reason = "unobserved_job_process"; goto done; }
                 if (ambiguous) { s.reason = "ambiguous_process_activity"; goto done; }
-                if (root && !root->exited)
+                if (!root->exited)
                 {
                     if (!desktop || root->watched || live_job != 1)
                     { s.reason = "root_did_not_settle"; goto done; }
@@ -1100,7 +1064,6 @@ done:
     free(s.desktop.path);
     if (s.services.handle) CloseHandle(s.services.handle);
     free(s.services.path);
-    for (i = 0; i < s.watch_count; ++i) free(s.watch[i]);
     free(result);
     free(executable);
     free(command);

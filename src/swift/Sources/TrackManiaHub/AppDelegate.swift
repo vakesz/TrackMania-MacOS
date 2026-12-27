@@ -7,6 +7,10 @@ final class HubAppDelegate: NSObject, NSApplicationDelegate {
     /// Set by the app once the window appears.
     weak var model: HubViewModel?
     private var terminationPending = false
+    /// Shows the quit question; true when the player chose to quit. Replaced in tests.
+    var confirmQuit: @MainActor (QuitPrompt) -> Bool = HubAppDelegate.ask
+    /// Answers a deferred quit. Replaced in tests.
+    var replyToQuit: @MainActor () -> Void = { NSApp.reply(toApplicationShouldTerminate: true) }
 
     /// The question asked before quitting while the hub is busy; nil when quitting is safe.
     struct QuitPrompt: Equatable {
@@ -14,7 +18,7 @@ final class HubAppDelegate: NSObject, NSApplicationDelegate {
         var message: String
         var confirm: String
         var cancel: String
-        /// True when quitting stops the running action; false when the work carries on after quit.
+        /// True when quitting stops the running action; false when the app waits for the move to end.
         var cancelsWork: Bool
     }
 
@@ -22,8 +26,8 @@ final class HubAppDelegate: NSObject, NSApplicationDelegate {
         if migrating {
             return QuitPrompt(
                 title: String(localized: "Files are still being moved"),
-                message: String(localized: "The move continues in the background after you quit. The hub shows the result the next time it opens."),
-                confirm: String(localized: "Quit"), cancel: String(localized: "Keep Running"), cancelsWork: false)
+                message: String(localized: "TrackMania Mac closes by itself as soon as the move is finished."),
+                confirm: String(localized: "Quit When Done"), cancel: String(localized: "Keep Running"), cancelsWork: false)
         }
         guard let runningLabel else { return nil }
         return QuitPrompt(
@@ -33,33 +37,44 @@ final class HubAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // A quit is already waiting: it alone gets the reply, and no second question is asked.
+        if terminationPending { return .terminateCancel }
         guard let model, let prompt = Self.quitPrompt(migrating: model.migrating, runningLabel: model.runningActionLabel)
         else { return .terminateNow }
+        guard confirmQuit(prompt) else { return .terminateCancel }
+        if prompt.cancelsWork { model.cancelRunning() }
+        // The work may have ended while the question was on screen.
+        guard model.migrating || model.runningAction != nil else { return .terminateNow }
+        terminationPending = true
+        model.onIdle = { [weak self] in self?.replyToTermination() }
+        if prompt.cancelsWork {
+            Task { [weak self] in
+                try? await Task.sleep(for: Self.quitTimeout)
+                self?.replyToTermination()
+            }
+        } else {
+            // No timeout: the hub reads the move's output, so quitting early would stop it.
+            sender.hide(nil)
+        }
+        return .terminateLater
+    }
+
+    private static func ask(_ prompt: QuitPrompt) -> Bool {
         let alert = NSAlert()
         alert.messageText = prompt.title
         alert.informativeText = prompt.message
         // The safe choice is the default button, so Return keeps the work going.
         alert.addButton(withTitle: prompt.cancel)
         alert.addButton(withTitle: prompt.confirm)
-        guard alert.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
-        guard prompt.cancelsWork else { return .terminateNow }
-        model.cancelRunning()
-        guard model.runningAction != nil else { return .terminateNow }
-        terminationPending = true
-        model.onIdle = { [weak self] in self?.replyToTermination() }
-        Task { [weak self] in
-            try? await Task.sleep(for: Self.quitTimeout)
-            self?.replyToTermination()
-        }
-        return .terminateLater
+        return alert.runModal() == .alertSecondButtonReturn
     }
 
-    /// Replies exactly once, whether the process ended or the timeout fired.
+    /// Replies exactly once, whether the work ended or the timeout fired.
     private func replyToTermination() {
         guard terminationPending else { return }
         terminationPending = false
         model?.onIdle = nil
-        NSApp.reply(toApplicationShouldTerminate: true)
+        replyToQuit()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

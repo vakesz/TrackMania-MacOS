@@ -23,15 +23,12 @@ Revocation is not checked.
 
 from __future__ import annotations
 
-import argparse
 import dataclasses
 import datetime
 import hashlib
-import os
 import pathlib
 import struct
 import subprocess
-import sys
 import tempfile
 from collections.abc import Iterable, Sequence
 
@@ -401,8 +398,6 @@ def _pkcs1_v15(digest: str, message: bytes, size: int) -> bytes:
     oid = next(key for key, name in _DIGESTS.items() if name == digest)
     algorithm = _der(0x30, _oid_der(oid) + b"\x05\x00")
     info = _der(0x30, algorithm + _der(0x04, hashlib.new(digest, message).digest()))
-    if size < len(info) + 11:
-        raise VerificationError("the signature has the wrong size")
     return b"\x00\x01" + b"\xff" * (size - len(info) - 3) + b"\x00" + info
 
 
@@ -448,14 +443,6 @@ def _pe_signature(data: bytes) -> tuple[bytes, list[tuple[int, int]]]:
     return blob.raw, ranges
 
 
-def is_signed(path: pathlib.Path) -> bool:
-    try:
-        _pe_signature(path.read_bytes())
-    except VerificationError:
-        return False
-    return True
-
-
 # --- verification ------------------------------------------------------------------------------
 
 
@@ -465,13 +452,12 @@ def _verify_chain(
     anchors: Sequence[pathlib.Path],
     policy: str,
     when: datetime.datetime | None,
-    security: str,
 ) -> bool:
     for anchor in anchors:
         if not anchor.is_file():
             raise VerificationError(f"the trusted root certificate is missing: {anchor}")
     with tempfile.TemporaryDirectory(prefix="trackmania-mac-chain.") as folder:
-        command = [security, "verify-cert"]
+        command = [SECURITY, "verify-cert"]
         others = [cert for cert in certificates if cert.der != leaf.der]
         for index, cert in enumerate([leaf, *others]):
             file = pathlib.Path(folder) / f"{index}.cer"
@@ -514,17 +500,16 @@ def verify(
     publishers: Iterable[str],
     *,
     anchors: Sequence[pathlib.Path] = (DEFAULT_ROOT,),
-    security: str = SECURITY,
 ) -> Signature:
     """Raise VerificationError unless `path` is validly signed by one of `publishers`."""
     try:
-        return _verify(path, frozenset(publishers), anchors, security)
+        return _verify(path, frozenset(publishers), anchors)
     except (IndexError, ValueError, struct.error):
         raise VerificationError("malformed signature") from None
 
 
 def _verify(
-    path: pathlib.Path, allowed: frozenset[str], anchors: Sequence[pathlib.Path], security: str
+    path: pathlib.Path, allowed: frozenset[str], anchors: Sequence[pathlib.Path]
 ) -> Signature:
     data = path.read_bytes()
     blob, ranges = _pe_signature(data)
@@ -562,30 +547,9 @@ def _verify(
         if not leaf.not_before <= when <= leaf.not_after:
             raise VerificationError("the timestamp is outside the signing certificate's validity")
         if not _verify_chain(
-            authority.certificate, token.certificates, anchors, "timestamping", when, security
+            authority.certificate, token.certificates, anchors, "timestamping", when
         ):
             raise VerificationError("the timestamping authority is not trusted")
-    if not _verify_chain(leaf, signed.certificates, anchors, "codeSign", when, security):
+    if not _verify_chain(leaf, signed.certificates, anchors, "codeSign", when):
         raise VerificationError("the signing certificate is not trusted")
     return Signature(publisher, when)
-
-
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="authenticode")
-    parser.add_argument("file", type=pathlib.Path)
-    parser.add_argument("publisher", nargs="+")
-    parser.add_argument("--root", type=pathlib.Path, action="append")
-    args = parser.parse_args(argv)
-    try:
-        signature = verify(args.file, args.publisher, anchors=args.root or (DEFAULT_ROOT,))
-    except (OSError, VerificationError) as error:
-        print(f"error: {error}", file=sys.stderr)
-        return 1
-    when = signature.signed_at.isoformat() if signature.signed_at else "no timestamp"
-    print(f"signed by {signature.publisher} ({when})")
-    return 0
-
-
-if __name__ == "__main__":
-    os.umask(0o077)
-    sys.exit(main())

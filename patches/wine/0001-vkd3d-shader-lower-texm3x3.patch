@@ -8,12 +8,10 @@ its dp3, eye-vector and sampling sequence in the parser, like the pad and
 tex instructions beside it.
 
 Based on Wine 6a4bd25b. Preserve E in R = 2*dot(N,E)/dot(N,N)*N-E;
-only N may be normalized. tests/legacy-shader-render.c checks this lowering
-through a scratch-built shader library separately from D9VK GPU rendering.
-Wine's own render path still needs GPU validation.
+only N may be normalized. Wine's own render path still needs GPU validation.
 
 diff --git a/libs/vkd3d/libs/vkd3d-shader/d3dbc.c b/libs/vkd3d/libs/vkd3d-shader/d3dbc.c
-index 6697441..60169ce 100644
+index 5f516ef..0f8be2b 100644
 --- a/libs/vkd3d/libs/vkd3d-shader/d3dbc.c
 +++ b/libs/vkd3d/libs/vkd3d-shader/d3dbc.c
 @@ -360,6 +360,10 @@ struct vkd3d_shader_sm1_parser
@@ -36,7 +34,7 @@ index 6697441..60169ce 100644
      texmpad_state->ssa_ids[texmpad_state->components_read++] = texmk_id;
      vsir_dst_operand_init_ssa_f32(&ins->dst[0], texmk_id);
      vsir_operand_from_d3dbc(parser, &ins->src[0].reg, &d3dbc_ins->dst[0].o, &d3dbc_ins->dst_rel_addr[0]);
-@@ -2187,6 +2193,138 @@ static enum vkd3d_result d3dbc_read_texm3x3(struct vkd3d_shader_sm1_parser *pars
+@@ -2187,6 +2193,141 @@ static enum vkd3d_result d3dbc_read_texm3x3(struct vkd3d_shader_sm1_parser *pars
      return VKD3D_OK;
  }
  
@@ -52,6 +50,8 @@ index 6697441..60169ce 100644
 +
 +    /* texm3x3vspec tN, SRC
 +     *      ->
++     * dp3    rMATRIX.x, tPAD0, SRC
++     * dp3    rMATRIX.y, tPAD1, SRC
 +     * dp3    rMATRIX.z, tN, SRC
 +     * mov    rEYE.x, tPAD0.w
 +     * mov    rEYE.y, tPAD1.w
@@ -62,7 +62,8 @@ index 6697441..60169ce 100644
 +     * mad    srREFLECTION, rMATRIX.xyz, srDOUBLE_DOT, -rEYE.xyz
 +     * sample tN, srREFLECTION, resourceN, samplerN
 +     *
-+     * The first two matrix rows are the preceding texm3x3pad instructions.
++     * where tPAD0 and tPAD1 are the destinations of the preceding texm3x3pad
++     * instructions, whose own dot products are not used.
 +     * Preserve E in R = 2*dot(N,E)/dot(N,N)*N-E; only N is normalized. The
 +     * normalize is expanded like in d3dbc_read_nrm. */
 +
@@ -175,7 +176,7 @@ index 6697441..60169ce 100644
  static enum vkd3d_result d3dbc_read_nrm(struct vkd3d_shader_sm1_parser *parser,
          const struct d3dbc_instruction *d3dbc_ins)
  {
-@@ -2481,6 +2619,9 @@ static enum vkd3d_result shader_sm1_read_instruction(struct vkd3d_shader_sm1_par
+@@ -2481,6 +2622,9 @@ static enum vkd3d_result shader_sm1_read_instruction(struct vkd3d_shader_sm1_par
          case VKD3D_SM1_OP_TEXM3x3TEX:
              return d3dbc_read_texm3xntex(parser, d3dbc_ins, 3, "texm3x3tex", "texm3x3pad");
  

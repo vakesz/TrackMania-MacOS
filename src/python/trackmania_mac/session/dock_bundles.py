@@ -28,7 +28,6 @@ import re
 import secrets
 import shutil
 import sys
-import unicodedata
 from pathlib import Path
 
 from trackmania_mac.hub import registry
@@ -39,34 +38,10 @@ CONNECT_NAME = "Ubisoft Connect"
 # The game's own launcher (launcher_exe) shows as "<Game app name> Launcher",
 # so it never shares a Dock bundle with the game.
 LAUNCHER_SUFFIX = " Launcher"
-MAX_BYTES = 100
-_UNPRINTABLE = frozenset(("Cc", "Cf", "Zl", "Zp"))
-
-
-def display_name(raw: str) -> str:
-    """RAW as a safe bundle name: no `/`, `:` or invisible characters, no leading dot."""
-    text = unicodedata.normalize("NFC", raw)
-    text = "".join(
-        " " if char in "/:" or unicodedata.category(char) in _UNPRINTABLE else char for char in text
-    )
-    text = text.strip().lstrip(". ").strip()
-    if text.casefold().endswith(".app"):
-        text = text[: -len(".app")].strip()
-    while len(text.encode("utf-8")) > MAX_BYTES:
-        text = text[:-1]
-    text = text.strip()
-    return text or "Wine"
 
 
 def _slug(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", name.casefold()).strip("-") or "wine"
-
-
-def _exe_key(name: str) -> str | None:
-    base = name.strip()
-    if not base or "/" in base or "\\" in base or base.startswith(".") or "\0" in base:
-        return None
-    return base.lower()
 
 
 def mapping_for(
@@ -77,32 +52,25 @@ def mapping_for(
     """{executable: display name} for TITLE, given its Game app's name."""
     result: dict[str, str] = {}
     if "ubisoft-connect" in title.components:
-        for exe in CONNECT_EXES:
-            result[exe] = CONNECT_NAME
+        result.update(dict.fromkeys(CONNECT_EXES, CONNECT_NAME))
     for exe, name in (
-        (title.launcher_exe, display_name(game_name) + LAUNCHER_SUFFIX),
-        (loader_exe or "", game_name),
+        (title.launcher_exe, game_name + LAUNCHER_SUFFIX),
+        (loader_exe, game_name),
         (title.game_exe, game_name),
     ):
-        key = _exe_key(exe or "")
-        if key is not None:
-            result[key] = name
+        if exe:
+            result[exe.lower()] = name
     return result
 
 
 def build(directory: Path, title_id: str, loader: Path, mapping: dict[str, str]) -> None:
     """Replace DIRECTORY with bundles for MAPPING, all linking to LOADER."""
-    directory = Path(directory)
     parent = directory.parent
     stage = parent / f".{directory.name}.new.{secrets.token_hex(4)}"
     stage.mkdir(parents=True)
     try:
         bundles: dict[str, str] = {}  # case-folded display name -> bundle folder name
-        for exe, raw in sorted(mapping.items()):
-            key = _exe_key(exe)
-            if key is None:
-                continue
-            name = display_name(raw)
+        for exe, name in sorted(mapping.items()):
             folder = bundles.get(name.casefold())
             if folder is None:
                 folder = bundles[name.casefold()] = f"{name}.app"
@@ -123,7 +91,7 @@ def build(directory: Path, title_id: str, loader: Path, mapping: dict[str, str])
                         },
                         stream,
                     )
-            (stage / key).symlink_to(folder)
+            (stage / exe).symlink_to(folder)
         old = None
         if os.path.lexists(directory):
             old = parent / f".{directory.name}.old.{secrets.token_hex(4)}"

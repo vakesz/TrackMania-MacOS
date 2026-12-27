@@ -113,7 +113,6 @@ class TitlePaths(typing.NamedTuple):
     support: pathlib.Path
     runtime: pathlib.Path
     cache: pathlib.Path
-    apps_dir: pathlib.Path
     app: pathlib.Path
     # Where an earlier release installed the title's separate Settings app, which
     # install_app and uninstall remove; None for a title that never had one.
@@ -121,7 +120,6 @@ class TitlePaths(typing.NamedTuple):
     launcher: pathlib.Path
     game_dir: pathlib.Path
     game_exe: pathlib.Path
-    launcher_exe: pathlib.Path
     # The Game app's name without ".app", the registry's, whether the title's
     # app-name file sets it, and why that file is ignored (trackmania_mac.app.names).
     app_base: str = ""
@@ -152,10 +150,6 @@ class TitlePaths(typing.NamedTuple):
             if candidate.is_file():
                 return candidate, "bundled"
         return None, None
-
-    @property
-    def runtime_wine(self) -> pathlib.Path:
-        return self.runtime / "bin" / "wine"
 
 
 def runtime_version() -> str:
@@ -203,13 +197,11 @@ def compute(title: registry.Title) -> TitlePaths:
         support=support,
         runtime=runtime,
         cache=cache,
-        apps_dir=apps_dir,
         app=app,
         legacy_settings_app=legacy_settings_app,
         launcher=launcher,
         game_dir=game_dir,
         game_exe=game_dir / title.game_exe,
-        launcher_exe=game_dir / title.launcher_exe,
         app_base=current.base,
         app_base_default=app_names.default_base(title),
         app_name_custom=current.custom,

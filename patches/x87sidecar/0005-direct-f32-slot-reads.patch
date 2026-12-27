@@ -33,18 +33,11 @@ tests/test_pc24_slot_reads.c reads every one of those encodings from a slot
 in four run shapes, against exact-rational expectations
 (generate_pc24_slot_cases.py); it passes under native Rosetta too.
 
-Not done here: the slots a reply leaves in binary64 are converted back to
-80 bits by the reply-end export, after both bodies have merged. Writing the
-80-bit value directly in the IR epilogue when the run ends the reply would
-save about 12 instructions per slot (about 36 on 0x810c12), but changes the
-exact body, the slot tracker and the GPR pressure model; left for a later
-patch.
-
 diff --git a/rosetta_core/src/X87IRLower.cpp b/rosetta_core/src/X87IRLower.cpp
-index 5b6fd74..2eaffc1 100644
+index a35444b..391fd8c 100644
 --- a/rosetta_core/src/X87IRLower.cpp
 +++ b/rosetta_core/src/X87IRLower.cpp
-@@ -626,6 +626,9 @@ static void lower_fma_reduce(AssemblerBuffer& buf, TranslationResult* result, FP
+@@ -627,6 +627,9 @@ static void lower_fma_reduce(AssemblerBuffer& buf, TranslationResult* result, FP
  // NaN or infinity), the fast body converts every live value to f64 in place
  // (exactly) and jumps into the exact body at the start of that node; every
  // value and store before that point was bit-identical to the exact body's.
@@ -54,7 +47,7 @@ index 5b6fd74..2eaffc1 100644
  // X87_PC24_RUNS=0 disables the fast body.
  
  namespace {
-@@ -703,8 +706,9 @@ bool f64_is_f32(uint64_t bits) {
+@@ -649,8 +652,9 @@ bool f64_is_f32(uint64_t bits) {
      return back_bits == bits && (bits & 0x7ff0000000000000ull) != 0x7ff0000000000000ull;
  }
  
@@ -66,7 +59,7 @@ index 5b6fd74..2eaffc1 100644
  bool pc24_run_eligible(const Context& ctx) {
      int arithmetic = 0;
      for (int i = 0; i < ctx.num_nodes; i++) {
-@@ -754,7 +758,7 @@ bool pc24_run_eligible(const Context& ctx) {
+@@ -700,7 +704,7 @@ bool pc24_run_eligible(const Context& ctx) {
                  return false;
          }
      }
@@ -75,20 +68,13 @@ index 5b6fd74..2eaffc1 100644
  }
  
  }  // namespace
-@@ -915,6 +919,61 @@ void lower(Context& ctx, TranslationResult* result) {
+@@ -861,6 +865,54 @@ void lower(Context& ctx, TranslationResult* result) {
      auto emit_fast_node = [&](int i) -> bool {
          auto& n = ctx.nodes[i];
          switch (n.op) {
 +            case Op::ReadSt: {
-+                // A slot still in Rosetta's 80-bit layout is read straight into
-+                // an f32 when it holds a normal f32 value (integer bit set, the
-+                // 40 low significand bits clear, exponent within the normal
-+                // f32 range) or a signed zero. Any other encoding leaves for
-+                // the exact body at this node, which converts it as before.
-+                // Every accepted value is exact in f64 and f32, so the S view
-+                // equals what the exact read and fast_narrow give. Registers
-+                // are taken in the exact read's order, which keeps the two
-+                // passes' allocation state identical.
++                // Registers are taken in the exact read's order, which keeps the
++                // two passes' allocation state identical.
 +                if (((ctx.native_depths >> n.initial_depth) & 1U) == 0) {
 +                    return false;
 +                }
@@ -100,20 +86,20 @@ index 5b6fd74..2eaffc1 100644
 +                const int Xt = alloc_free_gpr(*result);
 +                emit_ldr_str_imm(buf, 3, 0, /*LDR*/ 1, 0, Wd_tmp, Xm);
 +                emit_ldr_str_imm(buf, 1, 0, /*LDRH*/ 1, 4, Wd_tmp, Wx);
-+                FLabel& exit = deopt_at(i);
-+                FLabel zero, done;
++                Label& exit = deopt_at(i);
++                Label zero, done;
 +                emit_bitfield(buf, 1, 2, 1, 40, 39, Xm, Xt);  // LSL Xt, Xm, #24
-+                exit.cbz(buf, true, true, Xt);                 // low 40 bits set
++                exit.zero(buf, Xt, true);                      // low 40 bits set
 +                emit_bitfield(buf, 1, 2, 1, 40, 63, Xm, Xm);  // LSR Xm, Xm, #40
-+                zero.tbz(buf, Xm, 23, false);                  // integer bit clear
-+                emit_and_mask(buf, false, Xt, Wx, 0x7fff);
++                zero.bit(buf, Xm, 23);                         // integer bit clear
++                mask(buf, Xt, Wx, 0x7fff);
 +                emit_add_imm(buf, 0, 1, 0, 1, 3, Xt, Xt);      // e - 12288
 +                emit_add_imm(buf, 0, 1, 0, 0, 0xf81, Xt, Xt);  // u = e - 16257
 +                // The f32 exponent u + 1 must be 1..254: u < 256, and u + 2 < 256.
 +                emit_bitfield(buf, 0, 2, 0, 8, 31, Xt, Wd_tmp);  // LSR #8
-+                exit.cbz(buf, false, true, Wd_tmp);
++                exit.zero(buf, Wd_tmp, true);
 +                emit_add_imm(buf, 0, 0, 0, 0, 2, Xt, Wd_tmp);
-+                exit.tbz(buf, Wd_tmp, 8, true);
++                exit.bit(buf, Wd_tmp, 8, true);
 +                // (u << 23) + (integer bit | fraction) = exponent and fraction.
 +                emit_add_sub_shifted_reg(buf, 0, 0, 0, /*LSL*/ 0, Xt, 23, Xm, Xm);
 +                emit_bitfield(buf, 0, 2, 0, 15, 31, Wx, Wx);  // sign
@@ -123,9 +109,9 @@ index 5b6fd74..2eaffc1 100644
 +                // Integer bit clear: only a zero (exponent and significand 0)
 +                // stays; a denormal, pseudo-denormal or unnormal leaves.
 +                zero.bind(buf);
-+                exit.cbz(buf, false, true, Xm);
-+                emit_and_mask(buf, false, Xt, Wx, 0x7fff);
-+                exit.cbz(buf, false, true, Xt);
++                exit.zero(buf, Xm, true);
++                mask(buf, Xt, Wx, 0x7fff);
++                exit.zero(buf, Xt, true);
 +                emit_bitfield(buf, 0, 2, 0, 16, 15, Wx, Wx);  // LSL #16: the sign at bit 31
 +                buf.emit(0x1e270000u | (uint32_t(Wx) << 5) | uint32_t(Sd));  // FMOV S, W
 +                done.bind(buf);
@@ -138,18 +124,18 @@ index 5b6fd74..2eaffc1 100644
                  const int Sd = alloc_free_fpr(*result);
                  fprs.node_fpr[i] = static_cast<int8_t>(Sd);
 diff --git a/scripts/run_tests.sh b/scripts/run_tests.sh
-index 6d86c17..3eff32b 100755
+index 3c888c4..1137b04 100755
 --- a/scripts/run_tests.sh
 +++ b/scripts/run_tests.sh
-@@ -126,6 +126,7 @@ ALL_TESTS=(
-     test_precision_control
+@@ -145,6 +145,7 @@ ALL_TESTS=(
      test_pc24_arithmetic
      test_pc24_host_state
+     test_rc_rounding
 +    test_pc24_slot_reads
      test_fldconst
      test_detach_signals
      test_fld
-@@ -336,6 +337,8 @@ BASELINE_PHASE=0
+@@ -361,6 +362,8 @@ BASELINE_PHASE=0
  # longer reaches what the knob fixes.  Phase 20 runs them that way.
  NATIVE_SLOTS_TESTS=(
      test_x87_cross_reply_exact
@@ -159,10 +145,10 @@ index 6d86c17..3eff32b 100755
  # 1 while Phase 5 runs the tests with the sidecar's translation hook off.
  STOCK_EMIT_PHASE=0
 diff --git a/tests/CMakeLists.txt b/tests/CMakeLists.txt
-index 7d08a69..82f6f12 100644
+index 6dceaf1..88b238f 100644
 --- a/tests/CMakeLists.txt
 +++ b/tests/CMakeLists.txt
-@@ -123,4 +123,7 @@ set(X86_SAMPLE_EXTRA_DEPS "${CMAKE_CURRENT_SOURCE_DIR}/pc24_cases.h")
+@@ -125,6 +125,9 @@ set(X86_SAMPLE_EXTRA_DEPS "${CMAKE_CURRENT_SOURCE_DIR}/pc24_cases.h")
  add_x86_sample(test_pc24_arithmetic)
  unset(X86_SAMPLE_EXTRA_DEPS)
  add_x86_sample(test_pc24_host_state)
@@ -170,6 +156,8 @@ index 7d08a69..82f6f12 100644
 +add_x86_sample(test_pc24_slot_reads)
 +unset(X86_SAMPLE_EXTRA_DEPS)
  add_x86_sample(test_rc_rounding)
+ 
+ # Host-side (arm64) check of the name-derived opcode maps against the pinned
 diff --git a/tests/generate_pc24_slot_cases.py b/tests/generate_pc24_slot_cases.py
 new file mode 100644
 index 0000000..28c191b

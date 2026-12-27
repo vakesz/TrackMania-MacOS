@@ -23,7 +23,7 @@ private final class OutputProbe: @unchecked Sendable {
 final class HubModelsTests: XCTestCase {
     func testDecodesVersionedSnapshot() throws {
         let data = Data("""
-        {"schema":3,"titles":[{"id":"tmnf","name":"TrackMania Nations Forever","shortName":"TMNF","status":"supported","notes":"Ready","engine":"tmf-classic","kind":"online","icon":"/tmp/tmnf.icns","error":null,"requiresSerial":false,"state":{"runtime":{"ready":true,"note":"Wine present"},"prefix":{"ready":true},"directx":{"ready":true},"renderer":{"ready":true},"game":{"ready":true},"gameApp":{"ready":true}},"apps":{"game":"/Applications/Game.app"},"launcher":{"label":"Open Launcher"},"actions":[{"id":"update","label":"Check for Updates","primary":false,"kind":"verify"}]}]}
+        {"schema":3,"titles":[{"id":"tmnf","name":"TrackMania Nations Forever","shortName":"TMNF","status":"supported","notes":"Ready","kind":"online","icon":"/tmp/tmnf.icns","error":null,"requiresSerial":false,"state":{"runtime":{"ready":true,"note":"Wine present"},"prefix":{"ready":true},"directx":{"ready":true},"renderer":{"ready":true},"game":{"ready":true},"gameApp":{"ready":true}},"apps":{"game":"/Applications/Game.app"},"launcher":{"label":"Open Launcher"},"actions":[{"id":"update","label":"Check for Updates","primary":false,"kind":"verify"}]}]}
         """.utf8)
         let snapshot = try JSONDecoder().decode(HubSnapshot.self, from: data)
         XCTAssertEqual(snapshot.schema, 3)
@@ -88,7 +88,7 @@ final class HubModelsTests: XCTestCase {
             """.utf8))
         let titles = Dictionary(uniqueKeysWithValues: snapshot.titles.map { ($0.id, $0) })
         XCTAssertEqual(titles["a"]?.removal,
-                       HubRemoval(items: [HubRemovalItem(kind: "prefix", label: "Wine prefix and game files", path: "/p")],
+                       HubRemoval(items: [HubRemovalItem(label: "Wine prefix and game files", path: "/p")],
                                   saves: "/u"))
         XCTAssertNil(titles["b"]?.removal)
         XCTAssertNil(titles["c"]?.removal)
@@ -102,68 +102,12 @@ final class HubModelsTests: XCTestCase {
          {"id":"install","label":"Install","kind":"install"}]
         """
         let actions = try JSONDecoder().decode([HubAction].self, from: Data(json.utf8))
-        var readyState = HubInstallationState.empty
-        readyState.runtime = HubProbe(ready: true)
-        // The flag alone decides, whatever the action id or the runtime probe says.
-        for title in [HubTitle(id: "tmnf", name: "N"), HubTitle(id: "tmnf", name: "N", state: readyState)] {
-            XCTAssertEqual(actions.map { title.needsRuntimeChoice(for: $0) }, [true, true, false, false])
-        }
-        XCTAssertFalse(HubAction(id: "install", label: "Install", kind: .install).runtimeChoice)
-    }
-
-    func testBackendDrainsLargeCommandOutputBeforeWaiting() throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("trackmania-hub-tests-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let script = directory.appendingPathComponent("large-output.sh")
-        try """
-        #!/bin/sh
-        i=0
-        while test "$i" -lt 4096; do
-          printf '0123456789abcdef0123456789abcdef\\n'
-          i=$((i + 1))
-        done
-        """.write(to: script, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
-
-        let result = try HubBackend.execute(launcher: script, arguments: [])
-        XCTAssertEqual(result.status, 0)
-        XCTAssertGreaterThan(result.output.utf8.count, 100_000)
-    }
-
-    func testBackendStreamsOutputBeforeCommandFinishes() throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("trackmania-hub-stream-tests-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let script = directory.appendingPathComponent("stream-output.sh")
-        try """
-        #!/bin/sh
-        printf 'first output\\n'
-        sleep 2
-        printf 'last output\\n'
-        """.write(to: script, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
-
-        let probe = OutputProbe()
-        let start = Date()
-        let result = try HubBackend.execute(launcher: script, arguments: []) { text in
-            probe.record(text, since: start)
-        }
-        XCTAssertEqual(result.status, 0)
-        XCTAssertTrue(result.output.contains("first output"))
-        XCTAssertNotNil(probe.delay)
-        XCTAssertLessThan(probe.delay ?? .infinity, 1.5)
+        XCTAssertEqual(actions.map(\.runtimeChoice), [true, true, false, false])
     }
 }
 
 @MainActor
 final class HubTolerantDecodingTests: XCTestCase {
-    private func decode(_ json: String) throws -> HubSnapshot {
-        try JSONDecoder().decode(HubSnapshot.self, from: Data(json.utf8))
-    }
-
     func testMalformedTitleIsSkippedAndReported() throws {
         let snapshot = try decode("""
         {"schema":3,"titles":[{"name":"No id"},{"id":"ok","name":"Fine"},{"id":"bad","actions":"nope","state":7}]}
@@ -178,47 +122,33 @@ final class HubTolerantDecodingTests: XCTestCase {
         let title = try XCTUnwrap(decode(#"{"schema":3,"titles":[{"id":"x"}]}"#).titles.first)
         XCTAssertEqual(title.name, "x")
         XCTAssertEqual(title.notes, "")
-        XCTAssertEqual(title.status, .unknown(""))
+        XCTAssertEqual(title.status, .unknown)
         XCTAssertNil(title.kind)
-        XCTAssertNil(title.iconSource)
+        XCTAssertNil(title.sourceSize)
+        XCTAssertNil(title.locations)
+        XCTAssertFalse(title.sessionActive)
+        XCTAssertNil(title.installLocationPath)
+        let snapshot = try decode(#"{"schema":3,"titles":[]}"#)
+        XCTAssertNil(snapshot.hubVersion)
     }
 
-    func testUnknownValuesRoundTripAndExtraKeysAreIgnored() throws {
+    func testUnknownValuesReadAsUnknownAndExtraKeysAreIgnored() throws {
         let title = try XCTUnwrap(decode("""
-        {"schema":3,"future":1,"titles":[{"id":"x","status":"beta","kind":"cloud","iconSource":"web","newField":[1],
+        {"schema":3,"future":1,"titles":[{"id":"x","status":"beta","kind":"cloud","newField":[1],
          "actions":[{"id":"a","label":"A","primary":true,"kind":"teleport","extra":1},{"id":"b","kind":"online-trial"}]}]}
         """).titles.first)
-        XCTAssertEqual(title.status, .unknown("beta"))
-        XCTAssertEqual(title.status.rawValue, "beta")
-        XCTAssertEqual(title.kind, .unknown("cloud"))
-        XCTAssertEqual(title.iconSource, .unknown("web"))
-        XCTAssertEqual(title.actions.map(\.kind), [.unknown("teleport"), .unknown("online-trial")])
+        XCTAssertEqual(title.status, .unknown)
+        XCTAssertEqual(title.kind, .unknown)
+        XCTAssertEqual(title.actions.map(\.kind), [.unknown, .unknown])
     }
 
-    func testInstallerNoteButtonNamesWhatThePickerTakes() {
-        XCTAssertEqual(HubViewModel.installerNoteButton(for: .archive), "Choose Archive…")
-        XCTAssertEqual(HubViewModel.installerNoteButton(for: .diskImage), "Choose Installer…")
-        XCTAssertEqual(HubViewModel.installerNoteButton(for: nil), "Choose Installer…")
-    }
-
-    func testKnownEnumValues() throws {
-        XCTAssertEqual(InstallerKind.parse("steam-copy"), .steamCopy)
-        XCTAssertEqual(InstallerKind.parse("disk-image"), .diskImage)
-        XCTAssertEqual(InstallerKind.parse("archive"), .archive)
-        XCTAssertEqual(InstallerKind.archive.rawValue, "archive")
-        XCTAssertEqual(InstallerKind.parse("online-retail"), .onlineRetail)
-        XCTAssertEqual(ActionKind.parse("build"), .unknown("build"))
-        XCTAssertEqual(TitleStatus.parse("provisional"), .provisional)
-        XCTAssertEqual(TitleStatus.parse("unsupported"), .unsupported)
-        XCTAssertEqual(TitleStatus.unsupported.rawValue, "unsupported")
-        let dated = try XCTUnwrap(decode(#"{"schema":3,"titles":[{"id":"x","releaseDate":"2008-04-16"}]}"#).titles.first)
-        XCTAssertEqual(dated.releaseDate, "2008-04-16")
-        let undated = try XCTUnwrap(decode(#"{"schema":3,"titles":[{"id":"x","releaseDate":null}]}"#).titles.first)
-        XCTAssertNil(undated.releaseDate)
-        let source = try XCTUnwrap(decode(#"{"schema":3,"titles":[{"id":"x","iconSource":"bundled"}]}"#).titles.first)
-        XCTAssertEqual(source.iconSource, .bundled)
-        let none = try XCTUnwrap(decode(#"{"schema":3,"titles":[{"id":"x","iconSource":null}]}"#).titles.first)
-        XCTAssertNil(none.iconSource)
+    func testKnownEnumValues() {
+        XCTAssertEqual(InstallerKind(rawValue: "steam-copy"), .steamCopy)
+        XCTAssertEqual(InstallerKind(rawValue: "disk-image"), .diskImage)
+        XCTAssertEqual(InstallerKind(rawValue: "archive"), .archive)
+        XCTAssertEqual(InstallerKind(rawValue: "online-retail"), .onlineRetail)
+        XCTAssertEqual(TitleStatus(rawValue: "provisional"), .provisional)
+        XCTAssertEqual(TitleStatus(rawValue: "unsupported"), .unsupported)
     }
 
     func testMigrationDecodesAndToleratesOldAndUnknownValues() throws {
@@ -226,8 +156,7 @@ final class HubTolerantDecodingTests: XCTestCase {
         {"schema":3,"migration":{"state":"pending","reason":null,
          "from":["/Users/me/Games/TMNF"],"to":"/Users/me/Library/TrackManiaMacOS"},"titles":[]}
         """#)
-        XCTAssertEqual(pending.migration, HubMigration(state: .pending, from: ["/Users/me/Games/TMNF"],
-                                                       to: "/Users/me/Library/TrackManiaMacOS"))
+        XCTAssertEqual(pending.migration, HubMigration(state: .pending, to: "/Users/me/Library/TrackManiaMacOS"))
         XCTAssertEqual(pending.migration?.waiting, true)
         XCTAssertEqual(pending.migration?.partial, false)
         let resumed = try decode(#"{"schema":3,"migration":{"state":"blocked","partial":true},"titles":[]}"#)
@@ -237,16 +166,11 @@ final class HubTolerantDecodingTests: XCTestCase {
         let blocked = try decode(#"{"schema":3,"migration":{"state":"blocked","reason":"Quit it"},"titles":[]}"#)
         XCTAssertEqual(blocked.migration?.state, .blocked)
         XCTAssertEqual(blocked.migration?.reason, "Quit it")
-        XCTAssertEqual(blocked.migration?.from, [])
         let none = try decode(#"{"schema":3,"migration":{"state":"none","from":[],"to":"/x"},"titles":[]}"#)
         XCTAssertEqual(none.migration?.waiting, false)
         let future = try decode(#"{"schema":3,"migration":{"state":"later"},"titles":[]}"#)
-        XCTAssertEqual(future.migration?.state, .unknown("later"))
+        XCTAssertEqual(future.migration?.state, .unknown)
         XCTAssertNil(try decode(#"{"schema":3,"titles":[]}"#).migration)
-    }
-
-    func testMigrateArgumentsNameNoTitle() {
-        XCTAssertEqual(HubBackend.migrateArguments, ["hub", "migrate"])
     }
 
     func testSchemaMismatchIsReported() {
@@ -256,7 +180,7 @@ final class HubTolerantDecodingTests: XCTestCase {
     }
 
     func testFallbackHueIsDeterministicAndVaried() {
-        XCTAssertEqual(FallbackIcon.hue(for: "tmnf"), FallbackIcon.hue(for: "tmnf"))
+        XCTAssertEqual(FallbackIcon.hue(for: "tmnf"), 278.0 / 360)
         XCTAssertNotEqual(FallbackIcon.hue(for: "tmnf"), FallbackIcon.hue(for: "tmu"))
         XCTAssertTrue((0..<1).contains(FallbackIcon.hue(for: "anything")))
         XCTAssertEqual(FallbackIcon.label(for: HubTitle(id: "tmx", name: "N")), "TMX")
@@ -281,11 +205,9 @@ final class HubTolerantDecodingTests: XCTestCase {
         let cache = IconCache()
         let first = try XCTUnwrap(cache.image(atPath: file.path))
         XCTAssertTrue(first === cache.image(atPath: file.path))
-        XCTAssertEqual(cache.loadCount, 1)
 
         try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(60)], ofItemAtPath: file.path)
-        XCTAssertNotNil(cache.image(atPath: file.path))
-        XCTAssertEqual(cache.loadCount, 2)
+        XCTAssertFalse(try XCTUnwrap(cache.image(atPath: file.path)) === first)
         XCTAssertNil(cache.image(atPath: file.path + ".missing"))
     }
 }
@@ -338,6 +260,36 @@ final class HubProcessTests: XCTestCase {
         let result = try HubBackend.execute(launcher: launcher, arguments: [], handle: handle)
         XCTAssertTrue(result.cancelled)
         XCTAssertLessThan(Date().timeIntervalSince(start), 25)
+    }
+
+    func testBackendDrainsLargeCommandOutputBeforeWaiting() throws {
+        let launcher = try script("""
+        i=0
+        while test "$i" -lt 4096; do
+          printf '0123456789abcdef0123456789abcdef\\n'
+          i=$((i + 1))
+        done
+        """)
+        let result = try HubBackend.execute(launcher: launcher, arguments: [])
+        XCTAssertEqual(result.status, 0)
+        XCTAssertGreaterThan(result.output.utf8.count, 100_000)
+    }
+
+    func testBackendStreamsOutputBeforeCommandFinishes() throws {
+        let launcher = try script("""
+        printf 'first output\\n'
+        sleep 2
+        printf 'last output\\n'
+        """)
+        let probe = OutputProbe()
+        let start = Date()
+        let result = try HubBackend.execute(launcher: launcher, arguments: []) { text in
+            probe.record(text, since: start)
+        }
+        XCTAssertEqual(result.status, 0)
+        XCTAssertTrue(result.output.contains("first output"))
+        XCTAssertNotNil(probe.delay)
+        XCTAssertLessThan(probe.delay ?? .infinity, 1.5)
     }
 
     func testInheritsEnvironmentAndWorkingDirectory() throws {

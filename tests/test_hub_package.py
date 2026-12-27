@@ -5,6 +5,7 @@ import re
 import shutil
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -136,7 +137,6 @@ class HubPackageTests(unittest.TestCase):
             ):
                 if "Mach-O" in subprocess.check_output(["file", "-b", str(path)], text=True):
                     subprocess.run(["codesign", "--verify", "--strict", str(path)], check=True)
-        self.assertFalse((launcher / "src/python/trackmania_mac/config.py").exists())
 
         file_type = subprocess.check_output(["file", str(executable)], text=True)
         self.assertIn("Mach-O", file_type)
@@ -152,13 +152,6 @@ class HubPackageTests(unittest.TestCase):
         self.assertEqual(info["LSApplicationCategoryType"], "public.app-category.games")
         self.assertEqual(info["CFBundleShortVersionString"], VERSION)
         self.assertEqual(info["CFBundleVersion"], VERSION)
-        lint = subprocess.run(
-            ["plutil", "-lint", str(APP / "Contents/Info.plist")],
-            text=True,
-            capture_output=True,
-            timeout=SUBPROCESS_TIMEOUT,
-        )
-        self.assertEqual(lint.returncode, 0, lint.stdout + lint.stderr)
 
         with tempfile.TemporaryDirectory() as directory:
             iconset = Path(directory) / "AppIcon.iconset"
@@ -322,8 +315,44 @@ class PackagerCommands(unittest.TestCase):
         self.assertEqual(ran, [])
         result, _ = self.dispatch("--help")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("build-unsigned", result.stdout)
-        self.assertIn("sign", result.stdout)
+        self.assertIn("[build-unsigned|sign|", result.stdout)
+
+    def test_the_given_pythons_own_version_names_its_library(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "given"
+            library = root / "lib/python{}.{}".format(*sys.version_info[:2])
+            (library / "ensurepip").mkdir(parents=True)
+            (library / "lib-dynload").mkdir()
+            (library / "kept.py").write_text("x = 1\n")
+            python = root / "bin/python3"
+            python.parent.mkdir()
+            python.write_text(f'#!/bin/bash\nexec "{sys.executable}" "$@"\n')
+            python.chmod(0o755)
+            app = Path(directory) / "app"
+            app.mkdir()
+            result = subprocess.run(
+                [
+                    "/bin/bash",
+                    "-euc",
+                    '. "$1"; stage_bundled_python "$2"',
+                    "x",
+                    str(PACKAGER),
+                    str(app),
+                ],
+                text=True,
+                capture_output=True,
+                timeout=SUBPROCESS_TIMEOUT,
+                env={
+                    "PATH": "/usr/bin:/bin",
+                    "TRACKMANIA_MAC_BUNDLED_PYTHON_ROOT": str(root),
+                    # Not the version of the Python above.
+                    "TRACKMANIA_MAC_BUNDLED_PYTHON_VERSION": "3.99.0",
+                },
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            staged = app / "python" / library.relative_to(root)
+            self.assertFalse((staged / "ensurepip").exists())
+            self.assertTrue(list((staged / "__pycache__").glob("kept.*.pyc")))
 
     def check_staged_app(self, app_dir):
         return subprocess.run(

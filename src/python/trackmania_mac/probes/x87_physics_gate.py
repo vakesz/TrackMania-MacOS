@@ -35,19 +35,21 @@ import sys
 import tempfile
 
 from . import x87_wine
+from trackmania_mac.guard import managed_paths
 from trackmania_mac.hub import registry
 
 ROOT = x87_wine.ROOT
 SOURCE = ROOT / "tests/x87-gamecode.c"
 SKIP = ROOT / "tests/x87-gamecode-skip.txt"
-# The call table comes from the TMNF build's TmForever.map, so the gate always
-# targets that title; its install path comes from the registry.
-TITLE_ID = "tmnf"
+# The titles that have TmForever.exe and the TmForever.map the call table comes from.
+TITLE_IDS = ("tmnf", "tmu")
 
 
-def game_exe_windows(title):
-    """The title's installed executable as the Windows path Wine runs."""
-    return f"C:\\Program Files (x86)\\{title.game_dir_name}\\{title.game_exe}"
+def selected_title():
+    title_id = managed_paths._current_title()
+    if title_id not in TITLE_IDS:
+        raise SystemExit(f"The physics gate needs a Forever game, not {title_id}.")
+    return registry.get(title_id)
 
 
 # Classes whose functions need allocated game objects or archives, not plain structs.
@@ -61,20 +63,8 @@ EXCLUDED_CLASSES = (
 )
 IMAGE_BASE = 0x400000
 
-SIMPLE = {
-    "X": "void",
-    "M": "float",
-    "N": "double",
-    "_N": "bool",
-    "H": "int",
-    "I": "unsigned",
-    "K": "unsigned",
-    "J": "long",
-    "D": "char",
-    "E": "unsigned char",
-    "F": "short",
-    "G": "unsigned short",
-}
+# MSVC type codes; the small ones are the integers from char to unsigned long.
+SIMPLE = {"X": "void", "M": "float", "N": "double", **dict.fromkeys("HIKJDEFG", "small")}
 
 
 class Unsupported(Exception):
@@ -123,7 +113,7 @@ def parse(mangled):
         if rest.startswith("_N", p):
             kind, p = "bool", p + 2
         elif rest[p] in SIMPLE:
-            kind, p = {"M": "float", "N": "double", "X": "void"}.get(rest[p], "small"), p + 1
+            kind, p = SIMPLE[rest[p]], p + 1
         elif rest[p] in "AP" and p + 1 < len(rest) and rest[p + 1] in "AB":
             p += 2
             if rest[p] in "VU":
@@ -160,14 +150,8 @@ def parse(mangled):
 
 
 C_TYPES = {
-    "buf": "void*",
-    "float": "float",
-    "double": "double",
-    "bool": "unsigned char",
-    "small": "unsigned",
-}
-C_RET = {
     "void": "void",
+    "buf": "void*",
     "float": "float",
     "double": "double",
     "bool": "unsigned char",
@@ -210,7 +194,7 @@ def generate(funcs):
                 call_args.append(
                     {"float": "c->f", "double": "c->d", "bool": "c->flag"}.get(a, "c->small")
                 )
-        rtype = C_RET[ret]
+        rtype = C_TYPES[ret]
         out.append(f"static void call_{i}(struct call *c) {{  /* {name} */")
         out.append(f"    typedef {rtype} ({attr} *fn)({', '.join(params) or 'void'});")
         call = f"((fn)(c->base + 0x{rva:x}))({', '.join(call_args)})"
@@ -229,9 +213,9 @@ def generate(funcs):
 
 
 class Gate:
-    def __init__(self, work, map_path, calls):
+    def __init__(self, work, map_path, calls, wine, prefix):
         self.work, self.map_path, self.calls = Path(work), map_path, calls
-        self.wine, self.prefix, self.installed, _ = x87_wine.settings()
+        self.wine, self.prefix = wine, prefix
         self.build()
 
     def build(self):
@@ -258,36 +242,33 @@ class Gate:
         )
 
     def run(self, sidecar, args, timeout):
-        exe = game_exe_windows(registry.get(TITLE_ID))
+        exe = x87_wine.game_exe_windows(selected_title())
         env = x87_wine.environment(self.prefix, sidecar)
         return x87_wine.run(env, [str(self.wine), str(self.exe), exe, *args], timeout)
 
     def hashes(self, sidecar, learn=False):
-        """{(function, mode): hash} over all functions, resuming after a crash.
+        """({(function, mode): hash} over all functions, [function that crashed]).
 
         With learn=True (stock Rosetta), a crash marks a function that needs game state
         the harness does not set up: it is added to the skip list and the table rebuilt."""
-        got: dict = {}
-        start = 0
-        while True:
-            status, text = self.run(sidecar, [str(self.calls), str(start)], 3600)
-            got.update(
-                ((m[1], m[2]), m[3])
-                for m in re.finditer(r"^HASH (\S+) (\S+) ([0-9a-f]{16})$", text, re.M)
-            )
-            if re.search(r"^DONE$", text, re.M):
-                return got, []
-            crash = re.search(r"^CRASH (\d+)", text, re.M)
-            if not crash:
-                raise SystemExit(f"harness failed under {sidecar} (exit {status}):\n{text[-600:]}")
-            name = self.funcs[int(crash[1])][0]
-            if not learn:
-                return got, [name]
-            print(f"  skip {name}: crashes under stock Rosetta too", flush=True)
-            with SKIP.open("a") as f:
-                f.write(name + "\n")
-            self.build()
-            return self.hashes(sidecar, learn)
+        status, text = self.run(sidecar, [str(self.calls)], 3600)
+        got = {
+            (m[1], m[2]): m[3]
+            for m in re.finditer(r"^HASH (\S+) (\S+) ([0-9a-f]{16})$", text, re.M)
+        }
+        if re.search(r"^DONE$", text, re.M):
+            return got, []
+        crash = re.search(r"^CRASH (\d+)", text, re.M)
+        if not crash:
+            raise SystemExit(f"harness failed under {sidecar} (exit {status}):\n{text[-600:]}")
+        name = self.funcs[int(crash[1])][0]
+        if not learn:
+            return got, [name]
+        print(f"  skip {name}: crashes under stock Rosetta too", flush=True)
+        with SKIP.open("a") as f:
+            f.write(name + "\n")
+        self.build()
+        return self.hashes(sidecar, learn)
 
     def dump(self, sidecar, name):
         index = next((i for i, f in enumerate(self.funcs) if f[0] == name), None)
@@ -295,7 +276,9 @@ class Gate:
             raise SystemExit(
                 f"{name} is not in the call table (skipped, or not a supported Gm function)"
             )
-        _, text = self.run(sidecar, [str(self.calls), str(index), "dump"], 600)
+        status, text = self.run(sidecar, [str(self.calls), str(index), "dump"], 600)
+        if status != 0 or not re.search(r"^DONE$", text, re.M):
+            raise SystemExit(f"harness failed under {sidecar} (exit {status}):\n{text[-600:]}")
         rows = [line.split() for line in text.splitlines()]
         outputs = {tuple(r[1:5]): (r[5], r[6]) for r in rows if len(r) == 7 and r[0] == "W"}
         return outputs
@@ -343,15 +326,15 @@ def main():
     )
     parser.add_argument("--json", type=Path, help="save every hash to this file")
     args = parser.parse_args()
-    _, _, installed, game = x87_wine.settings()
-    title = registry.get(TITLE_ID)
+    title = selected_title()
+    wine, prefix, installed, game = x87_wine.settings()
     map_path = game / Path(title.game_exe).with_suffix(".map").name
     if not (game / title.game_exe).is_file() or not map_path.is_file():
         raise SystemExit(f"The game is not installed in {game}. Run make install first.")
     named = [x87_wine.parse_sidecar(arg) for arg in args.sidecar] or [("installed", installed)]
 
     with tempfile.TemporaryDirectory(prefix="trackmania-mac-x87-gate-") as work:
-        gate = Gate(work, map_path, args.calls)
+        gate = Gate(work, map_path, args.calls, wine, prefix)
         if args.explain:
             explain(gate, named[0][1], args.explain)
             return 0
@@ -376,8 +359,6 @@ def main():
             )
         base_name = named[0][0]
         for name, _ in named[1:]:
-            if name not in results or base_name not in results:
-                continue
             differ = sorted(
                 k for k in reference if results[name].get(k) != results[base_name].get(k)
             )

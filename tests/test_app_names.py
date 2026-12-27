@@ -6,7 +6,6 @@ touches the real ~/Library or /Applications.
 
 import os
 from pathlib import Path
-import plistlib
 import shlex
 import subprocess
 import sys
@@ -19,23 +18,11 @@ from trackmania_mac.guard import app_rename
 from trackmania_mac.hub import paths as hub_paths
 from trackmania_mac.hub import registry
 from hang_guard import SUBPROCESS_TIMEOUT
+from helpers import make_app, use_home
 
 
 ROOT = Path(__file__).resolve().parents[1]
 TITLES = {title.id: title for title in registry.load_all(ROOT / "config/titles")}
-
-
-def make_app(path, bundle_id, marker=True):
-    contents = path / "Contents"
-    (contents / "MacOS").mkdir(parents=True)
-    with (contents / "Info.plist").open("wb") as stream:
-        plistlib.dump({"CFBundleIdentifier": bundle_id}, stream)
-    executable = contents / "MacOS/TrackManiaMac"
-    executable.write_text("#!/bin/bash\n")
-    executable.chmod(0o755)
-    if marker:
-        (contents / ".trackmania-mac-app").touch()
-    return path
 
 
 class ValidateTests(unittest.TestCase):
@@ -58,8 +45,7 @@ class ValidateTests(unittest.TestCase):
             "": "Enter a name",
             "   ": "Enter a name",
             "x" * 65: "at most 64",
-            "é" * 64 + "一" * 0: None,  # 64 characters, 128 bytes: accepted
-            "一" * 64 + "": None,  # 64 characters, 192 bytes: accepted
+            "一" * 64: None,  # 64 characters, 192 bytes: accepted
             "\U0001f600" * 51: "shorter",  # 51 characters, 204 bytes
             "a/b": "cannot contain",
             "a:b": "cannot contain",
@@ -156,13 +142,7 @@ class RenameTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory(dir="/private/tmp", prefix="trackmania-mac-rename-")
         self.addCleanup(temporary.cleanup)
         self.home = Path(temporary.name).resolve()
-        environment = {
-            key: value for key, value in os.environ.items() if key != "TRACKMANIA_MAC_TITLES_DIR"
-        }
-        environment.update(HOME=str(self.home), TRACKMANIA_MAC_TITLE="tmu")
-        patcher = mock.patch.dict(os.environ, environment, clear=True)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        use_home(self, self.home, TRACKMANIA_MAC_TITLE="tmu")
         self.title = TITLES["tmu"]
         self.root = hub_paths.title_root("tmu")
         self.root.mkdir(parents=True)

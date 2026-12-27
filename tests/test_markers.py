@@ -65,6 +65,15 @@ class PrefixMarkerTests(unittest.TestCase):
             managed_paths.adopt_prefix_markers(self.prefix, title=TITLE.id)
         self.assertFalse(state._prefix_ready(TITLE, self.prefix).ready)
 
+    def test_a_changed_component_choice_wins_over_the_earlier_name(self):
+        (self.prefix / legacy.MARKERS["OPENAL"]).write_text("soft\n")
+        managed_paths.adopt_prefix_markers(self.prefix, title=TITLE.id)
+        # As openal.sh and directx.sh do: only this release's name is written.
+        for key, text in (("OPENAL", "creative\n"), ("DIRECTX", "new digest\n")):
+            (self.prefix / getattr(markers, key)).write_text(text)
+            self.assertEqual(managed_paths.adopt_prefix_markers(self.prefix, title=TITLE.id), [])
+            self.assertEqual(managed_paths.read_marker(self.prefix, key), text)
+
     def test_a_symlink_under_either_name_is_refused(self):
         for name in (markers.PREFIX, legacy.MARKERS["PREFIX"]):
             with self.subTest(name=name):
@@ -94,7 +103,7 @@ class AppMarkerTests(unittest.TestCase):
 
     def write(self, identifier, *names):
         with (self.contents / "Info.plist").open("wb") as stream:
-            plistlib.dump({"CFBundleIdentifier": identifier}, stream)
+            plistlib.dump({"CFBundleIdentifier": identifier, "CFBundleExecutable": "TMNF"}, stream)
         for name in names:
             (self.contents / name).touch()
 
@@ -121,7 +130,7 @@ class AppMarkerTests(unittest.TestCase):
         cases = (
             ({"CFBundleExecutable": markers.WRAPPER_EXECUTABLE}, False),  # named but missing
             ({"CFBundleExecutable": legacy.WRAPPER_EXECUTABLE}, True),
-            ({}, True),  # no key: whichever of the two exists
+            ({}, False),
             ({"CFBundleExecutable": "Other"}, False),
         )
         for extra, ready in cases:
@@ -146,11 +155,6 @@ class AppMarkerTests(unittest.TestCase):
         self.assertFalse(state._app_ready(self.app))
         (self.contents / markers.APP).symlink_to(self.contents / "Info.plist")
         self.assertEqual(uninstall.app_entry(str(self.app), TITLE, "game-app").verb, "keep")
-
-    def test_an_earlier_releases_tombstone_is_still_recognised(self):
-        for name in (".prefix.tmnf-removing.0123abcd", ".prefix.trackmania-mac-removing.0123abcd"):
-            self.assertTrue(uninstall.TOMBSTONE.fullmatch(name), name)
-        self.assertIn(markers.TOMBSTONE_INFIX, uninstall.tombstone_name("prefix"))
 
 
 if __name__ == "__main__":

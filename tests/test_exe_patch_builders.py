@@ -7,18 +7,14 @@ import io
 import json
 import shutil
 import struct
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src" / "python"))
-
-from trackmania_mac.build import sse_particles_builder as sse  # noqa: E402
-from trackmania_mac.build import tmo_version_call_builder as tmo  # noqa: E402
-from trackmania_mac.install import exe_patch  # noqa: E402
+from trackmania_mac.build import sse_particles_builder as sse
+from trackmania_mac.build import tmo_version_call_builder as tmo
+from trackmania_mac.install import exe_patch
 
 
 class TmoVersionCallBuilderTests(unittest.TestCase):

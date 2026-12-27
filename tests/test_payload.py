@@ -22,12 +22,12 @@ class BuildRevisionRecord(unittest.TestCase):
         shutil.copytree(ROOT / "config", self.project / "config")
         shutil.copy2(ROOT / "pyproject.toml", self.project / "pyproject.toml")
 
-    def git(self, *arguments):
+    def git(self, *arguments, repo=None):
         return subprocess.run(
             [
                 "git",
                 "-C",
-                str(self.project),
+                str(repo or self.project),
                 "-c",
                 "user.name=t",
                 "-c",
@@ -126,15 +126,14 @@ class BuildRevisionRecord(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(json.loads(result.stdout)["titles"])
 
-    def test_game_settings_and_pinned_roots_are_staged(self):
+    def test_pins_game_settings_and_pinned_roots_are_staged(self):
         # install seeds title settings from game-settings.json, and install/authenticode.py
         # finds its root under config/trust, in launchers and the hub.
         self.commit()
         config = self.stage().parent
-        self.assertEqual(
-            (config / "game-settings.json").read_bytes(),
-            (self.project / "config/game-settings.json").read_bytes(),
-        )
+        for name in ("pins.json", "game-settings.json"):
+            source = self.project / "config" / name
+            self.assertEqual((config / name).read_bytes(), source.read_bytes(), name)
         staged = config / "trust"
         sources = sorted((ROOT / "config/trust").glob("*.cer"))
         self.assertTrue(sources)
@@ -176,26 +175,8 @@ class BuildRevisionRecord(unittest.TestCase):
     def test_a_parent_repository_is_never_consulted(self):
         parent = self.root / "parent"
         parent.mkdir()
-        subprocess.run(["git", "-C", str(parent), "init", "-q"], env=ENV, check=True)
-        subprocess.run(
-            [
-                "git",
-                "-C",
-                str(parent),
-                "-c",
-                "user.name=t",
-                "-c",
-                "user.email=t@t",
-                "commit",
-                "-q",
-                "--allow-empty",
-                "-m",
-                "x",
-            ],
-            env=ENV,
-            check=True,
-            capture_output=True,
-        )
+        self.git("init", "-q", repo=parent)
+        self.git("commit", "-q", "--allow-empty", "-m", "x", repo=parent)
         nested = parent / "project"
         shutil.move(str(self.project), str(nested))
         self.assertFalse(self.stage(project=nested).exists())
@@ -218,24 +199,20 @@ class BuildRevisionRecord(unittest.TestCase):
         self.assertFalse(record.exists())
         self.assertFalse((record.parent / "runtime-pin").exists())
 
-    def test_pin_is_copied_with_the_payload_and_restaged_from_it(self):
-        (self.project / "config/runtime-pin").write_text("1.2.3 " + "a" * 64 + "\n")
-        first = self.stage().parent / "runtime-pin"
-        self.assertEqual(first.read_text(), "1.2.3 " + "a" * 64 + "\n")
-        second = self.stage(project=first.parent.parent, name="restaged").parent / "runtime-pin"
-        self.assertEqual(second.read_text(), first.read_text())
-
-    def test_release_assets_digests_are_copied_and_restaged(self):
-        source = self.project / "config/release-assets.sha256"
-        source.write_text("a" * 64 + "  trackmania-mac-1.2.3-runtime.tar.xz\n")
-        first = self.stage().parent / "release-assets.sha256"
-        self.assertEqual(first.read_text(), source.read_text())
-        second = self.stage(project=first.parent.parent, name="restaged").parent
-        self.assertEqual((second / "release-assets.sha256").read_text(), source.read_text())
-
-    def test_missing_release_assets_means_none_is_staged(self):
-        (self.project / "config/release-assets.sha256").unlink()
-        self.assertFalse((self.stage().parent / "release-assets.sha256").exists())
+    def test_optional_pins_are_copied_and_restaged_when_present(self):
+        for name, contents in (
+            ("runtime-pin", "1.2.3 " + "a" * 64 + "\n"),
+            ("release-assets.sha256", "a" * 64 + "  trackmania-mac-1.2.3-runtime.tar.xz\n"),
+        ):
+            with self.subTest(name=name):
+                source = self.project / "config" / name
+                source.unlink(missing_ok=True)
+                self.assertFalse((self.stage(name=f"{name}-absent").parent / name).exists())
+                source.write_text(contents)
+                first = self.stage(name=f"{name}-first").parent
+                self.assertEqual((first / name).read_text(), contents)
+                second = self.stage(project=first.parent, name=f"{name}-second").parent
+                self.assertEqual((second / name).read_text(), contents)
 
 
 class PayloadBytecode(unittest.TestCase):

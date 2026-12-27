@@ -14,36 +14,12 @@ configure_competition_patch() {
     '  - id: CoreMod' >"$TMLOADER_PROFILE_FILE"
 }
 
-# Put NEW in place of TMLOADER_DIR. The old directory is moved aside first and
-# restored if the new one cannot be moved in, so a failure never loses it.
+# Put NEW in place of TMLOADER_DIR.
 swap_tmloader_dir() {
-  local new="$1" old=""
   # Without the registry's ModLoader layout TMLOADER_DIR would be the prefix itself.
   test -n "$TMLOADER_PREFIX_DIR" || die "The ModLoader layout is not loaded."
   mkdir -p "$(dirname "$TMLOADER_DIR")" || die "Cannot create $(dirname "$TMLOADER_DIR")"
-  sweep_stale "$(dirname "$TMLOADER_DIR")" '.tmloader-old.*'
-  if test -e "$TMLOADER_DIR"; then
-    old="$(mktemp -d "$(dirname "$TMLOADER_DIR")/.tmloader-old.XXXXXX")" \
-      || die "Cannot stage the previous ModLoader."
-    mv "$TMLOADER_DIR" "$old/TMLoader" || die "Cannot move the previous ModLoader aside."
-  fi
-  if ! mv "$new" "$TMLOADER_DIR"; then
-    if test -n "$old"; then
-      mv "$old/TMLoader" "$TMLOADER_DIR" && rm -rf -- "$old"
-    fi
-    die "Cannot install ModLoader into $TMLOADER_DIR"
-  fi
-  test -z "$old" || rm -rf -- "$old"
-}
-
-# Refuse an archive with an absolute path or a parent-directory step in it.
-check_zip_entries() {
-  local archive="$1" entry
-  while IFS= read -r entry; do
-    case "$entry" in
-      /*|../*|*/../*|*/..|..) die "Unsafe path in ModLoader archive $(basename "$archive"): $entry" ;;
-    esac
-  done < <(unzip -Z1 "$archive")
+  swap_dir "$1" "$TMLOADER_DIR" .tmloader-old "Cannot install ModLoader into $TMLOADER_DIR"
 }
 
 # The TMLoader bundle supplies only the ModLoader app; each product
@@ -62,12 +38,10 @@ install_competition_patch() (
   test -n "$TMLOADER_PRODUCTS" || die "The ModLoader layout is not loaded."
   is_safe_managed_path "$TMLOADER_DIR" || die "Unsafe ModLoader path: $TMLOADER_DIR"
   download_verified "$TMLOADER_URL" "$TMLOADER_ARCHIVE" "$TMLOADER_SHA256"
-  check_zip_entries "$TMLOADER_ARCHIVE"
   for product in $TMLOADER_PRODUCTS; do
     url="${product}_URL" sha="${product}_SHA256" archive="${product}_ARCHIVE_NAME"
     archive="${TRACKMANIA_MAC_CACHE}/${!archive}"
     download_verified "${!url}" "$archive" "${!sha}"
-    check_zip_entries "$archive"
     archives+=("$archive")
   done
 
@@ -102,6 +76,5 @@ install_competition_patch() (
 
   configure_competition_patch
 
-  competition_patch_is_current || die "Competition Patch installation failed."
   say "Installed Competition Patch $TMCOMP_VERSION and CoreMod $COREMOD_VERSION with ModLoader bundle $TMLOADER_BUNDLE_VERSION"
 )

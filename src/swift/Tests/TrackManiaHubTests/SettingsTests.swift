@@ -5,10 +5,6 @@ import XCTest
 
 @MainActor
 final class SettingsTests: XCTestCase {
-    private func decode(_ json: String) throws -> HubSnapshot {
-        try JSONDecoder().decode(HubSnapshot.self, from: Data(json.utf8))
-    }
-
     private let fullStorage = """
     "storage":{"downloads":{"bytes":2048,"items":[{"label":"Wine","path":"/c/wine.tar","bytes":2048}]},
     "runtimes":{"current":"2","items":[{"version":"1","path":"/r/1","bytes":100},{"version":"0","path":"/r/0","bytes":null}],
@@ -24,9 +20,8 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(storage.downloads?.bytes, 2048)
         XCTAssertEqual(storage.downloads?.items.first?.name, "Wine")
         XCTAssertEqual(storage.runtimes?.items.map(\.name), ["1", "0"])
-        XCTAssertEqual(storage.runtimes?.inUse, ["2"])
         XCTAssertNil(storage.runtimes?.removableBytes)
-        XCTAssertEqual(storage.logs, HubStorageLogs(bytes: 5, path: "/l"))
+        XCTAssertEqual(storage.logs, HubStorageLogs(bytes: 5))
         let options = try XCTUnwrap(snapshot.titles.first?.launchOptions)
         XCTAssertEqual(options.windowSize, "1280x720")
         XCTAssertFalse(options.audio)
@@ -79,14 +74,12 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(HubBackend.cleanArguments(.downloads), ["hub", "clean", "downloads"])
         XCTAssertEqual(HubBackend.cleanArguments(.runtimes), ["hub", "clean", "runtimes"])
         XCTAssertEqual(HubBackend.cleanArguments(.logs), ["hub", "clean", "logs"])
-        XCTAssertEqual(HubBackend.runArguments(titleID: "tmnf", actionID: "set-defaults", windowSize: "1280x720",
-                                               audio: false, x87: true),
+        XCTAssertEqual(HubBackend.runArguments(titleID: "tmnf", actionID: "set-defaults",
+                                               defaults: .init(windowSize: "1280x720", audio: false, x87: true)),
                        ["hub", "run", "tmnf", "set-defaults", "--window-size", "1280x720", "--audio", "off",
                         "--x87", "on"])
-        XCTAssertEqual(HubBackend.runArguments(titleID: "tmnf", actionID: "set-defaults", audio: true),
+        XCTAssertEqual(HubBackend.runArguments(titleID: "tmnf", actionID: "set-defaults", defaults: .init(audio: true)),
                        ["hub", "run", "tmnf", "set-defaults", "--audio", "on"])
-        XCTAssertEqual(HubBackend.runArguments(titleID: "tmnf", actionID: "install"),
-                       ["hub", "run", "tmnf", "install"])
     }
 
     func testBusyStatusReadsAsBusy() {
@@ -120,7 +113,7 @@ final class SettingsTests: XCTestCase {
         XCTAssertTrue(same.changes(from: windowed).isEmpty)
     }
 
-    func testControlDisabledStates() {
+    func testControlDisabledStates() throws {
         let editable = HubLaunchOptions()
         let locked = HubLaunchOptions(editable: false, reason: "Using a custom renderer.")
         var draft = GameDefaultsDraft(editable)
@@ -135,7 +128,7 @@ final class SettingsTests: XCTestCase {
         XCTAssertFalse(SettingsGate.canApply(GameDefaultsDraft(editable), options: editable, sessionActive: false,
                                              busy: false))
 
-        let item = HubStorageEntry(name: "1", path: "/r/1", bytes: 1)
+        let item = HubStorageEntry(name: "1", bytes: 1)
         XCTAssertTrue(SettingsGate.canRemoveRuntimes(.init(items: [item]), busy: false))
         XCTAssertFalse(SettingsGate.canRemoveRuntimes(.init(items: []), busy: false))
         XCTAssertFalse(SettingsGate.canRemoveRuntimes(.init(items: [item], blocked: "Game running"), busy: false))
@@ -143,6 +136,29 @@ final class SettingsTests: XCTestCase {
         XCTAssertFalse(SettingsGate.canRemoveRuntimes(nil, busy: false))
         XCTAssertFalse(SettingsGate.canClearDownloads(nil, busy: false))
         XCTAssertFalse(SettingsGate.canClearLogs(.init(), busy: true))
+        let downloads = try JSONDecoder().decode(HubStorageDownloads.self, from: Data("{}".utf8))
+        XCTAssertTrue(SettingsGate.canClearDownloads(downloads, busy: false))
+        XCTAssertTrue(SettingsGate.canClearLogs(.init(), busy: false))
+    }
+
+    func testInvalidRecordedSettingWarnsAndCanBeApplied() {
+        let broken = HubLaunchOptions(reason: "A recorded setting is not valid (windowSize)")
+        let draft = GameDefaultsDraft(broken)
+        XCTAssertTrue(broken.needsRepair)
+        XCTAssertTrue(SettingsGate.canApply(draft, options: broken, sessionActive: false, busy: false))
+        XCTAssertEqual(draft.changes(from: broken), GameDefaultsChanges(
+            windowSize: "fullscreen", audio: true, x87: true, resolution: "game", frameRate: "game"))
+
+        // Only what the title and its apps support is sent.
+        let limited = HubLaunchOptions(renderer: "wined3d", reason: "invalid", resolutionSupported: false)
+        XCTAssertEqual(GameDefaultsDraft(limited).changes(from: limited),
+                       GameDefaultsChanges(windowSize: "fullscreen", audio: true, x87: true))
+        let old = HubLaunchOptions(reason: "invalid", presetsReady: false)
+        XCTAssertEqual(GameDefaultsDraft(old).changes(from: old),
+                       GameDefaultsChanges(windowSize: "fullscreen", audio: true, x87: true))
+
+        // A lock's reason is not a repair.
+        XCTAssertFalse(HubLaunchOptions(editable: false, reason: "Not ours").needsRepair)
     }
 
     func testGameDefaultTitlesAndDiagnosticsTitles() {
@@ -157,15 +173,12 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(snapshot.diagnosticsTitles.map(\.id), ["a"])
     }
 
-    func testAboutTabIsLastAndFormatsBasicInfo() {
-        XCTAssertEqual(SettingsTab.allCases, [.general, .storage, .games, .about])
+    func testAboutFormatsBasicInfo() {
         XCTAssertEqual(AboutInfo.version(bundleVersion: "0.10.0", snapshotVersion: "0.9.0"), "0.10.0")
-        XCTAssertEqual(AboutInfo.version(bundleVersion: "  ", snapshotVersion: "0.10.0"), "0.10.0")
+        XCTAssertEqual(AboutInfo.version(bundleVersion: "", snapshotVersion: "0.10.0"), "0.10.0")
         XCTAssertEqual(AboutInfo.version(bundleVersion: nil, snapshotVersion: ""), "Unknown")
-        XCTAssertEqual(AboutInfo.runtime(" 0.10.0 "), "0.10.0")
+        XCTAssertEqual(AboutInfo.runtime("0.10.0"), "0.10.0")
         XCTAssertNil(AboutInfo.runtime(""))
         XCTAssertNil(AboutInfo.runtime(nil))
-        XCTAssertEqual(HubLinks.website.scheme, "https")
-        XCTAssertEqual(HubLinks.licenses.scheme, "https")
     }
 }

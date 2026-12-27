@@ -107,13 +107,7 @@ clone_source_revision() {
   revision="$(sed -n 1p "$file")"
   state="$(sed -n 2p "$file")"
   extra="$(sed -n '3,$p' "$file")"
-  [[ "$revision" =~ ^[0-9a-f]{40}$ ]] \
-    || die "This hub's build revision is malformed; build the runtime from a checkout with make install RUNTIME=build"
-  case "$state" in
-    clean|dirty) ;;
-    *) die "This hub's build revision is malformed; build the runtime from a checkout with make install RUNTIME=build" ;;
-  esac
-  test -z "$extra" \
+  [[ "$revision" =~ ^[0-9a-f]{40}$ && "$state" =~ ^(clean|dirty)$ && -z "$extra" ]] \
     || die "This hub's build revision is malformed; build the runtime from a checkout with make install RUNTIME=build"
   test "$state" = clean \
     || die "This hub was built from uncommitted changes; build the runtime from a checkout with make install RUNTIME=build"

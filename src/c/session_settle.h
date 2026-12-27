@@ -13,7 +13,7 @@
 
 typedef struct settle_facts
 {
-    int root_known, root_exited;
+    int root_exited;
     unsigned long live_targets, live_job, ambiguous;
     /* The tick's reconcile result: cumulative and active counts matched. */
     int accounted;
@@ -25,8 +25,8 @@ typedef struct settle_facts
 
 static inline int settle_may_end_early(const SettleFacts *facts)
 {
-    return facts->root_known && facts->root_exited && !facts->live_targets && !facts->live_job &&
-            facts->accounted && !facts->ambiguous && facts->job_query_ok &&
+    return facts->root_exited && !facts->live_targets && !facts->live_job && facts->accounted &&
+            !facts->ambiguous && facts->job_query_ok &&
             !facts->active_processes && facts->total_processes == facts->known_job;
 }
 

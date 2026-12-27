@@ -179,8 +179,8 @@ jobs:
             swift-${{ runner.os }}-${{ runner.arch }}-${{ steps.swift.outputs.toolchain }}-
       - name: Validate
         run: make check-swift
-  # The two MinGW helpers are only built by make build, which CI never runs.
-  # Compile them with the flags the build and the session monitor use, so a
+  # CI never runs make build, which builds two of the MinGW helpers; the session
+  # monitor compiles game-state.c itself. Compile all three with their flags, so a
   # warning fails here and not on a user's machine. Linux runners queue far
   # less than macOS ones and the cross compiler needs nothing from macOS. Ubuntu's
   # MinGW GCC is older than Homebrew's, so a warning only the newer one raises

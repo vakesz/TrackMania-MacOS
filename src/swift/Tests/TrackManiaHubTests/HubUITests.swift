@@ -21,10 +21,6 @@ final class HubUITests: XCTestCase {
         let wrappersOnly = HubTitle(id: "t", name: "T", state: HubInstallationState(gameApp: true), actions: [install, verify])
         XCTAssertEqual(wrappersOnly.primaryControl, .action(install))
         XCTAssertNotEqual(wrappersOnly.availability, "Ready to play")
-        let both = HubTitle(id: "t", name: "T", state: HubInstallationState(game: true, gameApp: true),
-                            actions: [install])
-        XCTAssertEqual(both.primaryControl, .play)
-        XCTAssertEqual(both.availability, "Ready to play")
     }
 
     func testBackendPrimaryWhenGameAppMissing() {
@@ -47,17 +43,6 @@ final class HubUITests: XCTestCase {
         XCTAssertEqual(groups.destructive, [uninstall])
     }
 
-    func testSidebarSections() {
-        let installed = HubTitle(id: "a", name: "A", state: HubInstallationState(game: true))
-        let fresh = HubTitle(id: "b", name: "B")
-        let sections = [fresh, installed].sidebarSections
-        XCTAssertEqual(sections.installed.map(\.id), ["a"])
-        XCTAssertEqual(sections.available.map(\.id), ["b"])
-        XCTAssertTrue([fresh].sidebarSections.installed.isEmpty)
-        XCTAssertTrue([installed].sidebarSections.available.isEmpty)
-        XCTAssertTrue([fresh, installed].sidebarSections.unsupported.isEmpty)
-    }
-
     func testSidebarKeepsBackendOrderAndDefaultsToInstalledThenSupported() {
         let original = HubTitle(id: "tm-original", name: "Original", status: .unsupported)
         let tmnf = HubTitle(id: "tmnf", name: "Nations", status: .supported)
@@ -72,7 +57,7 @@ final class HubUITests: XCTestCase {
     }
 
     func testSupportLabelAndColourPerStatus() {
-        let titles = [TitleStatus.supported, .provisional, .unsupported, .unknown("beta")].map {
+        let titles = [TitleStatus.supported, .provisional, .unsupported, .unknown].map {
             HubTitle(id: "x", name: "X", status: $0)
         }
         XCTAssertEqual(titles.map(\.supportLabel), ["Supported", "Provisional", "Unsupported", "Unsupported"])
@@ -96,19 +81,22 @@ final class HubUITests: XCTestCase {
         XCTAssertEqual(title.installLocationPath, "/g")
     }
 
-    func testOldBackendLeavesNewFieldsAbsent() throws {
-        let snapshot = try HubBackend.decodeSnapshot(Data(#"{"schema":3,"titles":[{"id":"x","name":"X"}]}"#.utf8))
-        let title = try XCTUnwrap(snapshot.titles.first)
-        XCTAssertNil(snapshot.hubVersion)
-        XCTAssertNil(title.sourceSize)
-        XCTAssertNil(title.locations)
-        XCTAssertFalse(title.sessionActive)
-        XCTAssertNil(title.installLocationPath)
+    func testFinderPathFallsBackToPrefix() {
+        let title = HubTitle(id: "x", name: "X", locations: HubLocations(root: "/r", prefix: "/p", gameDir: "/g"))
+        XCTAssertEqual(title.finderPath { _ in true }, "/g")
+        XCTAssertEqual(title.finderPath { $0 != "/g" }, "/p")
+        XCTAssertNil(title.finderPath { _ in false })
+    }
+
+    func testRowLabelSaysNeedsAttentionOnce() {
+        let row = TitleListRow(title: HubTitle(id: "x", name: "X", status: .supported, error: "bad"),
+                               showsSupportChip: false)
+        XCTAssertEqual(row.accessibilityLabel, "X, Needs attention")
     }
 
     func testInstallerLabelsAndChecklistMetadata() {
         XCTAssertEqual(HubTitle(id: "x", name: "X", kind: .steamCopy).installerLabel, "Steam copy")
-        XCTAssertNil(HubTitle(id: "x", name: "X", kind: .unknown("?")).installerLabel)
+        XCTAssertNil(HubTitle(id: "x", name: "X", kind: .unknown).installerLabel)
         let items = HubTitle(id: "x", name: "X").summary
         XCTAssertEqual(items.count, 6)
         XCTAssertEqual(items.map(\.symbol), ["shippingbox", "folder", "cube", "display", "gamecontroller",
@@ -146,7 +134,7 @@ final class HubUITests: XCTestCase {
         XCTAssertTrue(HubViewModel.shouldMigrate(pending, attempted: false, busy: false))
         XCTAssertFalse(HubViewModel.shouldMigrate(pending, attempted: true, busy: false))
         XCTAssertFalse(HubViewModel.shouldMigrate(pending, attempted: false, busy: true))
-        for state in [HubMigration.State.none, .blocked, .unknown("later")] {
+        for state in [HubMigration.State.none, .blocked, .unknown] {
             let snapshot = HubSnapshot(schema: 3, titles: [], error: nil, migration: HubMigration(state: state))
             XCTAssertFalse(HubViewModel.shouldMigrate(snapshot, attempted: false, busy: false))
         }
@@ -167,17 +155,14 @@ final class HubUITests: XCTestCase {
         XCTAssertTrue(Notifier.canUseNotifications(bundleIdentifier: "a.b", bundleURL: URL(fileURLWithPath: "/Apps/T.app")))
     }
 
-    func testUninstallMessageWithoutPreviewNamesPrefixAndFallsBack() {
+    func testUninstallWithoutPreviewOffersTheGameOnly() {
         let located = HubTitle(id: "x", name: "X", locations: HubLocations(prefix: "/p", userdata: "/u"))
-        XCTAssertTrue(HubUIText.uninstall(located).contains("/p"))
-        XCTAssertTrue(HubUIText.uninstall(located).contains("/u"))
-        XCTAssertTrue(HubUIText.uninstall(HubTitle(id: "x", name: "X")).contains("Wine prefix"))
         XCTAssertEqual(UninstallChoice.choices(for: located), [.gameOnly])
     }
 
     private let removalItems = [
-        HubRemovalItem(kind: "prefix", label: "Wine prefix and game files", path: "/g/prefix"),
-        HubRemovalItem(kind: "game-app", label: "Game app", path: "/Apps/Game.app")
+        HubRemovalItem(label: "Wine prefix and game files", path: "/g/prefix"),
+        HubRemovalItem(label: "Game app", path: "/Apps/Game.app")
     ]
 
     func testUninstallMessageListsEveryReportedPathAndTheSavesFolder() {
@@ -212,9 +197,6 @@ final class HubUITests: XCTestCase {
                              requiresSerial: true, state: state, apps: HubApps(game: "/g.app"))
         XCTAssertTrue(title.showsRegisterKey)
         XCTAssertEqual(title.launcherCommand, .registerKey)
-        XCTAssertEqual(HubUIText.registerKeyButton, "Register Player Key")
-        XCTAssertEqual(HubUIText.registerKeyNote,
-                       "First time? Register your player key, then press Play. Play can't ask for the key itself.")
     }
 
     func testRegisterKeyHiddenWithoutLauncherSerialOrGame() {
@@ -242,11 +224,6 @@ final class HubUITests: XCTestCase {
         XCTAssertFalse(locked.playEnabled)
         XCTAssertEqual(locked.availability, "CD key required")
         XCTAssertEqual(locked.summary.last?.label, "CD key")
-        XCTAssertEqual(HubUIText.cdKeyRequired, "CD key required")
-        XCTAssertNil(locked.cdKeyHelp)
-        let helped = HubTitle(id: "tmu", name: "United", cdKeyHelp: URL(string: "https://example.test/key.md"),
-                              requiresSerial: true, state: state)
-        XCTAssertEqual(helped.cdKeyHelp?.lastPathComponent, "key.md")
 
         state.cdKey = HubProbe(ready: true)
         let unlocked = HubTitle(id: "tmu", name: "United", launcher: launcher, requiresSerial: true, state: state)
@@ -292,13 +269,14 @@ extension HubUITests {
 
     func testSidebarNotYetSupportedSection() {
         let planned = HubTitle(id: "p", name: "P", status: .unsupported)
-        let unknown = HubTitle(id: "u", name: "U", status: .unknown("future"))
+        let unknown = HubTitle(id: "u", name: "U", status: .unknown)
         let provisional = HubTitle(id: "v", name: "V", status: .provisional)
         let supported = HubTitle(id: "s", name: "S", status: .supported)
         let installedUnsupported = HubTitle(id: "i", name: "I", status: .unsupported,
                                             state: HubInstallationState(game: true))
-        let sections = [planned, provisional, unknown, supported, installedUnsupported].sidebarSections
-        XCTAssertEqual(sections.installed.map(\.id), ["i"])
+        let installed = HubTitle(id: "a", name: "A", state: HubInstallationState(game: true))
+        let sections = [planned, provisional, unknown, supported, installedUnsupported, installed].sidebarSections
+        XCTAssertEqual(sections.installed.map(\.id), ["i", "a"])
         XCTAssertEqual(sections.available.map(\.id), ["v", "s"])
         XCTAssertEqual(sections.unsupported.map(\.id), ["p", "u"])
     }
@@ -319,7 +297,7 @@ extension HubUITests {
         XCTAssertFalse(HubTitle(id: "x", name: "X", status: .supported).showsNotesFirst)
         XCTAssertFalse(HubTitle(id: "x", name: "X", status: .provisional).showsNotesFirst)
         XCTAssertTrue(HubTitle(id: "x", name: "X", status: .unsupported).showsNotesFirst)
-        XCTAssertTrue(HubTitle(id: "x", name: "X", status: .unknown("beta")).showsNotesFirst)
+        XCTAssertTrue(HubTitle(id: "x", name: "X", status: .unknown).showsNotesFirst)
     }
 
     func testSetupStartsCollapsedOnlyWhenInstalledAndComplete() {

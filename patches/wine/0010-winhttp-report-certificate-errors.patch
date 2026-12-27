@@ -18,21 +18,13 @@ before invoking the reentrant callback through send_callback, which preserves
 the notification mask and request context.
 
 This is a diagnostic compatibility fix: certificate rejection is maintained.
-Security ignore options and SSL validation policy are unchanged. The combined
-certificate-error ignore ladder is a separate backlog issue.
+Security ignore options and SSL validation policy are unchanged.
 
 Regression coverage is in tests/network.c and tests/test_network_runtime.py.
 After compiling both WinHTTP DLL architectures and integrating them into a
 disposable runtime overlay, run from the repository root:
 
     TRACKMANIA_MAC_TEST_RUNTIME=/absolute/path/to/patched-runtime python3 tests/test_network_runtime.py
-
-Synchronous and asynchronous controls and rejection cases pass with isolated
-rebuilt DLLs for i686 and x86_64, loaded app-locally inside disposable prefixes.
-Async checks cover callback count, context, payload size, ordering and terminal
-REQUEST_ERROR. This does not qualify a complete runtime. Callback close/retry,
-allocation failures and the remaining certificate-error categories still need
-runtime coverage and native Windows comparison.
 
 diff --git a/dlls/winhttp/net.c b/dlls/winhttp/net.c
 index fd35ca2..0cf03e8 100644

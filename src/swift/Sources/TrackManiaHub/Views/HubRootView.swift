@@ -33,7 +33,7 @@ struct HubRootView: View {
                         }
                     }
                 }
-            } else if let message = model.message {
+            } else if let message = model.message ?? model.reloadMessage {
                 ContentUnavailableView {
                     Label("TrackMania Mac needs attention", systemImage: "exclamationmark.triangle")
                 } description: {

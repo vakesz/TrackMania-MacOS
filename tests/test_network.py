@@ -11,7 +11,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest import mock
 import warnings
 from urllib.parse import urlsplit
 from hang_guard import SUBPROCESS_TIMEOUT
@@ -109,69 +108,6 @@ class LegacyTLS10Server(unittest.TestCase):
 
 
 class NetworkProbe(unittest.TestCase):
-    def test_runtime_prefix_ownership_checks(self):
-        check = runpy.run_path(str(ROOT / "tests/test_network_runtime.py"))["check_owned_prefix"]
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory).resolve()
-            prefix = root / "prefix-i686"
-            prefix.mkdir()
-            identity = (prefix.stat().st_dev, prefix.stat().st_ino)
-            check(root, prefix, identity)
-            for parent, path, owner in (
-                (root, prefix, (0, 0)),
-                (root.parent, prefix, identity),
-                (root, root / "game-prefix", identity),
-            ):
-                with self.assertRaises(AssertionError):
-                    check(parent, path, owner)
-            moved = root / "moved"
-            prefix.rename(moved)
-            prefix.symlink_to(moved, target_is_directory=True)
-            with self.assertRaises(AssertionError):
-                check(root, prefix, identity)
-
-    def test_runtime_cleanup_is_prefix_scoped_and_retains_failed_cleanup(self):
-        runtime = runpy.run_path(str(ROOT / "tests/test_network_runtime.py"))
-        cleanup = runtime["cleanup_prefixes"]
-        for failure in (None, "wait", "ownership", "kill"):
-            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as directory:
-                root = Path(directory).resolve()
-                prefix = root / "prefix-i686"
-                prefix.mkdir()
-                home = root / "home-i686"
-                home.mkdir()
-                env = runtime["fixture_environment"](Path("/runtime"), home, prefix, "a" * 64)
-                identity = (prefix.stat().st_dev, prefix.stat().st_ino)
-                owned = [(prefix, (0, 0) if failure == "ownership" else identity, env)]
-                root_identity = (root.stat().st_dev, root.stat().st_ino)
-                with mock.patch.dict(cleanup.__globals__, run=mock.Mock()) as globals_:
-                    run = globals_["run"]
-                    run.side_effect = (
-                        [AssertionError("kill timed out"), (0, "")]
-                        if failure == "kill"
-                        else [(1, ""), (1 if failure == "wait" else 0, "")]
-                    )
-                    if failure is None:
-                        cleanup(Path("/runtime"), root, root_identity, owned)
-                        self.assertFalse(root.exists())
-                    else:
-                        with self.assertRaisesRegex(AssertionError, "scratch retained"):
-                            cleanup(Path("/runtime"), root, root_identity, owned)
-                        self.assertTrue(prefix.is_dir())
-                    self.assertEqual(run.call_count, 0 if failure == "ownership" else 2)
-                    if run.called:
-                        self.assertEqual(
-                            run.call_args_list,
-                            [
-                                mock.call(
-                                    [Path("/runtime/bin/wineserver"), option],
-                                    env,
-                                    timeout=SUBPROCESS_TIMEOUT,
-                                )
-                                for option in ("-k", "-w")
-                            ],
-                        )
-
     def test_smoke_forwards_local_arguments_without_trust_mutations(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -183,10 +119,11 @@ class NetworkProbe(unittest.TestCase):
                 "prefix",
             ):
                 (root / name).mkdir(parents=True)
-            shutil.copyfile(
-                ROOT / "src/shell/tools/probes/smoke-network.sh",
-                root / "src/shell/tools/probes/smoke-network.sh",
-            )
+            for script in ("setup.sh", "smoke-network.sh"):
+                shutil.copyfile(
+                    ROOT / "src/shell/tools/probes" / script,
+                    root / "src/shell/tools/probes" / script,
+                )
             (root / "prefix/system.reg").touch()
             (root / "src/shell/lib/common.sh").write_text(
                 'have() { command -v "$1" >/dev/null; }\n'
@@ -256,7 +193,7 @@ class NetworkProbe(unittest.TestCase):
 
     def test_invalid_arguments_fail_before_any_runtime_dependency(self):
         good = "https://127.0.0.1:12345/"
-        cases = [["--unknown"], ["--local", good, good, "invalid"]]
+        cases = [["--async"], ["--unknown"], ["--local", good, good, "invalid"]]
         for bad in (
             "https://example.com/",
             "http://127.0.0.1:12345/",

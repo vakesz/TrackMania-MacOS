@@ -680,8 +680,7 @@ download up to its offset table, the header again with the changed block stored
 uncompressed, and a new offset table that points at it. The copy must have the
 registry's `sha256_after`. The module refuses anything it does not recognise, and
 then writes nothing: a download without the pinned hash, an unknown offset table or
-Inno Setup data version, a damaged block, a different header, a different byte or a
-different result.
+Inno Setup data version, a different header, a different byte or a different result.
 
 The download in the cache is unchanged and keeps its pinned hash; the module only
 reads it. The copy goes into a `TmNationsESWC_Setup.inner` folder next to the
@@ -755,6 +754,11 @@ again. The updates that did finish are recorded by checksum in
 runs an official updater twice. A retail import with pinned updates (Sunrise
 eXtreme) records them in the same file, and importing the setup again finishes
 a retail install in the same way.
+
+Running the base setup again clears that record, so the updates run again too.
+Earlier releases kept it: if the game's folder or executable went missing and
+was installed again with one of them, the updates may be missing; uninstall the
+game, which keeps the saves folder unless you choose to remove it, and install it again.
 
 ## Executable patches
 
@@ -1151,11 +1155,11 @@ source components, `dxvk-x32` and `dxvk-x64`, so their patches never reach
 
 ### DXVK settings
 
-`config/dxvk.conf` has two sections for this title. `[UplayWebCore.exe]` makes
+`config/dxvk.conf` has one section for this title. `[UplayWebCore.exe]` makes
 Connect's browser report an AMD Radeon RX 6800 XT, and turns the state cache and
 async shader compilation off: Connect's folder is not ours to write in, and async
-would skip WebGL draws during the sign-in check. `[Trackmania.exe]` keeps async on
-for the game, which sees your Mac's real graphics. See
+would skip WebGL draws during the sign-in check. The game keeps async on and sees
+your Mac's real graphics. See
 [About the sign-in](tm-2020.md#about-the-sign-in) for why.
 
 ### Ubisoft Connect idle helper

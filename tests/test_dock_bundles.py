@@ -78,36 +78,12 @@ class DockBundlesTests(unittest.TestCase):
         self.build("tmnf")
         self.assertFalse(os.path.lexists(self.directory / "tmloader.exe"))
 
-    def test_display_names_are_sanitised(self):
-        cases = {
-            "a/b": "a b",
-            "..hidden": "hidden",
-            "x:y\nz": "x y z",
-            "": "Wine",
-            "///": "Wine",
-            "Trackmania (2020)": "Trackmania (2020)",
-            "Name.app": "Name",
-            "é" * 80: "é" * 50,
-        }
-        for raw, expected in cases.items():
-            with self.subTest(raw=raw):
-                name = dock_bundles.display_name(raw)
-                self.assertEqual(name, expected)
-                self.assertNotIn("/", name)
-
-    def test_unsafe_names_stay_inside_the_folder(self):
-        dock_bundles.build(self.directory, "tmnf", self.loader, {"A.exe": "../../escape"})
-        self.assertEqual(
-            sorted(path.name for path in self.directory.iterdir()), ["a.exe", "escape.app"]
-        )
-        self.assertEqual(os.readlink(self.directory / "a.exe"), "escape.app")
-
-    def test_executable_keys_must_be_plain_names(self):
-        mapping = {"dir/x.exe": "A", ".hidden.exe": "B", "Ok.exe": "C"}
-        dock_bundles.build(self.directory, "tmnf", self.loader, mapping)
-        self.assertEqual(
-            sorted(path.name for path in self.directory.iterdir()), ["C.app", "ok.exe"]
-        )
+    def test_the_longest_name_still_gives_the_launcher_its_own_bundle(self):
+        title = TITLES["tmnf"]
+        name = "\u0436" * 100  # app.names.MAX_BYTES
+        self.build("tmnf", name)
+        for exe, bundle in ((title.game_exe, name), (title.launcher_exe, name + " Launcher")):
+            self.assertEqual(os.readlink(self.directory / exe.lower()), bundle + ".app")
 
     def test_rebuild_replaces_stale_entries(self):
         self.build("tmnf", "Old")

@@ -457,7 +457,7 @@ class TrackPackTests(unittest.TestCase):
     def run_main(self, *argv):
         stdout, stderr = io.StringIO(), io.StringIO()
         with (
-            mock.patch.object(track_pack, "_current_title", return_value=self.title),
+            mock.patch.object(registry, "get", return_value=self.title),
             redirect_stdout(stdout),
             redirect_stderr(stderr),
         ):

@@ -3,59 +3,18 @@
 # titles). A disk-image title takes its retail setup program (.exe), a disc
 # image (.iso or .dmg, mounted read-only for the whole import) or a folder that
 # holds the disc's files; for the last two, find_disc_setup picks the setup
-# program at the top of the disc. Local owned media only. Serial keys are
-# entered inside the game and are never stored. An import does not change a
-# title's registry status; it stays provisional or unsupported until user media
-# is inventoried.
+# program at the top of the disc. An archive title takes the player's game
+# archive (trackmania_mac.install.game_archive), a steam-copy title its Steam
+# game folder. "Retail import" in docs/hub-app.md describes each flow.
 #
-# A retail title with steps after its setup (title_is_layered: pinned official
-# updates, an overlay, the NX_COMPAT flag) gets them from apply_title_layers in
-# install/game.sh: the downloads are verified before the setup, so a failed
-# download costs no clicks, the updates run silently, and each finished update
-# is recorded in drive_c/trackmania-mac-updates.done. When the game is already
-# installed, an import of such a title skips the setup: it does nothing when the
-# executable is the pinned build, sets only the NX_COMPAT flag when that is all
-# that is left, and otherwise repeats the steps (the updates not yet recorded,
-# the overlay, the flag), which finishes an import that stopped.
+# Every download comes before the setup, so a failed one costs no clicks. The
+# steps after a setup are install/game.sh's (apply_title_layers). Once such a
+# title's game is installed, an import skips the setup and only finishes them.
 #
-# A retail title with a setup patch (title_has source-patch: Sunrise eXtreme)
-# runs a modified copy of its disc's setup, silently, whose last page does not
-# offer to start the game (trackmania_mac.install.setup_patch, written to a *.inner
-# folder in the cache and removed when the setup ends). A setup that is not the
-# one the registry pins, another printing or language, runs unchanged and is
-# clicked through.
-#
-# An archive title (installer kind archive: TrackMania Original) takes the game
-# archive the player downloaded, a zip pinned by its whole-file SHA-256 and
-# size. It is read where it is, never copied, and unpacked into the game folder
-# by trackmania_mac.install.game_archive (the registry's source_archive says
-# which files are left out); the NX_COMPAT flag and the pinned-executable check
-# follow. The executable moves into place last, so an import that stopped while
-# unpacking unpacks again over what it wrote; one that stopped later only sets
-# the flag. Another build already in the game folder is refused, and so is a
-# folder that already holds a file the archive leaves out (such as a d3d9.dll
-# that would load in front of D9VK): uninstalling clears it.
-#
-# A title with a track pack (title_has track-pack) also gets it when
-# TRACKMANIA_MAC_TRACK_PACK=on. It is off by default, so a plain CLI import never
-# downloads third-party tracks; the hub passes the choice from its prompt
-# (hub run TITLE import --track-pack on|off). The pack downloads with the other
-# extras before the setup and unpacks after the save folders are linked, into
-# the saves folder (install/game.sh apply_track_pack). A failed download or
-# unpack only warns. An import of an installed game with the pack on adds just
-# the pack, unless the saves folder records it already.
-#
-# A disk-image or archive title that pins a copy of its disc image or game
-# archive (title_has source-download: source_url on such a title; Sunrise
-# eXtreme, TrackMania Original) also imports with `import --download` (or its
-# older spelling `--download-disc`), which the hub's install-download action
-# runs. The copy downloads into the cache and is verified before the setup or
-# the unpack and before the other downloads, so a failed download costs no
-# clicks, and is then imported like a chosen one (import_disc_image,
-# import_game_archive). It is deleted after a successful import and kept when
-# the import fails, so a retry does not download it again. When the game is
-# already installed and the import would not read its source (the setup is
-# skipped, or the archive game is in the game folder), nothing is downloaded.
+# `import --download` (or its older spelling --download-disc) downloads the
+# title's pinned disc image or game archive first. The copy is deleted after a
+# successful import and kept when the import fails, so a retry does not download
+# it again; nothing is downloaded when the import would not read it.
 
 # shellcheck source=src/shell/lib/apps/icons.sh
 . "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/lib/apps/icons.sh"
@@ -65,7 +24,6 @@
 import_source() {
   local source="$1" setup
 
-  validate_launch_options
   case "${TRACKMANIA_MAC_TRACK_PACK:-off}" in
     on|off) ;;
     *) die "Unknown TRACKMANIA_MAC_TRACK_PACK: $TRACKMANIA_MAC_TRACK_PACK (use on or off)" ;;
@@ -75,7 +33,6 @@ import_source() {
     online|online-retail|online-trial)
       die "$TRACKMANIA_MAC_TITLE_NAME installs from its official download (src/shell/cli/install.sh); import is for Steam copies, retail discs and zip game archives." ;;
   esac
-  require_owned_managed_layout
 
   case "$source" in
     --download|--download-disc)
@@ -195,33 +152,6 @@ is_inno_setup() {
   LC_ALL=C grep -aqF 'JR.Inno.Setup' < <(head -c 1048576 "$1" 2>/dev/null)
 }
 
-# run_retail_inno_setup SETUP — the user clicks through a retail Inno Setup.
-# Under Rosetta its helper can spin after the last page instead of exiting, so
-# it runs like an interactive download install (install/game.sh): with a log,
-# the expected folder suggested, and wait_inno_setup stopping it once the log
-# records the end of Setup.
-run_retail_inno_setup() {
-  local installer_log="${TRACKMANIA_MAC_PREFIX}/drive_c/trackmania-mac-install.log"
-  rm -f "$installer_log"
-  TRACKMANIA_MAC_INNO_DIR="C:\\Program Files (x86)\\${TRACKMANIA_MAC_TITLE_GAME_DIR_NAME}" \
-    run_interactive_installer "$1" "$TRACKMANIA_MAC_TITLE_NAME"
-  wait_inno_setup "$TRACKMANIA_MAC_INSTALLER_PID" "$installer_log" "$TRACKMANIA_MAC_TITLE_NAME" \
-    "${TRACKMANIA_MAC_SETUP_WIZARD_TIMEOUT:-3600}"
-  # Stops anything started from the setup's last page, should it offer one.
-  stop_prefix_processes
-}
-
-# run_silent_retail_setup SETUP — the known disc setup needs no answers, so it
-# runs like a pinned download (install/game.sh): silently, into the expected folder.
-run_silent_retail_setup() {
-  local installer_log="${TRACKMANIA_MAC_PREFIX}/drive_c/trackmania-mac-install.log"
-  rm -f "$installer_log"
-  TRACKMANIA_MAC_INNO_DIR="C:\\Program Files (x86)\\${TRACKMANIA_MAC_TITLE_GAME_DIR_NAME}" \
-    run_released_installer "$1" "$TRACKMANIA_MAC_TITLE_NAME"
-  wait_inno_setup "$TRACKMANIA_MAC_INSTALLER_PID" "$installer_log" "$TRACKMANIA_MAC_TITLE_NAME"
-  stop_prefix_processes
-}
-
 # run_import_setup SETUP — runs a retail Inno Setup; for a title with a setup
 # patch, the modified copy silently when SETUP is the pinned one, else SETUP
 # itself, clicked through. The
@@ -230,7 +160,7 @@ run_silent_retail_setup() {
 run_import_setup() {
   local source="$1" name
   if ! title_has source-patch; then
-    run_retail_inno_setup "$source"
+    run_base_setup "$source" interactive
     return
   fi
   name="${source##*/}"
@@ -245,15 +175,15 @@ run_import_setup() {
     case "$status" in
       0)
         say "Running the known disc setup silently."
-        run_silent_retail_setup "$copy"
+        run_base_setup "$copy" silent
         ;;
       3)
         say "This is not the disc setup the hub knows, so its last page may offer to start the game; leave that unticked."
-        run_retail_inno_setup "$source"
+        run_base_setup "$source" interactive
         ;;
       *)
         warn "Running the setup unchanged; its last page may offer to start the game, so leave that unticked."
-        run_retail_inno_setup "$source"
+        run_base_setup "$source" interactive
         ;;
     esac
   ) || exit "$?"
@@ -298,8 +228,7 @@ import_game_archive() {
     # The file's size and the game folder are checked here too, so a wrong zip
     # costs no track pack download. The hash is checked by the unpack.
     check_game_dir_chain
-    TRACKMANIA_MAC_TITLE="$TRACKMANIA_MAC_TITLE" TRACKMANIA_MAC_TITLES_DIR="$TRACKMANIA_MAC_TITLES_DIR" \
-      trackmania_mac_python -m trackmania_mac.install.game_archive check "$source" "$GAME_DIR" \
+    trackmania_mac_python -m trackmania_mac.install.game_archive check "$source" "$GAME_DIR" \
       || die "Could not install $TRACKMANIA_MAC_TITLE_NAME from $source."
   fi
   if fetch_track_pack; then
@@ -318,8 +247,7 @@ import_game_archive() {
       mkdir -p "$GAME_DIR" || die "Cannot create the game folder: $GAME_DIR"
       check_game_dir_chain
       say "Checking and unpacking $source"
-      TRACKMANIA_MAC_TITLE="$TRACKMANIA_MAC_TITLE" TRACKMANIA_MAC_TITLES_DIR="$TRACKMANIA_MAC_TITLES_DIR" \
-        trackmania_mac_python -m trackmania_mac.install.game_archive apply "$source" "$GAME_DIR" \
+      trackmania_mac_python -m trackmania_mac.install.game_archive apply "$source" "$GAME_DIR" \
         || die "Could not install $TRACKMANIA_MAC_TITLE_NAME from $source."
       finish_after_overlay
       ;;
@@ -360,6 +288,7 @@ import_setup() {
     else
       say "Running the retail installer in the managed prefix: $source"
       say "Choose its game install location; the hub will verify the expected executable when it exits."
+      reset_install_records
       run_wine "$source" || die "The retail installer failed: $source"
     fi
     test -f "$GAME_EXE" || die \
@@ -392,17 +321,22 @@ check_game_dir_chain() {
   done
 }
 
+# refuse_symlinks FOLDER WHAT — die when FOLDER holds a symlink, naming the first
+# ten, or a folder that cannot be read.
+refuse_symlinks() {
+  local links
+  links="$(find "$1" -type l 2>/dev/null)" || die "Cannot read every folder in $1."
+  test -z "$links" || die "Refusing a $2 that contains symlinks:"$'\n'"$(head -n 10 <<<"$links")"
+}
+
 # import_steam_folder FOLDER — steam-copy titles.
 import_steam_folder() {
-  local source="$1" symlink_files staging cleanup
+  local source="$1" staging cleanup
 
   test -n "$(find "$source" -mindepth 1 -maxdepth 1 -print -quit)" \
     || die "The game folder is empty: $source"
   # The copying walk is literal: no symlink ever leaves the chosen folder.
-  symlink_files="$(find "$source" -type l 2>/dev/null | head -n 10)"
-  if test -n "$symlink_files"; then
-    die "Refusing a source that contains symlinks:"$'\n'"$symlink_files"
-  fi
+  refuse_symlinks "$source" source
 
   check_game_dir_chain
   if test -e "$GAME_DIR" && test -n "$(find "$GAME_DIR" -mindepth 1 -maxdepth 1 -print -quit)"; then
@@ -422,10 +356,7 @@ import_steam_folder() {
   say "  from: $source"
   say "  into: $GAME_DIR"
   ditto "$source" "$staging" || die "Cannot copy the game files."
-  symlink_files="$(find "$staging" -type l 2>/dev/null | head -n 10)"
-  if test -n "$symlink_files"; then
-    die "Refusing a copy that contains symlinks:"$'\n'"$symlink_files"
-  fi
+  refuse_symlinks "$staging" copy
   test -f "${staging}/${GAME_EXE#"${GAME_DIR}"/}" \
     || die "Copied, but the game executable is missing at $GAME_EXE."
   chmod 755 "$staging"

@@ -17,6 +17,17 @@ ROOT = Path(__file__).resolve().parents[1]
 BODY = b"installer bytes"
 
 
+def run_bash(script, *args, home, title, **env):
+    return subprocess.run(
+        ["/bin/bash", "-euc", script, "fixture", *args],
+        cwd=ROOT,
+        env={"PATH": "/usr/bin:/bin", "HOME": str(home), "TRACKMANIA_MAC_TITLE": title, **env},
+        text=True,
+        capture_output=True,
+        timeout=SUBPROCESS_TIMEOUT,
+    )
+
+
 class DownloadVerified(unittest.TestCase):
     """download_verified with a stub curl that records its arguments."""
 
@@ -422,17 +433,9 @@ class InnoStaging(unittest.TestCase):
             "run_released_installer() { TRACKMANIA_MAC_INSTALLER_PID=0; }; "
             + wait_stub
             + " verify_installed_game() { :; }; say() { :; }; "
-            + ""
-            + 'install_pinned_inno_game online-retail; echo "after install"'
+            + 'install_pinned_inno_game; echo "after install"'
         )
-        result = subprocess.run(
-            ["/bin/bash", "-euc", script],
-            cwd=ROOT,
-            env={"PATH": "/usr/bin:/bin", "HOME": str(home), "TRACKMANIA_MAC_TITLE": "tmu"},
-            text=True,
-            capture_output=True,
-            timeout=SUBPROCESS_TIMEOUT,
-        )
+        result = run_bash(script, home=home, title="tmu")
         return result, staging
 
     def test_staging_is_removed_after_a_successful_install(self):
@@ -452,19 +455,14 @@ class InnoStaging(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="trackmania-mac-inno-") as directory:
             keep = Path(directory).resolve() / "cache"
             keep.mkdir()
-            subprocess.run(
-                [
-                    "/bin/bash",
-                    "-euc",
-                    ". src/shell/lib/common.sh; . src/shell/lib/install/game.sh; "
-                    'remove_inno_staging "$1"',
-                    "fixture",
-                    str(keep),
-                ],
-                cwd=ROOT,
-                env={"PATH": "/usr/bin:/bin", "HOME": directory, "TRACKMANIA_MAC_TITLE": "tmu"},
-                check=True,
+            result = run_bash(
+                ". src/shell/lib/common.sh; . src/shell/lib/install/game.sh; "
+                'remove_inno_staging "$1"',
+                str(keep),
+                home=directory,
+                title="tmu",
             )
+            self.assertEqual(result.returncode, 0, result.stderr)
             self.assertTrue(keep.is_dir())
 
 
@@ -496,19 +494,7 @@ class StopInstallerTree(unittest.TestCase):
             f'wait_inno_setup "$pid" "$LOG" Test {max_wait}; echo "returned $?"'
         )
         self.addCleanup(self.reap, pidfile)
-        result = subprocess.run(
-            ["/bin/bash", "-euc", script],
-            cwd=ROOT,
-            env={
-                "PATH": "/usr/bin:/bin",
-                "HOME": str(home),
-                "TRACKMANIA_MAC_TITLE": "tmu",
-                "TRACKMANIA_MAC_INSTALL_KILL_GRACE": "1",
-            },
-            text=True,
-            capture_output=True,
-            timeout=SUBPROCESS_TIMEOUT,
-        )
+        result = run_bash(script, home=home, title="tmu", TRACKMANIA_MAC_INSTALL_KILL_GRACE="1")
         return result, pidfile
 
     @staticmethod
@@ -579,17 +565,10 @@ class InteractiveSetup(unittest.TestCase):
         script = (
             ". src/shell/lib/common.sh; . src/shell/lib/install/game.sh; "
             'run_wine() { printf "%s\\n" "$@"; }; '
-            'TRACKMANIA_MAC_INNO_DIR="C:\\Games\\Here" run_interactive_installer /x/setup.exe Test; '
+            "run_interactive_installer /x/setup.exe Test; "
             'wait "$TRACKMANIA_MAC_INSTALLER_PID"'
         )
-        result = subprocess.run(
-            ["/bin/bash", "-euc", script],
-            cwd=ROOT,
-            env={"PATH": "/usr/bin:/bin", "HOME": "/tmp", "TRACKMANIA_MAC_TITLE": "tmn-eswc"},
-            text=True,
-            capture_output=True,
-            timeout=SUBPROCESS_TIMEOUT,
-        )
+        result = run_bash(script, home="/tmp", title="tmn-eswc")
         self.assertEqual(result.returncode, 0, result.stderr)
         notice, *arguments = result.stdout.splitlines()
         self.assertTrue(notice.startswith("The Test setup opens in its own window."), notice)
@@ -600,7 +579,7 @@ class InteractiveSetup(unittest.TestCase):
                 "/SP-",
                 "/NORESTART",
                 "/LOG=C:\\trackmania-mac-install.log",
-                "/DIR=C:\\Games\\Here",
+                "/DIR=C:\\Program Files (x86)\\TmNationsESWC",
             ],
         )
 
@@ -624,7 +603,7 @@ class LayeredInstall(unittest.TestCase):
             'download_verified() { step download "${2##*/}" "$3" "$4"; }; '
             'write_patched_setup() { step patch-setup "${1##*/}"; mkdir -p "$2"; printf "%s\\n" "$2/${1##*/}"; }; '
             'remove_inno_staging() { step remove-copy "${1##*/}"; rm -rf "$1"; }; '
-            'run_interactive_installer() { step interactive "$(basename "${1%/*}")/${1##*/}" "$TRACKMANIA_MAC_INNO_DIR"; '
+            'run_interactive_installer() { step interactive "$(basename "${1%/*}")/${1##*/}"; '
             'TRACKMANIA_MAC_INSTALLER_PID=0; mkdir -p "${GAME_EXE%/*}"; : >"$GAME_EXE"; }; '
             'run_released_installer() { step silent "${1##*/}"; TRACKMANIA_MAC_INSTALLER_PID=0; }; '
             'wait_inno_setup() { step wait "$3" "${4:-default}"; }; '
@@ -632,16 +611,10 @@ class LayeredInstall(unittest.TestCase):
             "stop_prefix_processes() { step stop; }; "
             'verify_file() { step verify-file "${1##*/}"; }; '
             'trackmania_mac_python() { step overlay "${@:3}"; test "$3" != stage; }; '
-            'verify_installed_game() { step verify "$2"; }; ' + extra_stubs + "install_game"
+            'verify_installed_game() { step verify "$2"; }; '
+            'mkdir -p "$TRACKMANIA_MAC_PREFIX/drive_c"; ' + extra_stubs + "install_game"
         )
-        result = subprocess.run(
-            ["/bin/bash", "-euc", script],
-            cwd=ROOT,
-            env={"PATH": "/usr/bin:/bin", "HOME": str(home), "TRACKMANIA_MAC_TITLE": "tmn-eswc"},
-            text=True,
-            capture_output=True,
-            timeout=SUBPROCESS_TIMEOUT,
-        )
+        result = run_bash(script, home=home, title="tmn-eswc")
         steps = home / "steps"
         return result, (steps.read_text().splitlines() if steps.exists() else []), home
 
@@ -661,8 +634,7 @@ class LayeredInstall(unittest.TestCase):
                 "download Win10Patch.tar.gz "
                 "b2ec4f34a0fc1009175792f9f2e3130bdf242379235a1ad4c50019117ebb7460 67468269",
                 "patch-setup TmNationsESWC_Setup.exe",
-                "interactive TmNationsESWC_Setup.inner/TmNationsESWC_Setup.exe "
-                "C:\\Program Files (x86)\\TmNationsESWC",
+                "interactive TmNationsESWC_Setup.inner/TmNationsESWC_Setup.exe",
                 "wait TrackMania Nations ESWC 3600",
                 "stop",
                 "remove-copy TmNationsESWC_Setup.inner",
@@ -804,13 +776,45 @@ class LayeredInstall(unittest.TestCase):
         done = home / "Library/TrackManiaMacOS/games/tmn-eswc/prefix/drive_c" / UPDATES_DONE
         self.assertEqual(done.read_text().split(), ["other", UPDATE_SHA])
 
-    def test_a_failed_update_is_not_recorded(self):
-        result, _, home = self.run_install(
-            'wait_inno_setup() { step wait "$3"; case "$3" in *update*) return 1 ;; esac; }; '
+    RECORDED = f'echo {UPDATE_SHA} >"$TRACKMANIA_MAC_PREFIX/drive_c/{UPDATES_DONE}"; '
+
+    def done_file(self, home):
+        return home / "Library/TrackManiaMacOS/games/tmn-eswc/prefix/drive_c" / UPDATES_DONE
+
+    def test_a_setup_run_again_repeats_the_updates(self):
+        present = 'mkdir -p "${GAME_EXE%/*}"; : >"$GAME_EXE"; TRACKMANIA_MAC_REINSTALL=1; '
+        for label, extra in (("game folder gone", ""), ("reinstall", present)):
+            with self.subTest(label):
+                result, steps, home = self.run_install(self.RECORDED + extra)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("silent tmnationseswc_175_to_179_setup.exe", steps)
+                self.assertEqual(self.done_file(home).read_text(), UPDATE_SHA + "\n")
+
+    def test_a_failure_before_the_setup_keeps_the_update_record(self):
+        for label, failing in (
+            ("download", "download_verified() { return 1; }; "),
+            ("setup patch", "write_patched_setup() { return 1; }; "),
+        ):
+            with self.subTest(label):
+                result, _, home = self.run_install(self.RECORDED + failing)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(self.done_file(home).read_text(), UPDATE_SHA + "\n")
+
+    def test_a_stopped_setup_runs_again_before_the_updates(self):
+        # The first run stops after the setup wrote the executable, before its
+        # log says it succeeded. The updates of the install before are still recorded.
+        stopped = (
+            'wait_inno_setup() { if test ! -e "$HOME/stopped"; then : >"$HOME/stopped"; exit 1; fi; }; '
+            "(install_game) || echo stopped; "
         )
-        self.assertNotEqual(result.returncode, 0)
-        done = home / "Library/TrackManiaMacOS/games/tmn-eswc/prefix/drive_c" / UPDATES_DONE
-        self.assertFalse(done.exists())
+        result, steps, _ = self.run_install(self.RECORDED + stopped)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("stopped", result.stdout)
+        kinds = [step.split(" ", 1)[0] for step in steps]
+        self.assertEqual(
+            [kind for kind in kinds if kind in ("interactive", "silent")],
+            ["interactive", "interactive", "silent"],
+        )
 
     def test_a_partial_install_after_a_failed_setup_runs_the_setup_again(self):
         # The setup's log does not record success, so the base install is redone.
@@ -819,7 +823,7 @@ class LayeredInstall(unittest.TestCase):
             'printf "Got EAbort exception.\\n" '
             '>"$TRACKMANIA_MAC_PREFIX/drive_c/trackmania-mac-install.log"; '
         )
-        result, steps, _ = self.run_install('mkdir -p "$TRACKMANIA_MAC_PREFIX/drive_c"; ' + prepare)
+        result, steps, _ = self.run_install(prepare)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("download-installer", steps)
         self.assertTrue(any(step.startswith("interactive") for step in steps))
@@ -839,26 +843,15 @@ class LayeredInstall(unittest.TestCase):
         self.assertNotIn("verify", [step.split(" ", 1)[0] for step in steps])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class FinishPending(unittest.TestCase):
     def test_a_missing_executable_is_not_pending_and_asks_nothing(self):
         with tempfile.TemporaryDirectory(prefix="trackmania-mac-pending-") as home:
-            result = subprocess.run(
-                [
-                    "/bin/bash",
-                    "-euc",
-                    ". src/shell/lib/common.sh; "
-                    'trackmania_mac_python() { echo "asked $*" >&2; return 1; }; '
-                    "if game_exe_finish_pending; then echo pending; else echo not pending; fi",
-                ],
-                cwd=ROOT,
-                env={"PATH": "/usr/bin:/bin", "HOME": home, "TRACKMANIA_MAC_TITLE": "tmn-eswc"},
-                text=True,
-                capture_output=True,
-                timeout=SUBPROCESS_TIMEOUT,
+            result = run_bash(
+                ". src/shell/lib/common.sh; "
+                'trackmania_mac_python() { echo "asked $*" >&2; return 1; }; '
+                "if game_exe_finish_pending; then echo pending; else echo not pending; fi",
+                home=home,
+                title="tmn-eswc",
             )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((result.stdout, result.stderr), ("not pending\n", ""))
@@ -877,14 +870,7 @@ class UpdateStages(unittest.TestCase):
                 'exec() { printf "install reinstall=%s\\n" "${TRACKMANIA_MAC_REINSTALL:-0}"; exit 0; }; '
                 'mkdir -p "${GAME_EXE%/*}"; : >"$GAME_EXE"; update_game'
             )
-            return subprocess.run(
-                ["/bin/bash", "-euc", script],
-                cwd=ROOT,
-                env={"PATH": "/usr/bin:/bin", "HOME": home, "TRACKMANIA_MAC_TITLE": "tmn-eswc"},
-                text=True,
-                capture_output=True,
-                timeout=SUBPROCESS_TIMEOUT,
-            )
+            return run_bash(script, home=home, title="tmn-eswc")
 
     def test_a_pending_build_is_finished_by_install(self):
         result = self.run_update(pending=True)
@@ -895,3 +881,7 @@ class UpdateStages(unittest.TestCase):
         result = self.run_update(pending=False)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.splitlines()[-1], "install reinstall=1")
+
+
+if __name__ == "__main__":
+    unittest.main()

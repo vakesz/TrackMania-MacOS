@@ -2,13 +2,8 @@
 SHELL_SOURCES := $(shell find src/shell -type f \( -name '*.sh' -o -path 'src/shell/cli/trackmania-mac' \) -print)
 EXTRA_SHELL_SOURCES := tests/test-cli.sh .github/scripts/ci-areas.sh .github/scripts/already-checked.sh
 
-ifneq ($(RUNTIME),)
-ifneq ($(words $(RUNTIME)),1)
+ifneq ($(RUNTIME),$(filter auto download build,$(firstword $(RUNTIME))))
 $(error RUNTIME must be exactly one of: auto download build)
-endif
-ifeq ($(filter auto download build,$(RUNTIME)),)
-$(error RUNTIME must be one of: auto download build)
-endif
 endif
 
 .PHONY: help build package appbundle zip install play diag report configure doctor stop app setup check check-scripts check-lint check-python check-cli check-swift smoke

@@ -38,6 +38,7 @@ while test "$#" -gt 1; do
   test "$1" = --output && output="$2"
   shift
 done
+test -z "${FAKE_CURL_HANG:-}" || exec sleep 3600
 test -z "${FAKE_CURL_FILE:-}" || cat "$FAKE_CURL_FILE" >"$output"
 printf '%s' "${FAKE_CURL_EFFECTIVE:-$1}"
 exit "${FAKE_CURL_STATUS:-0}"
@@ -130,10 +131,8 @@ class Fetch(unittest.TestCase):
             mock.patch.dict(os.environ, self.env),
             mock.patch.object(unpinned, "CURL", str(curl)),
             mock.patch.dict(unpinned.SOURCES, {"ubisoft-connect": test_source}),
-            mock.patch.object(authenticode, "DEFAULT_ROOT", FIXTURES / "root.cer"),
             mock.patch.object(
-                authenticode.verify, "__kwdefaults__", {"anchors": (FIXTURES / "root.cer",),
-                                                         "security": authenticode.SECURITY}
+                authenticode.verify, "__kwdefaults__", {"anchors": (FIXTURES / "root.cer",)}
             ),
         ]  # fmt: skip
         for patch in patches:
@@ -224,6 +223,18 @@ class Fetch(unittest.TestCase):
                 self.assertEqual(arguments[arguments.index("--max-time") + 1], seconds)
                 self.assertEqual(arguments[arguments.index("--speed-limit") + 1], "1024")
                 self.assertEqual(arguments[arguments.index("--speed-time") + 1], "60")
+
+    def test_the_time_limit_covers_every_attempt(self):
+        # Like a server that never answers: curl alone would start its limit again per retry.
+        os.environ["FAKE_CURL_HANG"] = "1"
+        source = dataclasses.replace(unpinned.SOURCES["openplanet"], max_seconds=1)
+        with (
+            mock.patch.dict(unpinned.SOURCES, {"openplanet": source}),
+            self.assertRaisesRegex(unpinned.DownloadError, "took over 1 seconds"),
+        ):
+            unpinned.fetch("openplanet", self.dest, "1.29.14")
+        self.assertFalse(self.dest.exists())
+        self.assertEqual(self.leftovers(), [])
 
     def test_a_curl_failure_leaves_nothing(self):
         os.environ["FAKE_CURL_STATUS"] = "22"

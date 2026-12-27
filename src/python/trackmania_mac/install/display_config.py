@@ -49,18 +49,16 @@ import pathlib
 import stat
 import struct
 import sys
-import tempfile
 import typing
 
 from trackmania_mac.guard import managed_paths
 from trackmania_mac.hub import registry
-from trackmania_mac.install import system_config
+from trackmania_mac.install import pe_flags, system_config
 
 TEXT_2006 = "text-2006"
 FOREVER = "forever"
 RESOLUTIONS = ("native", "retina")
 BACKUP_SUFFIX = ".trackmania-mac-backup"
-TEMP_PREFIX = ".trackmania-mac-display-config."
 FOREVER_HEADER = b"GBX\x06\x00BUUR"
 # The Forever header with a compressed body: valid for the game, not editable here.
 FOREVER_COMPRESSED = b"GBX\x06\x00BUCR"
@@ -102,7 +100,7 @@ def editable(found: Target) -> bool:
     Only the header is read, so a refusal of the body still happens at Play.
     A missing file counts as editable: install seeds one in a known form.
     """
-    data = _read(found.path, missing_ok=True)
+    data = _read(found.path)
     if data is None:
         return True
     header = system_config.TEXT_2006_HEADER if found.format == TEXT_2006 else FOREVER_HEADER
@@ -267,8 +265,6 @@ SETTERS: dict[str, typing.Callable[[bytes, int, int], bytes]] = {
 def set_display(data: bytes, format_name: str, width: int, height: int) -> bytes:
     """DATA with the full-screen size WIDTHxHEIGHT and full screen on; see the module docs."""
     _size(width, height)
-    if format_name not in SETTERS:
-        raise ValueError(f"Unknown settings format: {format_name}")
     return SETTERS[format_name](data, width, height)
 
 
@@ -301,34 +297,18 @@ def main_display_size(retina: bool) -> tuple[int, int]:
         width, height = (int(getter(mode)) for getter in getters)
     finally:
         library.CGDisplayModeRelease(mode)
-    _size(width, height)
     return width, height
 
 
 # --- the file --------------------------------------------------------------------
 
 
-def _folder(path: pathlib.Path) -> pathlib.Path:
-    folder = path.parent
-    if not folder.is_absolute():
-        raise ValueError("The settings folder must be an absolute path")
-    try:
-        info = os.lstat(folder)
-    except FileNotFoundError:
-        raise FileNotFoundError(str(folder)) from None
-    if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
-        raise ValueError(f"Not a plain folder: {folder}")
-    return folder
-
-
-def _read(path: pathlib.Path, missing_ok: bool = False) -> bytes | None:
+def _read(path: pathlib.Path) -> bytes | None:
     """The bytes of the regular file at PATH, never through a symlink; None when missing."""
     try:
         descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except FileNotFoundError:
-        if missing_ok:
-            return None
-        raise
+        return None
     except OSError as error:
         raise ValueError(f"The settings file cannot be opened: {path}") from error
     try:
@@ -345,11 +325,11 @@ def _read(path: pathlib.Path, missing_ok: bool = False) -> bytes | None:
 
 def apply(found: Target, width: int, height: int) -> str:
     """Set the size in FOUND's file: "written", "unchanged" or "missing"."""
-    folder = _folder(found.path)
     try:
-        data = _read(found.path, missing_ok=True)
+        folder = system_config._game_folder(str(found.path.parent))
     except FileNotFoundError:
-        data = None
+        return "missing"
+    data = _read(found.path)
     if data is None:
         return "missing"
     try:
@@ -360,23 +340,10 @@ def apply(found: Target, width: int, height: int) -> str:
         return "unchanged"
     mode = stat.S_IMODE(os.lstat(found.path).st_mode)
     backup = folder / (found.path.name + BACKUP_SUFFIX)
-    if not os.path.lexists(backup):
-        try:
-            # The original's own inode: the rename below never touches it.
-            os.link(found.path, backup, follow_symlinks=False)
-        except FileExistsError:
-            pass
-    descriptor, temporary = tempfile.mkstemp(prefix=TEMP_PREFIX, dir=str(folder))
-    try:
-        with os.fdopen(descriptor, "wb") as handle:
-            handle.write(new)
-            handle.flush()
-            os.fchmod(handle.fileno(), mode)
-            os.fsync(handle.fileno())
-        os.replace(temporary, found.path)
-    finally:
-        with contextlib.suppress(OSError):
-            os.unlink(temporary)
+    with contextlib.suppress(FileExistsError):
+        # The original's own inode: the rename below never touches it.
+        os.link(found.path, backup, follow_symlinks=False)
+    pe_flags.replace(found.path, new, mode)
     return "written"
 
 

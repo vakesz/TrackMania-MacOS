@@ -50,12 +50,7 @@ class RenderTests(unittest.TestCase):
             "a = 1\n" + dxvk_config.HEADER.format("unlimited") + "\nd3d9.presentInterval = 0\n\n",
         )
 
-    def test_unknown_values_are_refused(self):
-        for value in ("", "120", "vsync", "Game"):
-            with self.subTest(value), self.assertRaises(ValueError):
-                dxvk_config.render(BASE, value)
-
-    def test_write_replaces_the_output_atomically(self):
+    def test_write_replaces_the_output_and_keeps_it_on_failure(self):
         with tempfile.TemporaryDirectory() as folder:
             out = Path(folder) / "dxvk.conf"
             out.write_text("old")

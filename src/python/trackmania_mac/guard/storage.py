@@ -27,8 +27,6 @@ with Wine inactive, so no install, update or game is running at the time.
 from __future__ import annotations
 
 import argparse
-import errno
-import fcntl
 import os
 import re
 import stat
@@ -103,10 +101,10 @@ def titles() -> list[registry.Title]:
 
 
 class _Sizer:
-    """Apparent sizes, visiting at most `budget` entries across every call."""
+    """Apparent sizes, visiting at most SIZE_BUDGET entries across every call."""
 
-    def __init__(self, budget: int | None = None):
-        self.left = SIZE_BUDGET if budget is None else budget
+    def __init__(self):
+        self.left = SIZE_BUDGET
 
     def size(self, path: Path) -> int | None:
         try:
@@ -233,8 +231,6 @@ def plan_downloads(
     planned: list[tuple[str, Entry]] = []
     for title in entries:
         roles = {path.name: role for path, role in uninstall.download_cache_paths(title, root)}
-        if not roles:
-            continue
         for entry in uninstall.cache_entries(title, root):
             planned.append((_installer_label(entry, roles, title), entry))
     now = time.time()
@@ -242,10 +238,7 @@ def plan_downloads(
         path = root / child
         label = _shared_label(child)
         if label is not None:
-            if uninstall._regular_file(path):
-                planned.append((label, uninstall._remove("cache", path)))
-            else:
-                planned.append((label, uninstall._keep("cache", path, "not a regular file")))
+            planned.append((label, uninstall.file_entry("cache", path)))
             continue
         tombstone = uninstall.TOMBSTONE.fullmatch(child)
         if EXTRACT.fullmatch(child) or (tombstone and EXTRACT.fullmatch(tombstone.group("name"))):
@@ -303,6 +296,21 @@ def _launcher_version(path: Path) -> str:
     return project_version.read(path)
 
 
+def _runtime_path(support: Path, launcher: Launcher) -> Path:
+    """The runtime folder LAUNCHER uses: the one its settings record, else its own version's.
+
+    Raises ValueError with the reason, or OSError, when that cannot be told.
+    """
+    if launcher.settings is None:
+        raise ValueError(launcher.problem)
+    recorded = launcher.settings.get("RUNTIME")
+    if not recorded:
+        return support / "runtime" / _launcher_version(launcher.path)
+    if not recorded.startswith("/"):
+        raise ValueError("it records a relative runtime path")
+    return Path(recorded)
+
+
 def launcher_runtime(support: Path, title_id: str) -> str | None:
     """The runtime version a title's installed launcher uses.
 
@@ -310,19 +318,11 @@ def launcher_runtime(support: Path, title_id: str) -> str | None:
     """
     folder = support / "launchers" / title_id
     for launcher in launchers(support):
-        if launcher.path != folder:
-            continue
-        if launcher.settings is None:
-            return "unknown"
-        recorded = launcher.settings.get("RUNTIME")
-        if recorded and recorded.startswith("/"):
-            return runtime_version_name(Path(recorded))
-        if recorded:
-            return "unknown"
-        try:
-            return _launcher_version(launcher.path)
-        except (OSError, project_version.VersionError):
-            return "unknown"
+        if launcher.path == folder:
+            try:
+                return runtime_version_name(_runtime_path(support, launcher))
+            except (OSError, ValueError):
+                return "unknown"
     return None
 
 
@@ -332,24 +332,13 @@ def runtimes_in_use(
     """(runtime folders in use, why nothing may be removed or None)."""
     used = [support / "runtime" / current]
     for launcher in found:
-        reason = launcher.problem
-        if launcher.settings is not None:
-            recorded = launcher.settings.get("RUNTIME")
-            if recorded and recorded.startswith("/"):
-                used.append(Path(recorded))
-                continue
-            if recorded:
-                reason = "it records a relative runtime path"
-            else:
-                try:
-                    used.append(support / "runtime" / _launcher_version(launcher.path))
-                    continue
-                except (OSError, project_version.VersionError) as error:
-                    reason = str(error)
-        return used, (
-            f"Cannot tell which runtime the launcher in {launcher.path} uses ({reason}). "
-            "Reinstall its apps from the hub first."
-        )
+        try:
+            used.append(_runtime_path(support, launcher))
+        except (OSError, ValueError) as error:
+            return used, (
+                f"Cannot tell which runtime the launcher in {launcher.path} uses ({error}). "
+                "Reinstall its apps from the hub first."
+            )
     return used, None
 
 
@@ -428,40 +417,6 @@ def _log_files(
     return resolved, groups, reports
 
 
-def _log_lock(directory: Path, base: str) -> int | None:
-    """The lock a launch holds on BASE (app/launch.py), or None while one does.
-
-    It is created when missing, as a launch would, so a launch that starts
-    now waits for this cleanup instead of writing to a removed file.
-    """
-    path = directory / (base + ".lock")
-    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
-    try:
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
-            raise ValueError(f"Unsafe lock file: {path}")
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError as error:
-            if error.errno in (errno.EAGAIN, errno.EACCES):
-                os.close(fd)
-                return None
-            raise
-    except BaseException:
-        try:
-            os.close(fd)
-        except OSError:
-            pass
-        raise
-    return fd
-
-
-def _file_entry(path: Path) -> Entry:
-    if uninstall._regular_file(path):
-        return uninstall._remove("logs", path)
-    return uninstall._keep("logs", path, "not a regular file")
-
-
 def clean_logs(directory: Path, report: typing.Callable[[str], None]) -> int:
     found = _log_files(directory)
     if found is None:
@@ -469,15 +424,22 @@ def clean_logs(directory: Path, report: typing.Callable[[str], None]) -> int:
     resolved, groups, reports = found
     done = 0
     for base, names in sorted(groups.items()):
-        fd = _log_lock(resolved, base)
-        if fd is None:
+        try:
+            # Created when missing, as a launch would: one that starts now waits for
+            # this cleanup instead of writing to a removed file.
+            fd = operation_guard._acquire(resolved / f"{base}.lock", BUSY)
+        except operation_guard.Busy:
             report(f"Kept {resolved / base} (a game is writing it)")
             continue
         try:
-            done += uninstall.remove([_file_entry(resolved / name) for name in names], report)
+            done += uninstall.remove(
+                [uninstall.file_entry("logs", resolved / name) for name in names], report
+            )
         finally:
             os.close(fd)
-    done += uninstall.remove([_file_entry(resolved / name) for name in reports], report)
+    done += uninstall.remove(
+        [uninstall.file_entry("logs", resolved / name) for name in reports], report
+    )
     return done
 
 
@@ -535,20 +497,7 @@ def _lock(where: Locations, entries, found) -> list[int]:
 def _limits(
     where: Locations, entries: typing.Sequence[registry.Title], kept: typing.Sequence[Path]
 ) -> uninstall.Limits:
-    protected = [
-        where.home,
-        where.data,
-        where.data / "games",
-        hub_paths.saves_dir(where.home),
-        where.support,
-        where.support / "runtime",
-        where.support / "launchers",
-        where.support / "icons",
-        where.cache,
-        where.cache / "games",
-        where.logs,
-        *kept,
-    ]
+    protected = [*uninstall.managed_folders(where.home, where.support, where.cache), *kept]
     for title in entries:
         root = hub_paths.title_root(title.id, where.home)
         protected += [root, root / "prefix", hub_paths.default_userdata(title.id, where.home)]
@@ -660,13 +609,7 @@ def main(argv: list[str] | None = None) -> int:
     except operation_guard.Busy:
         print(f"error: {BUSY}", file=sys.stderr)
         return operation_guard.EXIT_BUSY
-    except (
-        OSError,
-        ValueError,
-        RuntimeError,
-        registry.RegistryError,
-        project_version.VersionError,
-    ) as error:
+    except (OSError, ValueError, RuntimeError, registry.RegistryError) as error:
         message = str(error)
         shown = message if uninstall._printable(message) else repr(message)
         print(f"error: {shown}", file=sys.stderr)

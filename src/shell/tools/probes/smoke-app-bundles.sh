@@ -3,24 +3,13 @@
 # in WINE_APP_BUNDLES (so the Dock shows the bundle's name), for 32-bit and 64-bit
 # programs, and that a bundle whose loader is a different file is never used.
 set -euo pipefail
-SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
-PROJECT_DIR="$(CDPATH='' cd -- "${SCRIPT_DIR}/../../../.." && pwd)"
-# shellcheck source=src/shell/lib/common.sh
-. "${PROJECT_DIR}/src/shell/lib/common.sh"
-
-check_python
-for architecture in i686 x86_64; do
-  compiler="${architecture}-w64-mingw32-gcc"
-  have "$compiler" || die "Missing $compiler. Install mingw-w64 to build smoke probes."
-done
-wine_bin="$(wine_binary)" || die "Wine is not installed."
-test -f "${TRACKMANIA_MAC_PREFIX}/system.reg" || die "Wine prefix is missing. Run make install first."
+# shellcheck source=src/shell/tools/probes/setup.sh
+. "$(dirname -- "$0")/setup.sh"
+probe_setup app-bundles i686 x86_64
+configure_translation
 loader_dir="$(dirname -- "$wine_bin")/../lib/wine/x86_64-unix"
 test -x "${loader_dir}/wine" || die "Wine loader is missing: ${loader_dir}/wine"
 loader="$(CDPATH='' cd -P -- "$loader_dir" && pwd -P)/wine"
-configure_translation
-probe_dir="$(mktemp -d "${TMPDIR:-/tmp}/trackmania-mac-app-bundles.XXXXXX")"
-trap 'rm -rf "$probe_dir"' EXIT
 
 # "parent" starts dockchild.exe from its own folder, with a command line that
 # does not name it, and waits for it; otherwise sleep long enough to be seen.

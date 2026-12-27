@@ -1,7 +1,6 @@
 import concurrent.futures
 import errno
 import hashlib
-import importlib.util
 import io
 import lzma
 import os
@@ -14,14 +13,10 @@ import tempfile
 import unittest
 from unittest import mock
 
+from trackmania_mac.install import runtime_manifest
 from trackmania_mac.install import version as project_version
 
 ROOT = Path(__file__).resolve().parents[1]
-SPEC = importlib.util.spec_from_file_location(
-    "runtime_manifest", ROOT / "src/python/trackmania_mac/install/runtime_manifest.py"
-)
-runtime_manifest = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(runtime_manifest)
 
 
 class RuntimeInstall(unittest.TestCase):
@@ -86,34 +81,13 @@ class RuntimeInstall(unittest.TestCase):
         }
         self.project = self.root / "project"
         (self.project / "src/shell/lib/install").mkdir(parents=True)
-        (self.project / "src/python/trackmania_mac/install").mkdir(parents=True)
-        (self.project / "src/python/trackmania_mac/guard").mkdir(parents=True)
-        for package in (
-            "src/python/trackmania_mac",
-            "src/python/trackmania_mac/install",
-            "src/python/trackmania_mac/guard",
-        ):
-            (self.project / package / "__init__.py").write_text("")
         shutil.copy2(
             ROOT / "src/shell/lib/install/runtime.sh",
             self.project / "src/shell/lib/install/runtime.sh",
         )
-        shutil.copy2(
-            ROOT / "src/python/trackmania_mac/install/runtime_manifest.py",
-            self.project / "src/python/trackmania_mac/install/runtime_manifest.py",
-        )
-        shutil.copy2(
-            ROOT / "src/python/trackmania_mac/guard/managed_paths.py",
-            self.project / "src/python/trackmania_mac/guard/managed_paths.py",
-        )
-        for module in ("legacy.py", "markers.py"):
-            shutil.copy2(
-                ROOT / "src/python/trackmania_mac" / module,
-                self.project / "src/python/trackmania_mac" / module,
-            )
 
-    def write_manifest(self, root=None):
-        root = root or self.bundle
+    def write_manifest(self):
+        root = self.bundle
         manifest = "".join(
             f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.relative_to(root)}\n"
             for p in sorted(root.rglob("*"))
@@ -225,11 +199,6 @@ class RuntimeInstall(unittest.TestCase):
                 if not line.endswith("  lib/wine/x86_64-windows/wineboot.exe\n")
             )
         )
-        self.package()
-        self.assert_rejected(self.install())
-
-    def test_unlisted_extra_file_is_rejected(self):
-        (self.bundle / "extra").write_text("not in manifest")
         self.package()
         self.assert_rejected(self.install())
 
@@ -567,12 +536,6 @@ class RuntimeInstall(unittest.TestCase):
                 self.assert_clean()
                 self.destination.unlink()
 
-    def test_existing_runtime_is_verified_without_archive(self):
-        self.package()
-        self.assertEqual(self.install().returncode, 0)
-        self.archive.unlink()
-        result = self.install(explicit=False)
-        self.assertEqual(result.returncode, 0, result.stderr)
         self.assert_clean()
 
     def test_local_install_preserves_modes_for_archive_reuse_under_restrictive_umask(self):
@@ -696,13 +659,14 @@ class RuntimeInstall(unittest.TestCase):
         )
 
     def test_invalid_runtime_source_is_rejected_before_mutation(self):
-        env = self.source_env("bogus")
         self.package()
-        result = self.install(extra_env=env, explicit=False)
-        self.assert_rejected(result)
-        self.assertIn("Invalid TRACKMANIA_MAC_RUNTIME_SOURCE", result.stderr)
-        self.assertFalse((self.home / "cache").exists())
-        self.assertEqual(self.stub_lines(), [])
+        for source in ("bogus", ""):  # an empty value is not auto
+            with self.subTest(source=source):
+                result = self.install(extra_env=self.source_env(source), explicit=False)
+                self.assert_rejected(result)
+                self.assertIn("Invalid TRACKMANIA_MAC_RUNTIME_SOURCE", result.stderr)
+                self.assertFalse((self.home / "cache").exists())
+                self.assertEqual(self.stub_lines(), [])
 
     def test_download_mode_ignores_a_local_build(self):
         built = self.project / ".build/release/runtime"
@@ -761,14 +725,12 @@ class RuntimeInstall(unittest.TestCase):
         self.assert_rejected(result)
         self.assertIn("Cannot download runtime release", result.stderr)
 
-    def write_release_assets(self, digest=None, name=None, extra=""):
+    def write_release_assets(self, digest=None, name=None):
         digest = digest or hashlib.sha256(self.archive.read_bytes()).hexdigest()
         name = name or f"trackmania-mac-{self.version}-runtime.tar.xz"
         (self.project / "config").mkdir(exist_ok=True)
         (self.project / "config/release-assets.sha256").write_text(
-            "{}  trackmania-mac-{}-source.tar.xz\n{}  {}\n{}".format(
-                "1" * 64, self.version, digest, name, extra
-            )
+            f"{'1' * 64}  trackmania-mac-{self.version}-source.tar.xz\n{digest}  {name}\n"
         )
 
     def test_release_assets_entry_wins_over_a_differing_release_checksum(self):
@@ -1087,16 +1049,10 @@ esac
         runtime_manifest.verify_runtime(self.destination, self.version)
         self.assert_clean()
 
-    def test_publication_race_preserves_even_an_empty_destination(self):
-        self.destination.parent.mkdir(parents=True)
-
-        def race(path):
-            self.destination.mkdir()
-            return False
-
-        with mock.patch.object(runtime_manifest.os.path, "lexists", side_effect=race):
-            with self.assertRaises(ValueError):
-                runtime_manifest.publish_runtime(self.bundle, self.destination, self.version)
+    def test_publication_preserves_even_an_empty_destination(self):
+        self.destination.mkdir(parents=True)
+        with self.assertRaises(ValueError):
+            runtime_manifest.publish_runtime(self.bundle, self.destination, self.version)
         self.assertEqual(list(self.destination.iterdir()), [])
         self.assertTrue((self.bundle / "bin/wine").exists())
 

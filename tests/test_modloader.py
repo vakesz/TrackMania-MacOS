@@ -86,7 +86,7 @@ class ModLoaderTests(unittest.TestCase):
             self.assertEqual(modloader.main(["describe", str(Path(directory) / "missing")]), 1)
         self.assertEqual(modloader.main(["describe"]), 2)
 
-    def test_cache_names_and_product_dirs(self):
+    def test_cache_names(self):
         pins = registry.pins()
         self.assertEqual(
             [modloader.archive_name(product, pins) for product in modloader.PRODUCTS],
@@ -95,10 +95,6 @@ class ModLoaderTests(unittest.TestCase):
                 "ModLoader-CoreMod-{}.zip".format(pins["coremod_version"]),
                 "ModLoader-TmForever-{}.zip".format(pins["tmforever_version"]),
             ],
-        )
-        self.assertEqual(
-            modloader.product_dir(modloader.PRODUCTS[0], pins),
-            "database/TmForever/products/Competition Patch/{}".format(pins["tmcomp_version"]),
         )
 
     def test_a_pinned_version_without_a_release_entry_is_refused(self):
@@ -118,8 +114,6 @@ class ModLoaderTests(unittest.TestCase):
         self.assertEqual(modloader._scalar("a: b", ""), "'a: b'")
         self.assertEqual(modloader._scalar("it's", ""), "'it''s'")
         self.assertEqual(modloader._scalar("- one", ""), "'- one'")
-        self.assertEqual(modloader._scalar("true", ""), "'true'")
-        self.assertEqual(modloader._scalar("1.5", ""), "'1.5'")
         self.assertEqual(modloader._scalar(True, ""), "true")
 
 

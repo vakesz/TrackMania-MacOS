@@ -54,8 +54,7 @@ class Server(ThreadingHTTPServer):
     daemon_threads = True
     connections = 0
     context: ssl.SSLContext  # assigned by serve() before the first request
-    # When a list, each completed handshake appends (TLS version, cipher name).
-    handshakes: "list | None" = None
+    handshakes: list  # (TLS version, cipher name) of each completed handshake
 
     def server_bind(self):
         # HTTPServer.server_bind reverse-resolves the host with getfqdn, which
@@ -70,8 +69,7 @@ class Server(ThreadingHTTPServer):
         try:
             secured = self.context.wrap_socket(connection, server_side=True)
             self.connections += 1
-            if self.handshakes is not None:
-                self.handshakes.append((secured.version(), (secured.cipher() or ("",))[0]))
+            self.handshakes.append((secured.version(), (secured.cipher() or ("",))[0]))
             secured.test_id = self.connections  # type: ignore[attr-defined]  # read back by Handler
             return secured, address
         except (OSError, ValueError) as error:
@@ -84,6 +82,21 @@ class Server(ThreadingHTTPServer):
         print("warning: TLS test server dropped a connection", file=sys.stderr)
 
 
+def _start(cleanup, context):
+    """A running loopback server with CONTEXT; CLEANUP stops it."""
+    server = Server(("127.0.0.1", 0), Handler)
+    cleanup.callback(server.server_close)
+    server.context = context
+    server.handshakes = []
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True
+    )
+    thread.start()
+    cleanup.callback(thread.join)
+    cleanup.callback(server.shutdown)
+    return server
+
+
 @contextmanager
 def serve(fixtures=FIXTURES):
     """Yield case URLs only after all servers are listening; close on any exit."""
@@ -93,15 +106,7 @@ def serve(fixtures=FIXTURES):
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             context.minimum_version = ssl.TLSVersion.TLSv1_2
             context.load_cert_chain(str(fixtures / (name + ".pem")), str(fixtures / "server.key"))
-            server = Server(("127.0.0.1", 0), Handler)
-            cleanup.callback(server.server_close)
-            server.context = context
-            thread = threading.Thread(
-                target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True
-            )
-            thread.start()
-            cleanup.callback(thread.join)
-            cleanup.callback(server.shutdown)
+            server = _start(cleanup, context)
             urls[name] = f"https://127.0.0.1:{server.server_port}/"
         yield urls
 
@@ -135,19 +140,9 @@ def serve_legacy_tls10(fixtures=FIXTURES):
     can assert what the client actually spoke.
     """
     context = legacy_tls10_context(fixtures)
-    handshakes: list = []
     with ExitStack() as cleanup:
-        server = Server(("127.0.0.1", 0), Handler)
-        cleanup.callback(server.server_close)
-        server.context = context
-        server.handshakes = handshakes
-        thread = threading.Thread(
-            target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True
-        )
-        thread.start()
-        cleanup.callback(thread.join)
-        cleanup.callback(server.shutdown)
-        yield f"https://127.0.0.1:{server.server_port}/", handshakes
+        server = _start(cleanup, context)
+        yield f"https://127.0.0.1:{server.server_port}/", server.handshakes
 
 
 def generate_fixtures(destination):
@@ -308,25 +303,16 @@ subjectAltName = IP:127.0.0.1,DNS:127.0.0.1
             "-out", "legacy-self-signed.pem", "-extensions", "legacy",
             "-startdate", "20200101000000Z", "-enddate", "20210101000000Z",
         )  # fmt: skip
-        # Publish only after openssl succeeded, replacing each file atomically,
-        # so a failed regeneration leaves the existing fixtures untouched
-        # instead of mixing half old and half new files.
+        # Written only after openssl succeeded, so a failure there leaves the fixtures alone.
         destination.mkdir(parents=True, exist_ok=True)
-        try:
-            for name in (
-                "ca.pem",
-                "untrusted-ca.pem",
-                "server.key",
-                "legacy-self-signed.pem",
-                *(case + ".pem" for case in CASES),
-            ):
-                staging = destination / (name + ".partial")
-                staging.write_bytes((work / name).read_bytes())
-                staging.replace(destination / name)
-        except BaseException:
-            for leftover in destination.glob("*.partial"):
-                leftover.unlink(missing_ok=True)
-            raise
+        for name in (
+            "ca.pem",
+            "untrusted-ca.pem",
+            "server.key",
+            "legacy-self-signed.pem",
+            *(case + ".pem" for case in CASES),
+        ):
+            (destination / name).write_bytes((work / name).read_bytes())
 
 
 def main():

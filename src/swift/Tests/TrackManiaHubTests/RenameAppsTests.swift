@@ -29,6 +29,11 @@ final class RenameAppsTests: XCTestCase {
         XCTAssertEqual(draft.preview, "Applications will show “Forever”.")
     }
 
+    func testDraftCarriesTheBackendWarning() {
+        let names = HubAppNames(name: "TMU", defaultName: "D", reason: "The recorded app name is not valid")
+        XCTAssertEqual(RenameAppsDraft(names).warning, "The recorded app name is not valid")
+    }
+
     func testRenameAppsLock() {
         let free = HubTitle(id: "a", name: "A", appNames: names())
         XCTAssertNil(free.renameAppsLock)
@@ -57,8 +62,7 @@ final class RenameAppsTests: XCTestCase {
               {"id":"d","name":"D","appNames":{"name":5}}]}
             """.utf8))
         XCTAssertEqual(snapshot.titles[0].appNames, HubAppNames(
-            name: "TMU", defaultName: "TrackMania United Forever", custom: true,
-            game: "TMU.app"))
+            name: "TMU", defaultName: "TrackMania United Forever", custom: true))
         XCTAssertNil(snapshot.titles[1].appNames)
         XCTAssertNil(snapshot.titles[2].appNames)
         XCTAssertNil(snapshot.titles[3].appNames)

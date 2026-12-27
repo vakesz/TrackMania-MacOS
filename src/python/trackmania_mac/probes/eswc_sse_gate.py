@@ -156,14 +156,14 @@ def main() -> int:
     parser.add_argument("--calls", type=int, default=3000, help="calls per run")
     parser.add_argument("--time", action="store_true", help="report ns per particle")
     args = parser.parse_args()
-    wine, prefix, installed, game = x87_wine.settings()
+    wine, prefix, installed, game = x87_wine.settings(TITLE_ID)
     title = registry.get(TITLE_ID)
     if not (game / title.game_exe).is_file():
         raise SystemExit(f"The game is not installed in {game}. Run make install first.")
     # The harness calls fixed addresses in this exact build.
     if hashlib.sha256((game / title.game_exe).read_bytes()).hexdigest() != title.game_exe_sha256:
         raise SystemExit(f"{game / title.game_exe} is not the pinned, patched build. Run install.")
-    game_exe = f"C:\\Program Files (x86)\\{title.game_dir_name}\\{title.game_exe}"
+    game_exe = x87_wine.game_exe_windows(title)
     translators = [(x87_wine.STOCK, x87_wine.STOCK)]
     translators += [x87_wine.parse_sidecar(arg) for arg in args.sidecar] or [
         ("installed", installed)

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import shutil
@@ -15,6 +14,7 @@ from pathlib import Path
 
 from hang_guard import SUBPROCESS_TIMEOUT
 from trackmania_mac.build import runtime_builder
+from trackmania_mac.install.hashing import sha256_file
 
 ROOT = Path(__file__).resolve().parents[1]
 PATCHES = ROOT / "patches"
@@ -38,13 +38,6 @@ class DxvkComponentTests(unittest.TestCase):
         self.assertEqual(
             (PATCHES / "dxvk-x32" / x32[0]).read_bytes(),
             (PATCHES / "dxvk-x64" / x32[0]).read_bytes(),
-        )
-
-    def test_the_stand_in_shader_source_sits_beside_its_patch(self):
-        self.assertTrue((PATCHES / "dxvk-x64/standin-shaders.c").is_file())
-        self.assertIn(
-            "patches/dxvk-x64/standin-shaders.c",
-            next((PATCHES / "dxvk-x64").glob("0003-*.patch")).read_text(),
         )
 
 
@@ -203,11 +196,7 @@ def _fetch_archive(name, spec, folder):
             spec["url"],
         ]
     )
-    digest = hashlib.sha256()
-    with archive.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1 << 20), b""):
-            digest.update(chunk)
-    if digest.hexdigest() != spec["sha256"]:
+    if sha256_file(archive) != spec["sha256"]:
         raise AssertionError(f"SHA-256 verification failed for {name}")
     dest = folder / name
     dest.mkdir()

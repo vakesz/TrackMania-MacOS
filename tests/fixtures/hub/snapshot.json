@@ -64,7 +64,6 @@
         "game": "/Users/me/Applications/TrackMania Original.app"
       },
       "cdKeyHelp": null,
-      "engine": "tmf-classic",
       "error": null,
       "icon": "/repo/assets/titles/tm-original.svg",
       "iconSource": "bundled",
@@ -73,7 +72,6 @@
         "About 24,700 community tracks"
       ],
       "installNotice": null,
-      "installerNote": null,
       "kind": "archive",
       "launchOptions": null,
       "launcher": null,
@@ -155,7 +153,6 @@
         "game": "/Users/me/Applications/TrackMania Sunrise eXtreme.app"
       },
       "cdKeyHelp": null,
-      "engine": "tmf-classic",
       "error": null,
       "icon": "/repo/assets/titles/tm-sunrise-extreme.svg",
       "iconSource": "bundled",
@@ -166,7 +163,6 @@
         "About 9,000 community tracks"
       ],
       "installNotice": null,
-      "installerNote": null,
       "kind": "disk-image",
       "launchOptions": null,
       "launcher": null,
@@ -245,7 +241,6 @@
         "game": "/Users/me/Applications/TrackMania Nations ESWC.app"
       },
       "cdKeyHelp": null,
-      "engine": "tmf-classic",
       "error": null,
       "icon": "/repo/assets/titles/tmn-eswc.svg",
       "iconSource": "bundled",
@@ -254,7 +249,6 @@
         "Official patch 1.8.0"
       ],
       "installNotice": null,
-      "installerNote": null,
       "kind": "online",
       "launchOptions": null,
       "launcher": null,
@@ -345,7 +339,6 @@
         "game": "/Users/me/Applications/TrackMania Nations Forever.app"
       },
       "cdKeyHelp": null,
-      "engine": "tmf-classic",
       "error": null,
       "icon": "/repo/assets/titles/tmnf.svg",
       "iconSource": "bundled",
@@ -355,7 +348,6 @@
         "CoreMod 1.0.12"
       ],
       "installNotice": null,
-      "installerNote": null,
       "kind": "online",
       "launchOptions": {
         "audio": "on",
@@ -381,7 +373,7 @@
         "userdata": "/Users/me/Library/TrackManiaMacOS/saves/tmnf"
       },
       "name": "TrackMania Nations Forever",
-      "notes": "Free download from Nadeo CDN. Reference implementation; this registry is the authority for title paths and names.",
+      "notes": "Free download from Nadeo.",
       "openplanet": null,
       "releaseDate": "2008-04-16",
       "removal": {
@@ -460,7 +452,6 @@
         "game": "/Users/me/Applications/TrackMania United Forever.app"
       },
       "cdKeyHelp": "https://github.com/vakesz/TrackMania-MacOS/blob/main/docs/tmuf-cd-key.md",
-      "engine": "tmf-classic",
       "error": null,
       "icon": "/repo/assets/titles/tmu.svg",
       "iconSource": "bundled",
@@ -470,7 +461,6 @@
         "CoreMod 1.0.12"
       ],
       "installNotice": null,
-      "installerNote": null,
       "kind": "online-retail",
       "launchOptions": null,
       "launcher": null,
@@ -546,14 +536,12 @@
         "game": "/Users/me/Applications/TrackMania 2 Canyon.app"
       },
       "cdKeyHelp": null,
-      "engine": "maniaplanet",
       "error": null,
       "icon": "/repo/assets/titles/tm-canyon.svg",
       "iconSource": "bundled",
       "id": "tm-canyon",
       "includes": [],
       "installNotice": null,
-      "installerNote": null,
       "kind": "online-trial",
       "launchOptions": null,
       "launcher": null,
@@ -566,7 +554,7 @@
         "userdata": "/Users/me/Library/TrackManiaMacOS/saves/tm-canyon"
       },
       "name": "TrackMania 2 Canyon",
-      "notes": "Official ManiaPlanet trial installer (includes the Canyon environment trial). ManiaPlanet engine is a separate Wine/DX qualification from TMNF; DX11 support is unfinished.",
+      "notes": "Official ManiaPlanet trial installer, which includes the Canyon environment trial. The game is not expected to run yet, because DirectX 11 support for it is unfinished.",
       "openplanet": null,
       "releaseDate": "2011-09-14",
       "removal": {
@@ -629,14 +617,12 @@
         "game": "/Users/me/Applications/TrackMania 2 Stadium.app"
       },
       "cdKeyHelp": null,
-      "engine": "maniaplanet",
       "error": null,
       "icon": "/repo/assets/titles/tm-stadium.svg",
       "iconSource": "bundled",
       "id": "tm-stadium",
       "includes": [],
       "installNotice": null,
-      "installerNote": null,
       "kind": "online-trial",
       "launchOptions": null,
       "launcher": null,
@@ -649,7 +635,7 @@
         "userdata": "/Users/me/Library/TrackManiaMacOS/saves/tm-stadium"
       },
       "name": "TrackMania 2 Stadium",
-      "notes": "Official ManiaPlanet trial installer. The Stadium environment is picked or bought inside ManiaPlanet. ManiaPlanet engine is a separate Wine/DX qualification from TMNF; DX11 support is unfinished.",
+      "notes": "Official ManiaPlanet trial installer. The Stadium environment is picked or bought inside ManiaPlanet. The game is not expected to run yet, because DirectX 11 support for it is unfinished.",
       "openplanet": null,
       "releaseDate": "2013-02-27",
       "removal": {
@@ -712,14 +698,12 @@
         "game": "/Users/me/Applications/TrackMania 2 Valley.app"
       },
       "cdKeyHelp": null,
-      "engine": "maniaplanet",
       "error": null,
       "icon": "/repo/assets/titles/tm-valley.svg",
       "iconSource": "bundled",
       "id": "tm-valley",
       "includes": [],
       "installNotice": null,
-      "installerNote": null,
       "kind": "online-trial",
       "launchOptions": null,
       "launcher": null,
@@ -732,7 +716,7 @@
         "userdata": "/Users/me/Library/TrackManiaMacOS/saves/tm-valley"
       },
       "name": "TrackMania 2 Valley",
-      "notes": "Official ManiaPlanet trial installer. The Valley environment is picked or bought inside ManiaPlanet. ManiaPlanet engine is a separate Wine/DX qualification from TMNF; DX11 support is unfinished.",
+      "notes": "Official ManiaPlanet trial installer. The Valley environment is picked or bought inside ManiaPlanet. The game is not expected to run yet, because DirectX 11 support for it is unfinished.",
       "openplanet": null,
       "releaseDate": "2013-07-04",
       "removal": {
@@ -795,14 +779,12 @@
         "game": "/Users/me/Applications/TrackMania Turbo.app"
       },
       "cdKeyHelp": null,
-      "engine": "turbo",
       "error": null,
       "icon": "/repo/assets/titles/tm-turbo.svg",
       "iconSource": "bundled",
       "id": "tm-turbo",
       "includes": [],
       "installNotice": null,
-      "installerNote": null,
       "kind": "steam-copy",
       "launchOptions": null,
       "launcher": null,
@@ -815,7 +797,7 @@
         "userdata": "/Users/me/Library/TrackManiaMacOS/saves/tm-turbo"
       },
       "name": "TrackMania Turbo",
-      "notes": "Copy game files from an existing TrackMania Turbo Steam install (pick its steamapps/common/TrackMania Turbo folder). The game is 64-bit Steam DRM; expect extra qualification before it plays under the 32-bit runtime.",
+      "notes": "Copy game files from an existing TrackMania Turbo Steam install (pick its steamapps/common/TrackMania Turbo folder). The game is 64-bit and uses Steam's copy protection, so it is not expected to run yet.",
       "openplanet": null,
       "releaseDate": "2016-03-24",
       "removal": {
@@ -878,14 +860,12 @@
         "game": "/Users/me/Applications/TrackMania 2 Lagoon.app"
       },
       "cdKeyHelp": null,
-      "engine": "maniaplanet",
       "error": null,
       "icon": "/repo/assets/titles/tm-lagoon.svg",
       "iconSource": "bundled",
       "id": "tm-lagoon",
       "includes": [],
       "installNotice": null,
-      "installerNote": null,
       "kind": "online-trial",
       "launchOptions": null,
       "launcher": null,
@@ -898,7 +878,7 @@
         "userdata": "/Users/me/Library/TrackManiaMacOS/saves/tm-lagoon"
       },
       "name": "TrackMania 2 Lagoon",
-      "notes": "Official ManiaPlanet trial installer. The Lagoon environment is picked or bought inside ManiaPlanet. ManiaPlanet engine is a separate Wine/DX qualification from TMNF; DX11 support is unfinished.",
+      "notes": "Official ManiaPlanet trial installer. The Lagoon environment is picked or bought inside ManiaPlanet. The game is not expected to run yet, because DirectX 11 support for it is unfinished.",
       "openplanet": null,
       "releaseDate": "2017-05-23",
       "removal": {
@@ -969,7 +949,6 @@
         "game": "/Users/me/Applications/Trackmania (2020).app"
       },
       "cdKeyHelp": null,
-      "engine": "ubiservices",
       "error": null,
       "icon": "/repo/assets/titles/tm-2020.svg",
       "iconSource": "bundled",
@@ -981,7 +960,6 @@
         "text": "Ubisoft's sign-in page turns Wine away unless the browser inside Ubisoft Connect reports a known graphics card, so it reports an AMD Radeon RX 6800 XT (the MetalSharp workaround). Only Connect's browser sees it; the game uses your Mac's graphics. Reporting hardware you don't have is your decision and at your own risk, including any risk to your Ubisoft account.",
         "url": "https://github.com/vakesz/TrackMania-MacOS/blob/main/docs/tm-2020.md#about-the-sign-in"
       },
-      "installerNote": null,
       "kind": "ubisoft-connect",
       "launchOptions": null,
       "launcher": null,
@@ -1041,14 +1019,12 @@
         "game": ""
       },
       "cdKeyHelp": null,
-      "engine": null,
       "error": "/Users/me/titles/broken.json: missing fields: name, short_name, engine, installer, status, release_date, app_name, bundle_id_game, game_dir_name, game_exe, launcher_exe, user_subdir, save_dirs, needs_tmloader, requires_serial",
       "icon": null,
       "iconSource": null,
       "id": "broken",
       "includes": [],
       "installNotice": null,
-      "installerNote": null,
       "kind": null,
       "launchOptions": null,
       "launcher": null,

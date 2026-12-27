@@ -385,6 +385,14 @@ class GameSavesTests(unittest.TestCase):
         (self.game / "GameData").unlink()
         (self.game / "GameData").symlink_to("../../users/player/AppData/TMN")
         self.assertEqual(game_saves.saves_left(prefix, self.title), hidden / "Profiles")
+        # So does a link that spells the prefix in another case.
+        respelled = self.base / "PREFIX" / hidden.relative_to(prefix)
+        if respelled.is_dir():
+            (self.game / "GameData").unlink()
+            (self.game / "GameData").symlink_to(respelled)
+            left = game_saves.saves_left(prefix, self.title)
+            self.assertIsNotNone(left)
+            self.assertTrue(os.path.samefile(left, hidden / "Profiles"))
 
     def test_saves_left_skips_links_out_of_the_prefix_and_nowhere(self):
         prefix = self.base / "prefix"

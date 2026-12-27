@@ -76,21 +76,12 @@ def _install_dir_value(registry: pathlib.Path, game_id: int) -> str | None:
 
     ValueError when the file is there but cannot be read as a Wine registry.
     """
-    text = managed_paths._registry_text(registry)
     section = _INSTALLS_KEY + str(game_id)
     # The section's header as Wine writes it, in any letter case.
     header = "[" + section.replace("\\", "\\\\") + "]"
-    lines: list[str] = []
-    for line in text.split("\n"):
-        line = line.rstrip("\r")
-        # A long hex value continues on the next line after a trailing backslash.
-        if lines and lines[-1].endswith("\\") and not lines[-1].startswith(("[", "#")):
-            lines[-1] = lines[-1][:-1] + line.strip()
-        else:
-            lines.append(line)
     inside = False
     found = None
-    for line in lines:
+    for line in managed_paths._registry_lines(managed_paths._registry_text(registry)):
         line = line.strip()
         if line.startswith("["):
             # Unescaping each of the thousands of headers is slow. A terminated

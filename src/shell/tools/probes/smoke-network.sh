@@ -2,9 +2,9 @@
 set -euo pipefail
 arguments=("$@")
 if test "${1:-}" = --async; then shift; fi
-if test "$#" -ne 0; then
+if test "${#arguments[@]}" -ne 0; then
   if test "$#" -ne 4 || test "$1" != --local; then
-    printf '%s\n' 'Usage: smoke-network.sh [--async] [--local CONTROL_URL CASE_URL valid|untrusted|expired|hostname]' >&2
+    printf '%s\n' 'Usage: smoke-network.sh [[--async] --local CONTROL_URL CASE_URL valid|untrusted|expired|hostname]' >&2
     exit 2
   fi
   case "$4" in valid|untrusted|expired|hostname) ;; *) printf '%s\n' 'Unknown TLS expectation.' >&2; exit 2 ;; esac

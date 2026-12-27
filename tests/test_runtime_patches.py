@@ -13,6 +13,7 @@ import time
 import unittest
 from pathlib import Path
 
+from hang_guard import SUBPROCESS_TIMEOUT
 from trackmania_mac.build import runtime_builder
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -73,6 +74,14 @@ class OffSwitchTests(unittest.TestCase):
         self.assertNotIn(switch, (ROOT / "src/shell/lib/common.sh").read_text())
 
 
+class DeferredCompileTests(unittest.TestCase):
+    def test_play_sets_the_variable_that_the_moltenvk_patch_reads(self):
+        (patch,) = (PATCHES / "moltenvk").glob("0003-*.patch")
+        self.assertIn('mvkGetEnvVarNumber("MVK_DEFER_PIPELINE_COMPILES", 0)', patch.read_text())
+        play = (ROOT / "src/shell/lib/commands/play.sh").read_text()
+        self.assertIn('"MVK_DEFER_PIPELINE_COMPILES=${MVK_DEFER_PIPELINE_COMPILES:-1}"', play)
+
+
 MINGW = {arch: shutil.which(f"{arch}-w64-mingw32-gcc") for arch in ("i686", "x86_64")}
 
 
@@ -94,6 +103,7 @@ class ProbeCompileTests(unittest.TestCase):
                 capture_output=True,
                 text=True,
                 check=False,
+                timeout=SUBPROCESS_TIMEOUT,
             )
         self.assertEqual(result.returncode, 0, result.stderr)
 
@@ -103,6 +113,7 @@ class ProbeCompileTests(unittest.TestCase):
             ("i686", "tests/message-wait.c", ()),
             ("x86_64", "tests/message-wait.c", ()),
             ("x86_64", "tests/vulkan-batch-draw.c", ("-ld3d11",)),
+            ("i686", "tests/d3d9-parallel-compile.c", ("-ld3d9",)),
             ("x86_64", "tests/font-faces.c", ("-lgdi32",)),
             ("i686", "tests/display-devices.c", ("-lopengl32", "-lgdi32")),
             ("x86_64", "tests/display-devices.c", ("-lopengl32", "-lgdi32")),

@@ -37,6 +37,7 @@ order to the exact revisions in `config/sources.json`.
 | DXVK 0003 (dxvk-x64 only) | Stand-in vertex shaders for two geometry shaders | No automated test; source in `patches/dxvk-x64/standin-shaders.c` |
 | DXVK 0004 (dxvk-x64 only) | Fetch descriptor sets in batches | No automated test; see [Trackmania (2020)](#trackmania-2020) |
 | MoltenVK 0001 | Reuse the dependency sources supplied in a source release | Source archive preparation |
+| MoltenVK 0003 | Let `MVK_DEFER_PIPELINE_COMPILES` compile new shaders on several cores while the frame that needs them waits (see [Parallel shader compiles](#parallel-shader-compiles)) | `tests/d3d9-parallel-compile.c` draws the same image with the switch on and off, in less time with it on (`smoke-parallel-compile.sh`) |
 | x87sidecar 0001 | Scoped PC24/PC53 arithmetic and float-store rounding within a binary64-backed implementation | Bit-exact numeric, allocator, host-state and interruption probes |
 | x87sidecar 0002 | Skip the scoped FPCR write when the guest rounds to nearest and the host FPCR already gives the same results | The same probes in all translator modes |
 | x87sidecar 0003 | Skip the f32 operand check for values loaded from a 32-bit float | The same probes in all translator modes |
@@ -305,6 +306,25 @@ These are API and timing checks, not proof of audible output or correct position
 mixing. Listen in game to verify those. x87sidecar runs
 with FMA contraction and fast rounding disabled. It uses cooperative attachment;
 no system Rosetta files, privileged service or debugger entitlement is needed.
+
+### Parallel shader compiles
+
+Applies to: every title that renders through D9VK. Trackmania (2020) keeps
+MoltenVK's own behaviour.
+
+The first race after an install or a macOS update needs dozens of shaders that
+macOS has not compiled before. D9VK asked for them one after the other, and
+MoltenVK's pipeline cache allowed only one compile at a time, so the first frame of
+the race froze for the sum of them. With MoltenVK 0003 up to six threads compile
+them. Drawing still waits for each shader, so the switch itself leaves nothing out
+of the picture.
+
+Play sets `MVK_DEFER_PIPELINE_COMPILES` to 1 for D9VK. A value you set yourself
+wins, and 0 gives the old behaviour. On an M1 Pro with macOS 27.3 that other work
+kept busy, with an empty Metal cache, the freeze in a Nations Forever race went from
+18.2 s to 2.5 s, 6.6 s to 1.8 s and 7.1 s to 1.6 s in three rounds. Loading the race
+before it takes as long as before, and so does everything once macOS has cached the
+shaders. A shader that Metal rejects is logged and its draws are skipped, as before.
 
 ### Competition Patch and CoreMod downloads
 

@@ -18,6 +18,8 @@ VALUES = (
     'it\'s a "test" $HOME `x` ; & | < > ( ) { } * ? ! [ ]',
     "trailing\\backslash",
     "café über",
+    "/Applications/TMU #1.app",
+    "/Applications/a~b.app",
     "",
     "1280x720",
 )
@@ -64,9 +66,10 @@ class WordValueTests(unittest.TestCase):
             "'single'",
             "$'\\101\\'\\\\'",
             "",
-            # Bash 3.2 leaves these bare; both decoders refuse them (fail closed).
             "a#b",
             "a~b",
+            "~",
+            "#a",
         ]
         for word in words:
             with self.subTest(word=word):
@@ -103,6 +106,41 @@ class ReadTests(unittest.TestCase):
         self.assertEqual(settings["TITLE"], "tmnf")
         self.assertEqual(settings["APP"], "/Applications/TrackMania Nations Forever.app")
         self.assertEqual(settings["WINDOW_SIZE"], "1280x720")
+
+    def test_an_app_path_the_shell_records_can_be_read_and_updated(self):
+        functions = "\n".join(
+            [
+                line
+                for line in WRAPPERS.read_text().splitlines()
+                if "LAUNCHER_SETTING_LINE='" in line
+            ]
+            + [
+                _function(WRAPPERS, name)
+                for name in (
+                    "shell_word_value",
+                    "launcher_config_settings",
+                    "launcher_config_dialect",
+                    "update_launcher_config",
+                )
+            ]
+        )
+        update = functions + '\npublish_file() { mv "$1" "$2"; }\nupdate_launcher_config "$@"'
+        for locale in ("C", "en_US.UTF-8"):
+            for name in ("TMU #1", "a~b", "\u65e5"):
+                with self.subTest(locale=locale, name=name):
+                    app = f"/Applications/{name}.app"
+                    self.write("TRACKMANIA_MAC_TITLE=tmu")
+                    word = shell('printf "%q" "$1"', app, locale=locale).stdout
+                    with self.path.open("ab") as stream:
+                        setting = b"TRACKMANIA_MAC_APP"
+                        stream.write(b'if test -z "${%s:-}"; then ' % setting)
+                        stream.write(b"export %s=%s; fi\n" % (setting, word))
+                    self.assertEqual(launcher_config.read(self.path)["APP"], app)
+                    for key, value in (("AUDIO", "off"), ("APP", app)):
+                        result = shell(update, str(self.path), key, value, locale=locale)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                    settings = launcher_config.read(self.path)
+                    self.assertEqual((settings["APP"], settings["AUDIO"]), (app, "off"))
 
     def test_an_earlier_releases_names_are_read_in_their_own_dialect(self):
         old = legacy.ENV_PREFIX

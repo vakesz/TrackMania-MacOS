@@ -24,6 +24,7 @@ from trackmania_mac.install import version as project_version
 from trackmania_mac.install.hashing import sha256_file
 from trackmania_mac.install.runtime_manifest import EXECUTABLES, REQUIRED_FILES, verify_runtime
 from hang_guard import SUBPROCESS_TIMEOUT
+from helpers import scratch_checkout
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -124,11 +125,7 @@ elif args and Path(args[0]).name == 'trackmania-mac-session.exe':
             "TMFOREVER_EXE_SHA256": "tmforever_exe_sha256",
             "COREMOD_DLL_SHA256": "coremod_dll_sha256",
         }
-        project = self.home / "fixture project"
-        project.mkdir()
-        for name in ("src", "config"):
-            shutil.copytree(ROOT / name, project / name)
-        shutil.copy2(ROOT / "pyproject.toml", project / "pyproject.toml")
+        project = scratch_checkout(self.home / "fixture project")
         result = self.shell(
             '. ./src/shell/lib/common.sh; printf "%s\\n" "$GAME_EXE" "$TMLOADER_EXE" '
             '"$TMCOMP_DLL" "$TMLOADER_GAME_EXE" "$TMLOADER_COREMOD_DLL"',
@@ -450,11 +447,7 @@ elif args and Path(args[0]).name == 'trackmania-mac-session.exe':
 
     def openal_fixture(self, archive_dll=b"fake OpenAL Soft library"):
         """A project copy pinned to fake Creative and OpenAL Soft payloads, archive cached."""
-        project = self.home / "openal project"
-        project.mkdir()
-        for name in ("src", "config"):
-            shutil.copytree(ROOT / name, project / name)
-        shutil.copy2(ROOT / "pyproject.toml", project / "pyproject.toml")
+        project = scratch_checkout(self.home / "openal project")
         result = self.shell(
             '. ./src/shell/lib/common.sh; printf "%s\\n" "$GAME_OPENAL" "$OPENAL_SOFT_ARCHIVE" '
             '"$OPENAL_SOFT_VERSION"',
@@ -618,11 +611,7 @@ elif args and Path(args[0]).name == 'trackmania-mac-session.exe':
 
         Every zip is already in the cache under its pinned name, so nothing is downloaded.
         """
-        project = self.home / "modloader project"
-        project.mkdir()
-        for name in ("src", "config"):
-            shutil.copytree(ROOT / name, project / name)
-        shutil.copy2(ROOT / "pyproject.toml", project / "pyproject.toml")
+        project = scratch_checkout(self.home / "modloader project")
         pins_file = project / "config/pins.json"
         pins = json.loads(pins_file.read_text())
         cache = self.home / "cache"

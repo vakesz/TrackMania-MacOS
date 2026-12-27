@@ -204,8 +204,6 @@ struct HubTitle: Decodable, Equatable, Identifiable {
     var link: HubLink?
     /// Where the "CD key required" notice links; nil when the title has no help page.
     var cdKeyHelp: URL?
-    /// Shown before the import file picker; nil when the title has none.
-    var installerNote: String?
     /// The game's own launcher the hub can open (`hub run TITLE launcher`); nil until the Game app is ready.
     var launcher: HubLauncher?
     /// Shown once before the install; nil when the title has none.
@@ -244,7 +242,7 @@ struct HubTitle: Decodable, Equatable, Identifiable {
 
 extension HubTitle {
     private enum CodingKeys: String, CodingKey {
-        case id, name, shortName, status, notes, link, cdKeyHelp, installerNote, kind, icon, error
+        case id, name, shortName, status, notes, link, cdKeyHelp, kind, icon, error
         case launcher, installNotice, openplanet
         case requiresSerial, sourceSize, trackPack, includes, locations, sessionActive, state, apps, removal, actions, launchOptions, appNames
     }
@@ -259,8 +257,6 @@ extension HubTitle {
         link = try? c.decodeIfPresent(HubLink.self, forKey: .link)
         cdKeyHelp = (try? c.decodeIfPresent(String.self, forKey: .cdKeyHelp)).flatMap { $0 }
             .flatMap(URL.init(string:)).flatMap { $0.scheme == "https" ? $0 : nil }
-        installerNote = (try? c.decodeIfPresent(String.self, forKey: .installerNote)).flatMap { $0 }
-            .flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
         launcher = try? c.decodeIfPresent(HubLauncher.self, forKey: .launcher)
         installNotice = try? c.decodeIfPresent(HubInstallNotice.self, forKey: .installNotice)
         openplanet = try? c.decodeIfPresent(HubOpenplanet.self, forKey: .openplanet)

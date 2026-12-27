@@ -124,22 +124,22 @@ def generate(format_name: str, settings: typing.Mapping[str, object]) -> bytes:
     return GENERATORS[format_name](settings)
 
 
-def _read_small_file(path: pathlib.Path) -> bytes | None:
-    """The bytes of a regular file of at most MAX_READ bytes, never through a symlink."""
+def read_small_file(path: pathlib.Path, limit: int = MAX_READ) -> bytes | None:
+    """The bytes of a regular file of at most LIMIT bytes, never through a symlink."""
     try:
         descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except OSError:
         return None
     try:
         info = os.fstat(descriptor)
-        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_READ:
+        if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
             return None
-        data = os.read(descriptor, MAX_READ + 1)
+        data = os.read(descriptor, limit + 1)
     except OSError:
         return None
     finally:
         os.close(descriptor)
-    return data if len(data) <= MAX_READ else None
+    return data if len(data) <= limit else None
 
 
 def install_key_present(path: pathlib.Path) -> bool:
@@ -148,7 +148,7 @@ def install_key_present(path: pathlib.Path) -> bool:
     The top-level chunks are walked by their byte lengths, so a value elsewhere
     can never pass for the key chunk. Anything unexpected counts as no key.
     """
-    data = _read_small_file(path)
+    data = read_small_file(path)
     if data is None or not data.startswith(TEXT_2006_HEADER):
         return False
     tokens = data[len(TEXT_2006_HEADER) :].split(b"\r\n")

@@ -162,13 +162,17 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual(controllers.prefix_problems(self.prefix), [])
 
     def test_registry_settings_that_take_controllers_away(self):
-        (self.prefix / "system.reg").write_text(SYSTEM_REG)
         (self.prefix / "user.reg").write_text(USER_REG)
-        problems = controllers.prefix_problems(self.prefix)
-        self.assertEqual(len(problems), 3, problems)
-        self.assertIn("DisableHidraw", problems[0])
-        self.assertIn("dinput8 with native,builtin", problems[1])
-        self.assertIn("xinput1_3 with nothing", problems[2])
+        for control_set in ("CurrentControlSet", "ControlSet001"):
+            with self.subTest(control_set):
+                (self.prefix / "system.reg").write_text(
+                    SYSTEM_REG.replace("CurrentControlSet", control_set)
+                )
+                problems = controllers.prefix_problems(self.prefix)
+                self.assertEqual(len(problems), 3, problems)
+                self.assertIn("DisableHidraw", problems[0])
+                self.assertIn("dinput8 with native,builtin", problems[1])
+                self.assertIn("xinput1_3 with nothing", problems[2])
 
     def test_doctor_lines(self):
         (self.game / "DInput8.dll").write_bytes(b"")

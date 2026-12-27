@@ -38,39 +38,17 @@ final class TrackPackTests: XCTestCase {
                        ["hub", "run", "tm-original", "import", "--source", source.path])
     }
 
-    func testKeyHelpAndInstallerNoteDecodeTolerantly() throws {
-        let full = try title(#"{"id":"t","cdKeyHelp":"https://example.test/key.md","installerNote":"Pick the disc."}"#)
+    func testKeyHelpDecodesTolerantly() throws {
+        let full = try title(#"{"id":"t","cdKeyHelp":"https://example.test/key.md"}"#)
         XCTAssertEqual(full.cdKeyHelp?.absoluteString, "https://example.test/key.md")
-        XCTAssertEqual(full.installerNote, "Pick the disc.")
         let absent = try title(#"{"id":"t"}"#)
         XCTAssertNil(absent.cdKeyHelp)
-        XCTAssertNil(absent.installerNote)
-        let nulls = try title(#"{"id":"t","cdKeyHelp":null,"installerNote":null}"#)
+        let nulls = try title(#"{"id":"t","cdKeyHelp":null}"#)
         XCTAssertNil(nulls.cdKeyHelp)
-        XCTAssertNil(nulls.installerNote)
-        let odd = try title(#"{"id":"t","cdKeyHelp":"http://example.test/key","installerNote":"  "}"#)
+        let odd = try title(#"{"id":"t","cdKeyHelp":"http://example.test/key"}"#)
         XCTAssertNil(odd.cdKeyHelp)
-        XCTAssertNil(odd.installerNote)
-        let wrong = try title(#"{"id":"t","cdKeyHelp":5,"installerNote":7}"#)
+        let wrong = try title(#"{"id":"t","cdKeyHelp":5}"#)
         XCTAssertNil(wrong.cdKeyHelp)
-        XCTAssertNil(wrong.installerNote)
-    }
-
-    func testImportShowsTheInstallerNoteFirstAndCancelStops() {
-        let model = HubViewModel(backend: nil)
-        var shown: [String] = []
-        var answer = false
-        model.confirmInstallerNote = { _, note in
-            shown.append(note)
-            return answer
-        }
-        XCTAssertTrue(model.shouldContinueImport(for: HubTitle(id: "a", name: "A")))
-        XCTAssertEqual(shown, [])
-        let noted = HubTitle(id: "b", name: "B", installerNote: "Pick the disc.")
-        XCTAssertFalse(model.shouldContinueImport(for: noted))
-        answer = true
-        XCTAssertTrue(model.shouldContinueImport(for: noted))
-        XCTAssertEqual(shown, ["Pick the disc.", "Pick the disc."])
     }
 
     func testImportAsksOnlyForATitleWithTrackPack() {

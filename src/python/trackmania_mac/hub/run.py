@@ -6,37 +6,11 @@ shared preferences (TRACKMANIA_MAC_APPS_DIR, TRACKMANIA_MAC_SUPPORT and TRACKMAN
 so does TRACKMANIA_MAC_TITLES_DIR: the registry directory applies to every consumer.
 TRACKMANIA_MAC_RUNTIME_SOURCE is the exception: only the explicit --runtime flag sets it.
 TRACKMANIA_MAC_RUNTIME_ARCHIVE and TRACKMANIA_MAC_RUNTIME_SHA256 are never inherited either.
-Only uninstall accepts --include-saves, which also removes the title's saves.
-Only set-defaults accepts --window-size, --audio, --x87, --resolution and
---frame-rate; it records them in the title's installed launcher (trackmania-mac
-defaults), which checks them. --resolution and --frame-rate need a launcher
-that applies them (launchOptions.presetsReady), and --resolution other than
-game needs a title whose settings file the hub can change (resolutionSupported).
-Only rename-apps accepts --app-name NAME or --reset-app-name, exactly one of
-them; it renames the title's installed apps (trackmania-mac rename-apps).
-Only import accepts --track-pack on|off, and only for a title with a track pack;
-it sets TRACKMANIA_MAC_TRACK_PACK, which is otherwise never inherited (off).
-install-download, offered instead of import for a disk-image or archive title
-that pins a copy of its disc image or game archive (source-download), takes no
-flags: it runs `trackmania-mac import --download` with the track pack on, since
-it installs everything.
-Only install accepts --openplanet on|off, and only for a title that offers
-Openplanet; it sets TRACKMANIA_MAC_OPENPLANET, which is otherwise never inherited
-(omitted, install keeps the recorded choice; on for a first install).
-For a Ubisoft Connect title, `openplanet` runs `trackmania-mac openplanet`
-(install Openplanet's latest build now) and `check-download` runs
-`trackmania-mac check-download`; neither takes flags. Such a title has no
-launch defaults or app names here, so set-defaults and rename-apps refuse it.
-`launcher` opens the title's own launcher (its graphics settings program, or
-Ubisoft Connect) once the snapshot offers it (`launcher`), and takes no flags:
-it starts the installed launcher's `trackmania-mac configure` through
-trackmania_mac.app.launch, as the Game app starts Play, in a new session of
-its own, and returns once it has started. It takes no lock itself; configure
-takes the title's operation lock, and its session supervisor closes it before
-Wine starts. A launcher that is already open is left as it is.
-No action runs while files of an earlier release wait to move; `migrate` moves
-them (trackmania-mac migrate), and it and `clean` (trackmania-mac clean) are the
-only commands that are not per title.
+docs/hub-app.md says which action takes which flag; run() enforces it.
+
+`launcher` runs `trackmania-mac configure` in a new session of its own and takes
+no lock itself; configure takes the title's operation lock, and its session
+supervisor closes it before Wine starts.
 """
 
 from __future__ import annotations
@@ -50,6 +24,7 @@ import typing
 
 from trackmania_mac.app import names as app_names
 from trackmania_mac.guard import relocate
+from trackmania_mac.guard import storage
 
 from . import paths as hub_paths
 from . import registry
@@ -62,7 +37,6 @@ LAUNCH_FLAGS = ("--window-size", "--audio", "--x87", "--resolution", "--frame-ra
 # The display presets, which only a launcher of this release applies.
 PRESET_FLAGS = ("--resolution", "--frame-rate")
 LAUNCH_FLAG_NAMES = "--window-size, --audio, --x87, --resolution or --frame-rate"
-CLEAN_KINDS = ("downloads", "runtimes", "logs")
 # Runtime inputs the hub never takes from its own environment.
 RUNTIME_ENV = (
     "TRACKMANIA_MAC_RUNTIME_SOURCE",
@@ -145,31 +119,41 @@ def _require_moved() -> None:
 
 def clean(kind: str) -> typing.NoReturn:
     """Remove cached downloads, unused runtimes or logs (trackmania-mac clean)."""
-    if kind not in CLEAN_KINDS:
+    if kind not in storage.KINDS:
         die(f"Unknown cleanup '{kind}': use downloads, runtimes or logs.")
     _require_moved()
     os.execve("/bin/bash", ["/bin/bash", str(_cli()), "clean", kind], _shared_env())
 
 
-def _project_script(*parts: str) -> pathlib.Path:
-    return registry.project_dir().joinpath(*parts)
-
-
 def _cli() -> pathlib.Path:
     """The trackmania-mac command of this checkout or bundle."""
-    return _project_script("src", "shell", "cli", hub_paths.CLI_NAME)
+    return registry.project_dir() / "src" / "shell" / "cli" / hub_paths.CLI_NAME
 
 
 def _install_script() -> pathlib.Path:
-    return _project_script("src", "shell", "cli", "install.sh")
+    return registry.project_dir() / "src" / "shell" / "cli" / "install.sh"
 
 
-def available_action_ids(title: registry.Title) -> set:
+def _payload(title: registry.Title) -> dict:
     # Only the target title's payload: an unrelated broken entry must not block it.
     payload = hub_snapshot.contained_payload(title)
     if payload.get("error"):
         die(f"Title {title.id} has a problem: {payload['error']}")
-    return {action["id"] for action in payload["actions"]}
+    return payload
+
+
+def _editable(title: registry.Title, key: str) -> dict:
+    """The installed apps' launchOptions or appNames, once they may be changed."""
+    current = _payload(title)[key]
+    if current is None:
+        die(f"{title.name} has no installed apps yet. Install them first.")
+    if not current["editable"]:
+        die(current["reason"])
+    return current
+
+
+def available_action_ids(title: registry.Title) -> set:
+    return {action["id"] for action in _payload(title)["actions"]}
 
 
 def run(
@@ -186,8 +170,6 @@ def run(
 ) -> typing.NoReturn:
     title = registry.get(title_id)  # Registry-level validation with a precise message.
     options = {flag: value for flag, value in (launch_options or {}).items() if value is not None}
-    if set(options) - set(LAUNCH_FLAGS):
-        die(f"Unknown launch option: {sorted(set(options) - set(LAUNCH_FLAGS))[0]}")
     if action_id == "import":
         if not source:
             die(
@@ -258,24 +240,14 @@ def run(
         _exec(_install_script(), [], title_id, runtime, openplanet=openplanet)
     if action_id == "install-platform":
         _exec(_install_script(), ["setup"], title_id, runtime)
-    if action_id == "update":
-        _exec(cli, ["update"], title_id)
     if action_id == "install-apps":
         _exec(cli, ["app"], title_id)
     if action_id == "import":
         _exec(cli, ["import", source], title_id, track_pack=track_pack)  # type: ignore[list-item]  # validated non-empty above
     if action_id == "install-download":
         _exec(cli, ["import", "--download"], title_id, track_pack="on")
-    if action_id == "doctor":
-        _exec(cli, ["doctor"], title_id)
-    if action_id == "openplanet":
-        _exec(cli, ["openplanet"], title_id)
-    if action_id == "check-download":
-        _exec(cli, ["check-download"], title_id)
-    if action_id == "diagnostics":
-        _exec(cli, ["diagnostics"], title_id)
-    if action_id == "stop":
-        _exec(cli, ["stop"], title_id)
+    if action_id in ("update", "doctor", "openplanet", "check-download", "diagnostics", "stop"):
+        _exec(cli, [action_id], title_id)
     if action_id == "uninstall":
         saves = ["--include-saves"] if include_saves else []
         _exec(cli, ["uninstall", "--yes", *saves], title_id)
@@ -285,14 +257,7 @@ def run(
 def _set_defaults(title: registry.Title, options: dict[str, str]) -> typing.NoReturn:
     if not options:
         die("Choose at least one of --window-size, --audio, --x87, --resolution and --frame-rate.")
-    payload = hub_snapshot.contained_payload(title)
-    if payload.get("error"):
-        die(f"Title {title.id} has a problem: {payload['error']}")
-    current = payload.get("launchOptions")
-    if current is None:
-        die(f"{title.name} has no installed apps yet. Install them first.")
-    if not current["editable"]:
-        die(current["reason"])
+    current = _editable(title, "launchOptions")
     if any(flag in options for flag in PRESET_FLAGS) and not current.get("presetsReady"):
         die(f"Update the {title.name} apps to use the resolution and frame rate settings.")
     if options.get("--resolution", "game") != "game" and not current.get("resolutionSupported"):
@@ -306,14 +271,7 @@ def _set_defaults(title: registry.Title, options: dict[str, str]) -> typing.NoRe
 
 def _rename_apps(title: registry.Title, name: str | None) -> typing.NoReturn:
     """Rename the title's installed apps to NAME, or back to the registry's for None."""
-    payload = hub_snapshot.contained_payload(title)
-    if payload.get("error"):
-        die(f"Title {title.id} has a problem: {payload['error']}")
-    current = payload.get("appNames")
-    if current is None:
-        die(f"{title.name} has no installed apps yet. Install them first.")
-    if not current["editable"]:
-        die(current["reason"])
+    _editable(title, "appNames")
     argv = ["rename-apps", "--reset" if name is None else f"--name={name}"]
     _exec(_cli(), argv, title.id)
 
@@ -350,10 +308,7 @@ def _launcher_env(title_id: str, launcher: pathlib.Path) -> dict[str, str]:
 
 def _open_launcher(title: registry.Title) -> typing.NoReturn:
     """Start the title's own launcher from its installed launcher, detached."""
-    payload = hub_snapshot.contained_payload(title)
-    if payload.get("error"):
-        die(f"Title {title.id} has a problem: {payload['error']}")
-    offered = payload.get("launcher")
+    offered = _payload(title)["launcher"]
     if offered is None:
         die(f"Install the {title.name} app first, or repair it.")
     paths = hub_paths.compute(title)

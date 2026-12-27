@@ -15,20 +15,14 @@ applies a line to the section above it; at the end they would apply only to the
 last section's executable.
 
     python -m trackmania_mac.session.dxvk_config write BASE OUT FRAME_RATE
-
-OUT is written to a temporary file beside it and renamed into place.
 """
 
 from __future__ import annotations
 
 import argparse
-import contextlib
-import os
 import pathlib
 import sys
-import tempfile
 
-FRAME_RATES = ("game", "display", "60", "unlimited")
 OPTIONS: dict[str, tuple[str, ...]] = {
     "game": (),
     "display": ("d3d9.presentInterval = 1",),
@@ -40,8 +34,6 @@ HEADER = "# Frame rate chosen in the TrackMania hub ({})."
 
 def render(base: str, frame_rate: str) -> str:
     """BASE with the options FRAME_RATE needs before its first section."""
-    if frame_rate not in OPTIONS:
-        raise ValueError(f"Unknown frame rate: {frame_rate} (use {', '.join(FRAME_RATES)})")
     options = OPTIONS[frame_rate]
     if not options:
         return base
@@ -57,16 +49,7 @@ def render(base: str, frame_rate: str) -> str:
 
 
 def write(base: pathlib.Path, out: pathlib.Path, frame_rate: str) -> None:
-    text = render(base.read_text(encoding="utf-8"), frame_rate)
-    descriptor, temporary = tempfile.mkstemp(prefix="." + out.name + ".", dir=str(out.parent))
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            handle.write(text)
-        os.chmod(temporary, 0o644)
-        os.replace(temporary, out)
-    finally:
-        with contextlib.suppress(OSError):
-            os.unlink(temporary)
+    out.write_text(render(base.read_text(encoding="utf-8"), frame_rate), encoding="utf-8")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -75,7 +58,7 @@ def main(argv: list[str] | None = None) -> int:
     command = commands.add_parser("write")
     command.add_argument("base", type=pathlib.Path)
     command.add_argument("out", type=pathlib.Path)
-    command.add_argument("frame_rate", choices=FRAME_RATES)
+    command.add_argument("frame_rate", choices=OPTIONS)
     args = parser.parse_args(argv)
     try:
         write(args.base, args.out, args.frame_rate)

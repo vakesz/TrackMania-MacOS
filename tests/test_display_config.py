@@ -279,32 +279,21 @@ class ApplyTests(unittest.TestCase):
 
 
 class TargetTests(unittest.TestCase):
-    def test_every_title_maps_to_its_registry_format(self):
+    def test_every_title_maps_to_its_settings_file(self):
+        known = {
+            "tmnf": ("/saves/TmForever/Config", "forever"),
+            "tmu": ("/saves/TrackMania/Config", "forever"),
+            "tm-original": ("/game", "text-2006"),
+            "tm-sunrise-extreme": ("/game", "text-2006"),
+            "tmn-eswc": ("/game", "text-2006"),
+        }
         for title in registry.load_all():
-            found = display_config.target(title, "/game", "/saves")
             with self.subTest(title.id):
-                if title.game_system_config is not None:
-                    self.assertEqual(
-                        found,
-                        display_config.Target(
-                            Path("/game") / title.game_system_config.file, "text-2006"
-                        ),
-                    )
-                elif "system-config" in title.components:
-                    self.assertEqual(
-                        found,
-                        display_config.Target(
-                            Path("/saves") / title.user_subdir / "Config" / NAME, "forever"
-                        ),
-                    )
-                else:
-                    self.assertIsNone(found)
-        self.assertEqual(display_config.target(registry.get("tmnf"), "/g", "/s").format, "forever")
-        self.assertEqual(
-            display_config.target(registry.get("tm-sunrise-extreme"), "/g", "/s").format,
-            "text-2006",
-        )
-        self.assertIsNone(display_config.target(registry.get("tm-turbo"), "/g", "/s"))
+                expected = None
+                if title.id in known:
+                    folder, format_name = known[title.id]
+                    expected = display_config.Target(Path(folder) / NAME, format_name)
+                self.assertEqual(display_config.target(title, "/game", "/saves"), expected)
 
     def test_editable_reads_only_the_header(self):
         with tempfile.TemporaryDirectory() as folder:

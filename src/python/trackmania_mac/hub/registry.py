@@ -103,7 +103,6 @@ _CONNECT_FORBIDDEN = (
     "game_save_dirs",
     "game_system_config",
     "track_pack",
-    "installer_note",
     "game_version",
     "game_exe_sha256",
     "creative_openal_sha256",
@@ -182,17 +181,13 @@ _FIELDS: tuple[_Field, ...] = (
     # {header_sha256, edits: [{offset, before, after}], sha256_after}
     # (trackmania_mac.install.setup_patch).
     _Field("source_patch", "source_patch", False),
-    # How an archive title's game archive is unpacked: {root, skip, ignore}. root
-    # is the archive folder holding the game folder, skip the files in it never
-    # unpacked, ignore the files outside it (trackmania_mac.install.game_archive).
+    # How an archive title's game archive is unpacked: SourceArchive
+    # (trackmania_mac.install.game_archive).
     _Field("source_archive", "source_archive", False),
     # Official update installers, run silently in order after the base setup
     # (the pinned download, or a retail setup for disk-image titles).
     _Field("updates", "downloads", False),
-    # One archive (tar or zip) unpacked over the game folder after the updates:
-    # {url, sha256, size, remove, root, skip}. root is the archive folder holding
-    # the game files, skip the files in it never unpacked, remove the game
-    # files it makes obsolete.
+    # One archive (tar or zip) unpacked over the game folder after the updates: Overlay.
     _Field("overlay", "overlay", False),
     # Game-folder files that install marks as compatible with memory protection
     # (the PE NX_COMPAT flag), so Wine does not make all memory executable.
@@ -208,8 +203,7 @@ _FIELDS: tuple[_Field, ...] = (
     # A default settings file install writes into the game folder when none
     # exists: {format, file} (trackmania_mac.install.system_config).
     _Field("game_system_config", "system_config", False),
-    # An optional zip of community tracks import offers to unpack into one of
-    # game_save_dirs: {url, sha256, size, root, into, suffix, label}
+    # An optional zip of community tracks import offers to unpack: TrackPack
     # (trackmania_mac.install.track_pack).
     _Field("track_pack", "track_pack", False),
     # Per-title release pins; set only where the exact build is known.
@@ -226,8 +220,6 @@ _FIELDS: tuple[_Field, ...] = (
     # Where the hub's "CD key required" notice links to; needs a cd_key_* field.
     _Field("cd_key_help_url", "url", False),
     _Field("notes", "notes", False),
-    # A note the hub shows before the import file picker (disk-image and archive titles).
-    _Field("installer_note", "notes", False),
     # Text the hub shows once before the first install, and an https page with more.
     _Field("install_notice", "notes", False),
     _Field("install_notice_url", "url", False),
@@ -425,7 +417,6 @@ class Title(typing.NamedTuple):
     cd_key_in_system_config: bool | None
     cd_key_help_url: str | None
     notes: str
-    installer_note: str
     install_notice: str
     install_notice_url: str | None
     link_url: str | None
@@ -636,9 +627,7 @@ def _check_subpaths(value: object, name: str, path: pathlib.Path) -> tuple[str, 
     if not isinstance(value, list) or not value:
         raise RegistryError(f"{path}: {name} must be a non-empty list of relative folder paths")
     for item in value:
-        if not isinstance(item, str) or not all(
-            _plain_name(part) and part == part.strip() for part in item.split("/")
-        ):
+        if not _archive_path(item):
             raise RegistryError(f"{path}: {name} must be a list of relative folder paths")
     folded = [_fold_parts(item) for item in value]
     for index, left in enumerate(folded):
@@ -696,16 +685,16 @@ def _check_source_patch(value: object, name: str, path: pathlib.Path) -> SourceP
     )
 
 
-def _check_label(value: object, name: str, path: pathlib.Path) -> str:
-    """A non-empty one-line label of at most _LABEL_MAX characters."""
+def _check_label(value: object, name: str, path: pathlib.Path, limit: int = _LABEL_MAX) -> str:
+    """A non-empty one-line label of at most LIMIT characters."""
     if (
         not isinstance(value, str)
         or not value
-        or len(value) > _LABEL_MAX
+        or len(value) > limit
         or value != value.strip()
         or any(ord(char) < 32 or ord(char) == 127 for char in value)
     ):
-        raise RegistryError(f"{path}: {name} must be one line of at most {_LABEL_MAX} characters")
+        raise RegistryError(f"{path}: {name} must be one line of at most {limit} characters")
     return value
 
 
@@ -716,10 +705,7 @@ def _check_track_pack(value: object, name: str, path: pathlib.Path) -> TrackPack
     if missing:
         raise RegistryError(f"{path}: {name} needs {', '.join(missing)}")
     for key in ("root", "into"):
-        entry = item[key]
-        if not isinstance(entry, str) or not all(
-            _plain_name(part) and part == part.strip() for part in entry.split("/")
-        ):
+        if not _archive_path(item[key]):
             raise RegistryError(f"{path}: {name} {key} must be a relative folder path")
     suffix = item["suffix"]
     if not isinstance(suffix, str) or not _SUFFIX.fullmatch(suffix):
@@ -846,12 +832,8 @@ def _check_value(field: _Field, value: object, path: pathlib.Path) -> object:
         raise RegistryError(f"{path}: unsafe {name}")
     if kind == "sha" and not _SHA256.fullmatch(value):
         raise RegistryError(f"{path}: {name} must be a lowercase hex SHA-256")
-    if kind == "label" and (
-        len(value) > _LABEL_MAX
-        or value != value.strip()
-        or any(ord(char) < 32 or ord(char) == 127 for char in value)
-    ):
-        raise RegistryError(f"{path}: {name} must be one line of at most {_LABEL_MAX} characters")
+    if kind == "label":
+        return _check_label(value, name, path)
     if kind == "date" and not _iso_date(value):
         raise RegistryError(f"{path}: {name} must be a real date as YYYY-MM-DD")
     return value
@@ -954,26 +936,9 @@ def _validate(data: object, path: pathlib.Path) -> Title:
             raise RegistryError(f"{path}: cd_key_help_url requires a cd_key_* field")
         if not str(values["cd_key_help_url"]).startswith("https://"):
             raise RegistryError(f"{path}: cd_key_help_url must be an https URL")
-    note = values["installer_note"]
-    if note:
-        text = typing.cast(str, note)
-        if text != text.strip() or "\n" in text or "\r" in text or len(text) > 300:
-            raise RegistryError(
-                f"{path}: installer_note must be one line of at most 300 characters"
-            )
-        if values["installer"] not in IMPORT_INSTALLERS:
-            raise RegistryError(
-                f"{path}: installer_note requires installer kind disk-image or archive"
-            )
     notice = typing.cast(str, values["install_notice"])
-    if notice and (
-        notice != notice.strip()
-        or any(ord(char) < 32 or ord(char) == 127 for char in notice)
-        or len(notice) > _INSTALL_NOTICE_MAX
-    ):
-        raise RegistryError(
-            f"{path}: install_notice must be one line of at most {_INSTALL_NOTICE_MAX} characters"
-        )
+    if notice:
+        _check_label(notice, "install_notice", path, _INSTALL_NOTICE_MAX)
     if values["install_notice_url"]:
         if not notice:
             raise RegistryError(f"{path}: install_notice_url requires install_notice")

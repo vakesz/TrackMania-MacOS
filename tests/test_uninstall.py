@@ -4,6 +4,7 @@ Every fixture lives under a temporary HOME in /private/tmp (a managed root);
 nothing here touches the real ~/Library or /Applications.
 """
 
+import io
 import json
 import os
 from pathlib import Path
@@ -1518,8 +1519,12 @@ class RetireSettingsAppTests(unittest.TestCase):
         )
         for make in cases:
             make()
-            with self.subTest(kind=self.settings.is_symlink()), mock.patch("sys.stderr"):
+            with (
+                self.subTest(kind=self.settings.is_symlink()),
+                mock.patch("sys.stderr", new_callable=io.StringIO) as stderr,
+            ):
                 self.assertFalse(self.retire())
+                self.assertIn(f"Left {self.settings} in place", stderr.getvalue())
             self.assertTrue(os.path.lexists(self.settings))
             if self.settings.is_symlink():
                 self.settings.unlink()

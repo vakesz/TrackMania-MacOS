@@ -82,6 +82,7 @@ def main():
         width = max(12, *(len(name) + 2 for name in labels))
         print(f"ns per iteration, median of {args.repeats}; lower is faster", flush=True)
         print(f"{'case':<12}" + "".join(f"{name:>{width}}" for name in labels), flush=True)
+        status = 0
         for workload, precision in CASES:
             line = f"{workload + ('/pc' + precision if precision else ''):<12}"
             for sidecar in translators:
@@ -92,8 +93,10 @@ def main():
                 except RuntimeError as error:
                     line += f"{'error':>{width}}"
                     print(f"  {error}", file=sys.stderr)
+                    status = 1
             print(line, flush=True)
+    return status
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

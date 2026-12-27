@@ -156,7 +156,7 @@ def main() -> int:
     parser.add_argument("--calls", type=int, default=3000, help="calls per run")
     parser.add_argument("--time", action="store_true", help="report ns per particle")
     args = parser.parse_args()
-    wine, prefix, installed, game = x87_wine.settings()
+    wine, prefix, installed, game = x87_wine.settings(TITLE_ID)
     title = registry.get(TITLE_ID)
     if not (game / title.game_exe).is_file():
         raise SystemExit(f"The game is not installed in {game}. Run make install first.")

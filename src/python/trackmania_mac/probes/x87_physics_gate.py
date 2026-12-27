@@ -35,14 +35,21 @@ import sys
 import tempfile
 
 from . import x87_wine
+from trackmania_mac.guard import managed_paths
 from trackmania_mac.hub import registry
 
 ROOT = x87_wine.ROOT
 SOURCE = ROOT / "tests/x87-gamecode.c"
 SKIP = ROOT / "tests/x87-gamecode-skip.txt"
-# The call table comes from the TMNF build's TmForever.map, so the gate always
-# targets that title; its install path comes from the registry.
-TITLE_ID = "tmnf"
+# The titles that have TmForever.exe and the TmForever.map the call table comes from.
+TITLE_IDS = ("tmnf", "tmu")
+
+
+def selected_title():
+    title_id = managed_paths._current_title()
+    if title_id not in TITLE_IDS:
+        raise SystemExit(f"The physics gate needs a Forever game, not {title_id}.")
+    return registry.get(title_id)
 
 
 def game_exe_windows(title):
@@ -258,7 +265,7 @@ class Gate:
         )
 
     def run(self, sidecar, args, timeout):
-        exe = game_exe_windows(registry.get(TITLE_ID))
+        exe = game_exe_windows(selected_title())
         env = x87_wine.environment(self.prefix, sidecar)
         return x87_wine.run(env, [str(self.wine), str(self.exe), exe, *args], timeout)
 
@@ -295,7 +302,9 @@ class Gate:
             raise SystemExit(
                 f"{name} is not in the call table (skipped, or not a supported Gm function)"
             )
-        _, text = self.run(sidecar, [str(self.calls), str(index), "dump"], 600)
+        status, text = self.run(sidecar, [str(self.calls), str(index), "dump"], 600)
+        if status != 0 or not re.search(r"^DONE$", text, re.M):
+            raise SystemExit(f"harness failed under {sidecar} (exit {status}):\n{text[-600:]}")
         rows = [line.split() for line in text.splitlines()]
         outputs = {tuple(r[1:5]): (r[5], r[6]) for r in rows if len(r) == 7 and r[0] == "W"}
         return outputs
@@ -343,8 +352,8 @@ def main():
     )
     parser.add_argument("--json", type=Path, help="save every hash to this file")
     args = parser.parse_args()
+    title = selected_title()
     _, _, installed, game = x87_wine.settings()
-    title = registry.get(TITLE_ID)
     map_path = game / Path(title.game_exe).with_suffix(".map").name
     if not (game / title.game_exe).is_file() or not map_path.is_file():
         raise SystemExit(f"The game is not installed in {game}. Run make install first.")

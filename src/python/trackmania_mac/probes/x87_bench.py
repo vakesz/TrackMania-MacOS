@@ -25,12 +25,12 @@ CASES = [("mat4", "24"), ("sprite", "24"), ("mat4", "53"), ("int", "")]
 SECONDS_PER_RUN = 0.4
 
 
-def measure(env, exe, workload, precision, repeats):
+def measure(env, wine, exe, workload, precision, repeats):
     extra = [precision] if precision else []
 
     def once(iterations):
         status, output = x87_wine.run(
-            env, ["wine", str(exe), workload, str(iterations), *extra], 120
+            env, [str(wine), str(exe), workload, str(iterations), *extra], 120
         )
         for line in output.splitlines():
             parts = line.split()
@@ -87,9 +87,10 @@ def main():
             line = f"{workload + ('/pc' + precision if precision else ''):<12}"
             for sidecar in translators:
                 env = x87_wine.environment(prefix, sidecar)
-                env["PATH"] = f"{wine.parent}:{env.get('PATH', '')}"
                 try:
-                    line += f"{measure(env, exe, workload, precision, args.repeats):{width}.1f}"
+                    line += (
+                        f"{measure(env, wine, exe, workload, precision, args.repeats):{width}.1f}"
+                    )
                 except RuntimeError as error:
                     line += f"{'error':>{width}}"
                     print(f"  {error}", file=sys.stderr)

@@ -37,6 +37,11 @@ def settings(title=None):
     return Path(wine), Path(prefix), Path(sidecar), Path(game)
 
 
+def game_exe_windows(title):
+    """The title's installed executable as the Windows path Wine runs."""
+    return f"C:\\Program Files (x86)\\{title.game_dir_name}\\{title.game_exe}"
+
+
 def environment(prefix, sidecar):
     """Wine environment with the given translator, or stock Rosetta for STOCK."""
     env = {k: v for k, v in os.environ.items() if not k.startswith(("X87_", "ROSETTA_X87"))}

@@ -163,7 +163,7 @@ def main() -> int:
     # The harness calls fixed addresses in this exact build.
     if hashlib.sha256((game / title.game_exe).read_bytes()).hexdigest() != title.game_exe_sha256:
         raise SystemExit(f"{game / title.game_exe} is not the pinned, patched build. Run install.")
-    game_exe = f"C:\\Program Files (x86)\\{title.game_dir_name}\\{title.game_exe}"
+    game_exe = x87_wine.game_exe_windows(title)
     translators = [(x87_wine.STOCK, x87_wine.STOCK)]
     translators += [x87_wine.parse_sidecar(arg) for arg in args.sidecar] or [
         ("installed", installed)

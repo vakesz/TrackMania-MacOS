@@ -205,11 +205,11 @@ trackmania_mac_python() {
 # Per-title paths and names live in config/titles/*.json and the release pins in
 # config/pins.json; one Python start (trackmania_mac_load_title) defines all of them.
 case "${1:-}" in
-  hub|titles)
-    # The Python hub backend contains broken registry files per title and
-    # computes its paths from the registry itself; a strict shell-side gate
-    # here would break that containment. No Python is started here: the hub
-    # reads the pins itself, so the title and pin fields are only defined
+  help|-h|--help|hub|titles)
+    # Help must print without a usable Python. The Python hub backend contains
+    # broken registry files per title and computes its paths from the registry
+    # itself; a strict shell-side gate here would break that containment. So no
+    # Python is started here, and the title and pin fields are only defined
     # (empty) to keep the guarded defaults below from tripping `set -u`.
     TRACKMANIA_MAC_TITLE_LEGACY_PREFIX_SUBDIR=""
     TRACKMANIA_MAC_TITLE_GAME_DIR_NAME=""
@@ -231,6 +231,7 @@ case "${1:-}" in
   *)
     trackmania_mac_title_is_known "$TRACKMANIA_MAC_TITLE" \
       || die "Unknown TRACKMANIA_MAC_TITLE: $TRACKMANIA_MAC_TITLE (see ${TRACKMANIA_MAC_TITLES_DIR}/*.json)"
+    check_python
     trackmania_mac_load_title "$TRACKMANIA_MAC_TITLE" \
       || die "Invalid title registry entry: ${TRACKMANIA_MAC_TITLES_DIR}/${TRACKMANIA_MAC_TITLE}.json"
     : "${TRACKMANIA_MAC_ROOT:=${TRACKMANIA_MAC_DATA_DIR}/games/${TRACKMANIA_MAC_TITLE}}"

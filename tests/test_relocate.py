@@ -856,6 +856,16 @@ class ShellAutoMigrationTests(Base):
                 self.assertTrue(self.legacy.userdata("tmnf").is_dir())
                 self.assertFalse(os.path.lexists(self.legacy.data / "saves"))
 
+    def test_help_moves_nothing(self):
+        self.legacy.install("tmnf")
+        picture = tree(self.home)
+        for arguments in (("--help",), ("install", "--help")):
+            with self.subTest(arguments=arguments):
+                result = self.run_cli(*arguments)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("Usage:", result.stdout)
+                self.assertEqual(tree(self.home), picture)
+
     def test_a_custom_cache_or_support_still_moves_the_titles_first(self):
         for name in ("TRACKMANIA_MAC_CACHE", "TRACKMANIA_MAC_SUPPORT"):
             with self.subTest(name=name):

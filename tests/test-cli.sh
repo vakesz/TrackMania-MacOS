@@ -228,6 +228,19 @@ help_output="$("${PROJECT_DIR}/src/shell/cli/trackmania-mac" help)"
 grep -q 'directx.*June 2010 DirectX runtime' <<<"$help_output"
 grep -q 'rename-apps.*Rename the game app' <<<"$help_output"
 
+# Help needs no Python; a title command without one names Python, not the registry.
+for arguments in help --help ''; do
+  # shellcheck disable=SC2086 # The empty case is the command without arguments.
+  grep -q 'Usage: trackmania-mac' <<<"$(TRACKMANIA_MAC_PYTHON=/nonexistent/python3 \
+    "${PROJECT_DIR}/src/shell/cli/trackmania-mac" $arguments)"
+done
+if python_output="$(TRACKMANIA_MAC_PYTHON=/nonexistent/python3 \
+  "${PROJECT_DIR}/src/shell/cli/trackmania-mac" doctor 2>&1)"; then
+  echo 'doctor unexpectedly ran without Python' >&2
+  exit 1
+fi
+test "$python_output" = 'error: Python is missing or not executable: /nonexistent/python3'
+
 doctor_status=0
 : >"$CALL_LOG"
 doctor_output="$("${PROJECT_DIR}/src/shell/cli/trackmania-mac" doctor 2>&1)" || doctor_status=$?

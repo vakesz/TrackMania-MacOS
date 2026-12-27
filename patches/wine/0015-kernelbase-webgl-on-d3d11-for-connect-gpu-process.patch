@@ -13,20 +13,17 @@ Taken from the Trackmania (2020) macOS port by V-Roman-V (MIT), where it was
 written against Wine 11.17, and rebased onto Wine 6a4bd25b (11.23).
 
 diff --git a/dlls/kernelbase/process.c b/dlls/kernelbase/process.c
-index 22ca5ba..d2fe239 100644
+index 22ca5ba..34e4f74 100644
 --- a/dlls/kernelbase/process.c
 +++ b/dlls/kernelbase/process.c
-@@ -520,6 +520,37 @@ done:
+@@ -520,6 +520,34 @@ done:
      return ret;
  }
  
 +/**********************************************************************
 + *           webcore_gpu_cmdline
 + *
-+ * Chromium's GPU process can't draw into Ubisoft Connect's window here, so
-+ * Connect has to composite in software, and that leaves WebGL on SwiftShader.
-+ * WebGL draws offscreen, so it can stay on D3D11. Connect drops Chromium
-+ * switches, which leaves the GPU process's own command line to change this.
++ * Swaps SwiftShader for D3D11 here because Connect drops Chromium switches.
 + */
 +static WCHAR *webcore_gpu_cmdline( const WCHAR *app_name, const WCHAR *cmdline )
 +{
@@ -54,7 +51,7 @@ index 22ca5ba..d2fe239 100644
  /**********************************************************************
   *           CreateProcessInternalW   (kernelbase.@)
   */
-@@ -532,7 +563,7 @@ BOOL WINAPI DECLSPEC_HOTPATCH CreateProcessInternalW( HANDLE token, const WCHAR
+@@ -532,7 +560,7 @@ BOOL WINAPI DECLSPEC_HOTPATCH CreateProcessInternalW( HANDLE token, const WCHAR
  {
      struct _PROC_THREAD_ATTRIBUTE_LIST *attrs = NULL;
      WCHAR name[MAX_PATH];
@@ -63,7 +60,7 @@ index 22ca5ba..d2fe239 100644
      RTL_USER_PROCESS_PARAMETERS *params = NULL;
      RTL_USER_PROCESS_INFORMATION rtl_info = { 0 };
      HANDLE debug = 0;
-@@ -560,6 +591,12 @@ BOOL WINAPI DECLSPEC_HOTPATCH CreateProcessInternalW( HANDLE token, const WCHAR
+@@ -560,6 +588,12 @@ BOOL WINAPI DECLSPEC_HOTPATCH CreateProcessInternalW( HANDLE token, const WCHAR
          app_name = name;
      }
  

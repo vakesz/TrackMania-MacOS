@@ -76,7 +76,7 @@ bytecode is built from patches/dxvk-x64/standin-shaders.c.
      void BindDrawBuffers(
 --- /dev/null
 +++ b/src/d3d11/d3d11_gs_emulation.h
-@@ -0,0 +1,166 @@
+@@ -0,0 +1,135 @@
 +#pragma once
 +
 +#include <cstddef>
@@ -99,25 +99,7 @@ bytecode is built from patches/dxvk-x64/standin-shaders.c.
 +    size_t          size;
 +  };
 +
-+  /* HBAO_plus/CoarseAO_g, vs_5_0:
-+   *
-+   * cbuffer DrawG : register(b0) {
-+   *   float4 f4Jitter; float2 f2Offset; uint uSliceIndex; float padding;
-+   * };
-+   * struct Out {
-+   *   float4 position : SV_Position;
-+   *   float2 texcoord : TEXCOORD0;
-+   *   uint layer : SV_RenderTargetArrayIndex;
-+   * };
-+   * Out main(uint id : SV_VertexID) {
-+   *   Out o;
-+   *   float2 uv = float2((id << 1) & 2, id & 2);
-+   *   o.position = float4(uv * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
-+   *   o.texcoord = uv;
-+   *   o.layer = uSliceIndex;
-+   *   return o;
-+   * }
-+   */
++  /* HBAO_plus/CoarseAO_g, vs_5_0, from patches/dxvk-x64/standin-shaders.c */
 +  static const uint32_t g_vsCoarseAo[] = {
 +    0x43425844, 0x3fd79feb, 0x848e3b3c, 0x9fb5952a, 0xf7fd4b58, 0x00000001,
 +    0x00000510, 0x00000006, 0x00000038, 0x00000258, 0x0000028c, 0x00000314,
@@ -175,21 +157,8 @@ bytecode is built from patches/dxvk-x64/standin-shaders.c.
 +    0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
 +  };
 +
-+  /* Engines/FullTriangle_Batch_g, vs_5_0. Each triangle of the list fills one layer:
-+   *
-+   * cbuffer ShaderG : register(b0) { uint iSliceStart; float3 Padding; };
-+   * struct Out {
-+   *   float4 position : SV_Position;
-+   *   uint layer : SV_RenderTargetArrayIndex;
-+   * };
-+   * Out main(uint id : SV_VertexID) {
-+   *   Out o;
-+   *   uint corner = id % 3;
-+   *   o.position = float4(corner == 2 ? 3.03 : -1.01, corner == 1 ? 3.03 : -1.01, 0.0, 1.0);
-+   *   o.layer = id / 3 + iSliceStart;
-+   *   return o;
-+   * }
-+   */
++  /* Engines/FullTriangle_Batch_g, vs_5_0, from patches/dxvk-x64/standin-shaders.c.
++   * Each triangle of the list fills one layer. */
 +  static const uint32_t g_vsFullTriangleBatch[] = {
 +    0x43425844, 0x74805838, 0x46481764, 0x3154f19a, 0xc660d153, 0x00000001,
 +    0x00000410, 0x00000006, 0x00000038, 0x000001a0, 0x000001d4, 0x0000023c,

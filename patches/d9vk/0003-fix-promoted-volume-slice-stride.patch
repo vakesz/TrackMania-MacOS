@@ -6,8 +6,6 @@ one, later slices overwrite earlier rows and leave the rest uninitialized.
 Use the already computed destination slice pitch for the depth offset.
 
 Based on d9vk f229921c1b7f14edeadeccff04a9e65d0a016148.
-Regression: tests/d3d9-formats.c uploads a 4x3x3 A4R4G4B4 volume with distinct
-slice colors, then samples each slice through fixed-function D3D9 rendering.
 
 diff --git a/src/d3d9/d3d9_device.cpp b/src/d3d9/d3d9_device.cpp
 --- a/src/d3d9/d3d9_device.cpp

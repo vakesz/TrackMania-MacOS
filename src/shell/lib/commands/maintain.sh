@@ -46,6 +46,16 @@ update_game() {
   TRACKMANIA_MAC_REINSTALL=1 exec "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/cli/install.sh"
 }
 
+# report_rosetta — doctor's Rosetta line; fails when it is missing.
+report_rosetta() {
+  if rosetta_is_ready; then
+    say "Rosetta 2: ready"
+  else
+    warn "Rosetta 2 is missing"
+    return 1
+  fi
+}
+
 doctor() {
   local failures=0
   local wine_bin=""
@@ -81,13 +91,13 @@ doctor() {
     fi
   fi
 
+  say "TrackMania Mac $TRACKMANIA_MAC_VERSION"
+  say "Title: $TRACKMANIA_MAC_TITLE ($title_name)"
+  say "macOS: $(sw_vers -productVersion 2>/dev/null || echo unknown) ($(uname -m))"
   if title_has ubisoft-connect; then
     doctor_connect
     return
   fi
-  say "TrackMania Mac $TRACKMANIA_MAC_VERSION"
-  say "Title: $TRACKMANIA_MAC_TITLE ($title_name)"
-  say "macOS: $(sw_vers -productVersion 2>/dev/null || echo unknown) ($(uname -m))"
   say "Audio on next launch: $TRACKMANIA_MAC_AUDIO (TRACKMANIA_MAC_AUDIO=off disables sound)"
   if title_has openal && test -f "$GAME_EXE"; then
     case "$(game_openal)" in
@@ -110,12 +120,7 @@ doctor() {
       warn "$TRACKMANIA_MAC_X87_UNSUPPORTED_HINT"
     fi
   fi
-  if rosetta_is_ready; then
-    say "Rosetta 2: ready"
-  else
-    warn "Rosetta 2 is missing"
-    failures=$((failures + 1))
-  fi
+  report_rosetta || failures=$((failures + 1))
 
   if wine_bin="$(wine_binary)" && trackmania_mac_python -m trackmania_mac.install.runtime_manifest verify \
       "$(dirname "$(dirname "$wine_bin")")" "$RUNTIME_VERSION"; then

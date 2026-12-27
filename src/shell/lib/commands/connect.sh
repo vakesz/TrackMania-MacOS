@@ -74,7 +74,7 @@ play_connect() {
   wine_binary >/dev/null || die "Wine is not installed. Choose Install or Repair in the hub."
   prepare_connect
   if test "$mode" = launch && openplanet_enabled; then
-    openplanet_refresh || true
+    openplanet_update || warn "Starting the game without the Openplanet update."
   fi
   ensure_title_icon || true
   log="$(connect_log)"
@@ -111,7 +111,7 @@ connect_session() {
     || warn "Ubisoft Connect exited with status $?."
   # Connect restarts itself after an update and starts the game itself; the
   # session ends only when nothing of the prefix runs any more.
-  connect_wineserver_wait
+  connect_wineserver -w
   say "$(date -u +%Y-%m-%dT%H:%M:%SZ) Ubisoft Connect session ended"
 }
 
@@ -157,13 +157,6 @@ openplanet_update() {
   say "Openplanet $version is installed. In the game, press F3 (fn-F3 on most Mac keyboards) to open it."
 }
 
-# openplanet_refresh — Play's Openplanet step: never stops the game from starting.
-openplanet_refresh() {
-  openplanet_update && return 0
-  warn "Starting the game without the Openplanet update."
-  return 1
-}
-
 # openplanet_command — the hub's Reinstall Openplanet: install the latest build now.
 openplanet_command() {
   title_has openplanet || die "$TRACKMANIA_MAC_TITLE_NAME does not use Openplanet."
@@ -198,15 +191,7 @@ refuse_for_connect() {
 # that owns it, which skips the prefix checks).
 doctor_connect() {
   local failures=0 wine_bin game_exe dir state note line
-  say "TrackMania Mac $TRACKMANIA_MAC_VERSION"
-  say "Title: $TRACKMANIA_MAC_TITLE ($TRACKMANIA_MAC_TITLE_NAME)"
-  say "macOS: $(sw_vers -productVersion 2>/dev/null || echo unknown) ($(uname -m))"
-  if rosetta_is_ready; then
-    say "Rosetta 2: ready"
-  else
-    warn "Rosetta 2 is missing"
-    failures=$((failures + 1))
-  fi
+  report_rosetta || failures=$((failures + 1))
   if wine_bin="$(wine_binary)" && trackmania_mac_python -m trackmania_mac.install.runtime_manifest verify \
       "$(dirname "$(dirname "$wine_bin")")" "$RUNTIME_VERSION"; then
     say "Wine runtime: $RUNTIME_VERSION (with DXVK and the Connect idle helper)"

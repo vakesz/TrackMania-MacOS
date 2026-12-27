@@ -25,7 +25,6 @@
   --grass-2: #33973f;
   --asphalt: #2a2e35;
   --asphalt-deep: #202328;
-  --paint: #fff;
   --kerb: #e1342b;
   --checkpoint: #1f6feb;
   --go: #2fbf4a;
@@ -355,14 +354,6 @@ section { padding: 96px 0; }
   background: var(--go);
   box-shadow: 0 0 6px var(--go);
 }
-/* Provisional titles wear roadworks tape. */
-.pill.wip {
-  padding-left: 30px;
-  background:
-    repeating-linear-gradient(-45deg, #f5b800 0 5px, #1a1c20 5px 10px) 8px 50% / 14px 14px no-repeat,
-    rgba(245, 184, 0, 0.18);
-  color: #8a5a00;
-}
 /* Unsupported titles show an unlit lamp. */
 .pill.no { background: rgba(120, 132, 148, 0.16); color: #4f5f72; }
 .pill.no::before {
@@ -375,7 +366,6 @@ section { padding: 96px 0; }
 }
 @media (prefers-color-scheme: dark) {
   .pill.ok { color: #5fe07a; }
-  .pill.wip { color: #ffcf4d; }
   .pill.no { color: #a5b3c6; }
   .pill.no::before { background: #56627a; }
 }
@@ -384,7 +374,6 @@ section { padding: 96px 0; }
 /* Gallery */
 .gallery { display: grid; gap: 56px 24px; padding: 0; margin: 0; list-style: none; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); }
 .gallery li { margin: 0; }
-.gallery .wide { grid-column: 1 / -1; }
 .gallery figure { margin: 0; }
 .gallery img { width: 100%; border-radius: 10px; box-shadow: var(--shadow); background: var(--card); }
 .gallery figcaption { margin-top: 16px; color: var(--muted); font-size: 15px; }

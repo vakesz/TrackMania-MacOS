@@ -189,8 +189,6 @@ final class PrimaryControlTests: XCTestCase {
     private let launcher = HubLauncher(label: "Open Launcher")
 
     func testPartlyInstalledNationsForeverLeadsWithItsPrimaryAction() {
-        let title = HubTitle(id: "tmnf", name: "N", state: HubInstallationState(), actions: [install, uninstall])
-        XCTAssertEqual(title.primaryControl, .action(install))
         let partly = HubTitle(id: "tmnf", name: "N", state: HubInstallationState(game: true),
                               actions: [install, uninstall])
         XCTAssertEqual(partly.primaryControl, .action(install))

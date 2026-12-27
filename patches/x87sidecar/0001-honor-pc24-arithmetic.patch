@@ -984,15 +984,14 @@ index b826ed0..8b320b0 100644
          // V_w) on top of the held accumulator V_acc (counted by produces_fpr
 diff --git a/rosetta_core/src/X87Precision.cpp b/rosetta_core/src/X87Precision.cpp
 new file mode 100644
-index 0000000..b6cca0e
+index 0000000..bd90235
 --- /dev/null
 +++ b/rosetta_core/src/X87Precision.cpp
-@@ -0,0 +1,237 @@
+@@ -0,0 +1,233 @@
 +#include "rosetta_core/X87Precision.hpp"
 +
 +#include <cassert>
 +#include <cstdint>
-+#include <vector>
 +
 +#include "rosetta_core/AssemblerHelpers.hpp"
 +#include "rosetta_core/TranslatorHelpers.hpp"
@@ -1007,9 +1006,6 @@ index 0000000..b6cca0e
 +}
 +void extract(AssemblerBuffer& b, int dst, int src, int lo, int count) {
 +    emit_bitfield(b, 1, 2, 1, lo, lo + count - 1, src, dst);
-+}
-+void add(AssemblerBuffer& b, int dst, int lhs, int rhs) {
-+    emit_add_sub_shifted_reg(b, 1, 0, 0, 0, rhs, 0, lhs, dst);
 +}
 +void bic(AssemblerBuffer& b, int dst, int lhs, int rhs) {
 +    emit_logical_shifted_reg(b, 1, 0, 1, 0, rhs, 0, lhs, dst);
@@ -1027,7 +1023,7 @@ index 0000000..b6cca0e
 +template<class Emit>
 +void rounded(AssemblerBuffer& b, int base, int saved, int rc, Emit emit) {
 +    Label nearest, down, up, ready;
-+    b.emit(0xd53b4400 | saved);
++    emit_mrs_fpcr(b, saved);
 +    emit_ldr_str_imm(b, 1, 0, 1, 0, base, rc);
 +    extract(b, rc, rc, 10, 2);
 +    nearest.zero(b, rc);
@@ -1046,9 +1042,9 @@ index 0000000..b6cca0e
 +    ready.bind(b);
 +    // Default-NaN, FZ and host trap enables must not override guest rounding.
 +    // Restore every host FPCR bit after the one operation; FPSR is cumulative.
-+    b.emit(0xd51b4400 | rc);
++    emit_msr_fpcr(b, rc);
 +    emit();
-+    b.emit(0xd51b4400 | saved);
++    emit_msr_fpcr(b, saved);
 +}
 +}  // namespace
 +
@@ -1193,7 +1189,7 @@ index 0000000..b6cca0e
 +    round_down.bind(b);
 +    truncate.bit(b, bits, 63);  // toward -infinity, positive value
 +    increment.bind(b);
-+    add(b, bits, bits, discard);
++    emit_add_reg(b, 1, bits, bits, discard);
 +    truncate.bind(b);
 +    bic(b, bits, bits, discard);
 +    finite_done.branch(b);
@@ -1202,8 +1198,8 @@ index 0000000..b6cca0e
 +    b.emit(0x9ac02400 | (tmp << 16) | (bits << 5) | rc);  // LSRV X
 +    mask(b, rc, rc, 1);               // retained significand's low bit, for ties-to-even
 +    extract(b, tmp, discard, 1, 63);  // half mask minus one
-+    add(b, bits, bits, tmp);
-+    add(b, bits, bits, rc);
++    emit_add_reg(b, 1, bits, bits, tmp);
++    emit_add_reg(b, 1, bits, bits, rc);
 +    bic(b, bits, bits, discard);
 +
 +    finite_done.bind(b);

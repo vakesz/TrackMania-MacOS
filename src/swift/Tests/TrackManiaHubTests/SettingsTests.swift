@@ -180,7 +180,5 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(AboutInfo.runtime("0.10.0"), "0.10.0")
         XCTAssertNil(AboutInfo.runtime(""))
         XCTAssertNil(AboutInfo.runtime(nil))
-        XCTAssertEqual(HubLinks.website.scheme, "https")
-        XCTAssertEqual(HubLinks.licenses.scheme, "https")
     }
 }

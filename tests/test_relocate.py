@@ -1606,14 +1606,12 @@ class PortTests(Base):
 
     def test_an_app_of_another_install_stays(self):
         port = self.port
-        import shutil
-
         for identifier, root in (
             ("com.example.other", None),
             ("local.trackmania2020-macos.connect", self.home / "Elsewhere/TM2020"),
         ):
             with self.subTest(identifier=identifier, root=root):
-                shutil.rmtree(port.app)
+                shutil_module.rmtree(port.app)
                 port.write_app(port.app, identifier, root)
                 if os.path.lexists(port.new_prefix):
                     self.assertEqual(relocate.status(self.home)["state"], "none")

@@ -100,10 +100,10 @@ index 8b320b0..08e1d54 100644
              }
              case Op::FRndInt: {
 diff --git a/rosetta_core/src/X87Precision.cpp b/rosetta_core/src/X87Precision.cpp
-index 91c8905..b4fb74e 100644
+index 6a089f6..4634bc8 100644
 --- a/rosetta_core/src/X87Precision.cpp
 +++ b/rosetta_core/src/X87Precision.cpp
-@@ -86,7 +86,7 @@ void emit_x87_store_f32(TranslationResult& result, AssemblerBuffer& b, int base,
+@@ -82,7 +82,7 @@ void emit_x87_store_f32(TranslationResult& result, AssemblerBuffer& b, int base,
  }
  
  void emit_x87_arithmetic(TranslationResult& result, AssemblerBuffer& b, int base, int tmp,
@@ -112,7 +112,7 @@ index 91c8905..b4fb74e 100644
      const int saved_tmp = alloc_free_fpr(result);
      emit_fmov_x_to_d(b, saved_tmp, tmp);  // preserve borrowed GPR
      const int rc = alloc_free_gpr(result);
-@@ -107,6 +107,8 @@ void emit_x87_arithmetic(TranslationResult& result, AssemblerBuffer& b, int base
+@@ -103,6 +103,8 @@ void emit_x87_arithmetic(TranslationResult& result, AssemblerBuffer& b, int base
      Label precise, fast_restore, fast_zero_lhs, fast_zero_rhs;
      precise.zero(b, rc, true);
      emit_mrs_fpcr(b, tmp);
@@ -121,7 +121,7 @@ index 91c8905..b4fb74e 100644
      mask(b, tmp, tmp, 0x01c00000);  // host nearest, no flush-to-zero
      precise.zero(b, tmp, true);
      auto check_operand = [&](int input, Label& zero) {
-@@ -124,9 +126,19 @@ void emit_x87_arithmetic(TranslationResult& result, AssemblerBuffer& b, int base
+@@ -120,9 +122,19 @@ void emit_x87_arithmetic(TranslationResult& result, AssemblerBuffer& b, int base
          precise.zero(b, discard, true);  // exclude exponents 128 and 129
          zero.bind(b);
      };

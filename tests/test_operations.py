@@ -76,9 +76,6 @@ class Operations(unittest.TestCase):
         self.addCleanup(self.stop, process)
         return process
 
-    def wait_file(self, path, process):
-        wait_for(path, process=process)
-
     @staticmethod
     def group_alive(pgid):
         try:
@@ -116,7 +113,7 @@ class Operations(unittest.TestCase):
             ],
             stdin=subprocess.PIPE,
         )
-        self.wait_file(ready, process)
+        wait_for(ready, process=process)
         return process
 
     def test_missing_prefix_and_server_lock_are_inactive_without_creation(self):
@@ -313,7 +310,7 @@ class Operations(unittest.TestCase):
             ],
             stdin=subprocess.PIPE,
         )
-        self.wait_file(ready, first)
+        wait_for(ready, process=first)
         fd = os.open(guard.legacy_operation_lock_path(self.prefix), os.O_RDWR)
         try:
             with self.assertRaises(BlockingIOError):
@@ -347,7 +344,7 @@ class Operations(unittest.TestCase):
             ],
             stdin=subprocess.PIPE,
         )
-        self.wait_file(ready, holder)
+        wait_for(ready, process=holder)
         return holder
 
     def wait_env(self, seconds):
@@ -460,7 +457,7 @@ class Operations(unittest.TestCase):
             ],
             stdin=subprocess.PIPE,
         )
-        self.wait_file(ready, first)
+        wait_for(ready, process=first)
         other = self.root / "other-prefix"
         command = (
             "run",
@@ -560,7 +557,7 @@ class Operations(unittest.TestCase):
             ],
             pass_fds=(fd,),
         )
-        self.wait_file(ready, process)
+        wait_for(ready, process=process)
         process.send_signal(signal.SIGTERM)
         stdout, stderr = process.communicate(timeout=SUBPROCESS_TIMEOUT)
         self.assertEqual(process.returncode, 143, (stdout, stderr))
@@ -597,7 +594,7 @@ class Operations(unittest.TestCase):
                 str(ready),
             ]
         )
-        self.wait_file(ready, process)
+        wait_for(ready, process=process)
         process.send_signal(signal.SIGTERM)
         stdout, stderr = process.communicate(timeout=SUBPROCESS_TIMEOUT)
         self.assertEqual(process.returncode, 143, (stdout, stderr))
@@ -770,8 +767,8 @@ class Operations(unittest.TestCase):
                         str(descendant_ready),
                     ]
                 )
-                self.wait_file(ready, process)
-                self.wait_file(descendant_ready, process)
+                wait_for(ready, process=process)
+                wait_for(descendant_ready, process=process)
                 pgid = int(ready.read_text())
                 self.assertNotEqual(pgid, os.getpgrp())
                 process.send_signal(signum)
@@ -811,7 +808,7 @@ class Operations(unittest.TestCase):
             str(received),
         ]
         process = self.spawn(command)
-        self.wait_file(ready, process)
+        wait_for(ready, process=process)
         process.send_signal(signal.SIGTERM)
         stdout, stderr = process.communicate(timeout=SUBPROCESS_TIMEOUT)
         self.assertEqual(process.returncode, 143, (stdout, stderr))
@@ -983,7 +980,6 @@ class SessionKeeper(unittest.TestCase):
     cli = Operations.cli
     stop = Operations.stop
     spawn = Operations.spawn
-    wait_file = Operations.wait_file
     hold_prefix = Operations.hold_prefix
     server_lock = Operations.server_lock
     hold_record_lock = Operations.hold_record_lock

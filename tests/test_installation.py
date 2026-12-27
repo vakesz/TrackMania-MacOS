@@ -415,6 +415,8 @@ elif args and Path(args[0]).name == 'trackmania-mac-session.exe':
             with self.subTest(key=key, value=value):
                 result = self.shell("./src/shell/cli/trackmania-mac configure", **{key: value})
                 self.assertNotEqual(result.returncode, 0)
+                # The option's own error; without a prefix `configure` fails later anyway.
+                self.assertIn(key, result.stderr)
                 self.assertFalse(self.log.exists())
 
     def openal_fixture(self, archive_dll=b"fake OpenAL Soft library"):

@@ -43,6 +43,7 @@ order to the exact revisions in `config/sources.json`.
 | x87sidecar 0004 | Run PC24 IR runs in native single precision, falling back to the exact body on any out-of-range value | The same probes with the fast bodies on and off (`X87_PC24_RUNS=0`) |
 | x87sidecar 0005 | In those single-precision bodies, read a register still in its 80-bit slot directly when it holds a normal f32 value or a zero, and give runs with one arithmetic operation a fast body too | `test_pc24_slot_reads` (every 80-bit encoding class read from a slot, against exact-rational results) in all translator modes |
 | x87sidecar 0006 | Add a PC24 switch (`TEST_PC24=1`) to upstream's cross-reply exactness test, so `fild m64` values kept exact through those single-precision bodies are checked | `test_x87_cross_reply_exact` under PC24 in all translator modes |
+| x87sidecar 0007 | Compute PC24 results that leave the native single-precision path from the exact rounding error instead of writing FPCR | Directed and random cases with fixed seeds, on and off (`X87_PC24_ERROR_TERM=0`), against integer arithmetic (`tests/test_x87_patch.py`); the same comparison through the translator in all modes (`tests/x87-precision.c`); signals inside the new code (`tests/x87-signal-storm.c`) |
 | x87sidecar 0008 | Look up the protection of guest code without having the kernel count the mapping's pages, which took milliseconds per lookup in the macOS shared cache | `test_region_lookup_matches_full_query` compares the lookup with the full query over a whole process |
 
 The filename gaps are intentional. D9VK's two build patches were superseded by
@@ -157,6 +158,21 @@ through the exact body as well. An `fild m64` value that a run only stores with
 value; 0004's bodies narrow and widen those bits exactly or leave for the exact
 body, so the integer comes out bit for bit. Patch 0006 makes upstream's test check
 that under PC24.
+
+PC24 operations that do not fit those single-precision paths, such as one with a
+double constant, and all PC24 operations while the guest rounds in another direction
+than to nearest, used to write FPCR and FPSR twice each. Patch 0007 instead computes
+the operation rounded to nearest and its exact rounding error, and derives the same
+24-bit result from the two. It does so only when the result, and for division and
+square root also the first operand, is at least 2^-511 and below 2^513, and the host
+rounds to nearest without flushing subnormals. Everything else takes the earlier path
+from the same FPSR. The results and the FPSR sticky flags are the same with the switch
+on and off.
+
+One PC24 result is known to be wrong, with or without 0007: rounding to nearest, an
+operation on f32 values whose result is one 24-bit unit below 2^-126 gives 2^-126,
+because the native single-precision path of 0001 accepts it as a normal f32.
+
 PC64 remains an approximation; extreme underflow/overflow chains, full x87
 status-word exceptions and unmasked traps are not qualified. A value lost from
 the internal representation cannot be recovered by rounding its final store.

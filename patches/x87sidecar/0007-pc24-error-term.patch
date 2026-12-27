@@ -1,0 +1,252 @@
+Subject: x87: Compute PC24 results from the rounding error instead of writing FPCR.
+
+Requires 0002 and 0003. PC24 arithmetic whose operands or result do not fit the
+native f32 path of 0001 (a double constant is enough), and all PC24 arithmetic
+while the guest rounds down, up or toward zero, writes FPCR twice and FPSR twice
+per operation. Each write serialises the floating-point pipeline.
+
+Run the operation in f64 rounded to nearest instead, get the sign of its exact
+rounding error (TwoSum, or one fused multiply-add), and build from the two the
+exact result rounded to odd. With 53 >= 24 + 2 bits that value rounds to 24 bits
+like the exact result in every rounding mode. The error is exact only while the
+result, and the dividend or radicand, lies in 2^-511 <= |x| < 2^513, and needs
+a host FPCR that rounds to nearest without flushing. Everything else restores
+FPSR and takes the unchanged general path. The comment above error_term() gives
+the argument for each operation.
+
+An f32 store under a directed guest or host rounding mode also skips the FPCR
+write when the value already is a normal f32, which narrows exactly.
+
+Results, FPCR, FPSR sticky flags, NZCV and borrowed registers are the same on
+both paths. X87_PC24_ERROR_TERM=0 emits the code of 0001 to 0006 unchanged.
+
+diff --git a/rosetta_core/src/X87Precision.cpp b/rosetta_core/src/X87Precision.cpp
+index 007f227..45fd6aa 100644
+--- a/rosetta_core/src/X87Precision.cpp
++++ b/rosetta_core/src/X87Precision.cpp
+@@ -2,6 +2,8 @@
+ 
+ #include <cassert>
+ #include <cstdint>
++#include <cstdlib>
++#include <cstring>
+ #include <vector>
+ 
+ #include "rosetta_core/AssemblerHelpers.hpp"
+@@ -66,6 +68,19 @@ void arithmetic(AssemblerBuffer& b, X87Arithmetic op, int dst, int lhs, int rhs)
+         emit_fp_dp2(b, 1, static_cast<int>(op), dst, lhs, rhs);
+ }
+ 
++// X87_PC24_ERROR_TERM=0 keeps every scoped operation on the FPCR-writing paths.
++bool error_term_enabled() {
++    static const bool enabled = [] {
++        const char* v = getenv("X87_PC24_ERROR_TERM");
++        return v == nullptr || strcmp(v, "0") != 0;
++    }();
++    return enabled;
++}
++
++struct NoShortcut {
++    void operator()(Label&) const {}
++};
++
+ // RC is independent of PC. No flag-setting instructions: guest NZCV survives.
+ // Keep FPSR untouched, so old flags and the operation's new sticky flags survive.
+ // This is the upstream exception contract, not x87 SW exception/trap emulation.
+@@ -73,8 +88,12 @@ void arithmetic(AssemblerBuffer& b, X87Arithmetic op, int dst, int lhs, int rhs)
+ // Fast path: for guest RC=nearest the slow path installs FPCR=0. When the host
+ // FPCR already is 0, the operation runs as is: same result, same FPSR, and no
+ // MSR FPCR, which serialises the FP pipeline (~30 ns each in x87-heavy code).
+-template<class Emit>
+-void rounded(AssemblerBuffer& b, int base, int saved, int rc, Emit emit) {
++//
++// shortcut runs first on the slow path. It may use rc and saved, and either
++// branches to its argument with the result ready or falls through with saved
++// holding FPCR again.
++template<class Emit, class Shortcut = NoShortcut>
++void rounded(AssemblerBuffer& b, int base, int saved, int rc, Emit emit, Shortcut shortcut = {}) {
+     Label nearest, down, up, ready, slow, done;
+     b.emit(0xd53b4400 | saved);
+     emit_ldr_str_imm(b, 1, 0, 1, 0, base, rc);
+@@ -86,6 +105,7 @@ void rounded(AssemblerBuffer& b, int base, int saved, int rc, Emit emit) {
+     emit();
+     done.branch(b);
+     slow.bind(b);
++    shortcut(done);
+     emit_ldr_str_imm(b, 1, 0, 1, 0, base, rc);
+     extract(b, rc, rc, 10, 2);
+     nearest.zero(b, rc);
+@@ -109,13 +129,162 @@ void rounded(AssemblerBuffer& b, int base, int saved, int rc, Emit emit) {
+     b.emit(0xd51b4400 | saved);
+     done.bind(b);
+ }
++
++// A double that is a normal f32 value narrows exactly and raises no flag,
++// whatever FPCR says. At PC24 most stored values are, so guest rounding modes
++// other than nearest store them without writing FPCR.
++void store_exact_f32(AssemblerBuffer& b, int saved, int rc, int dst, int src, Label& done) {
++    Label inexact, in_range;
++    b.emit(0x9e660000 | (src << 5) | saved);  // FMOV X, D
++    mask(b, rc, saved, 0x1fffffff);
++    inexact.zero(b, rc, true);
++    extract(b, rc, saved, 52, 11);
++    emit_add_imm(b, 1, 1, 0, 0, 897, rc, rc);
++    extract(b, rc, rc, 7, 57);
++    in_range.zero(b, rc);  // exponents -126..1
++    extract(b, rc, saved, 52, 11);
++    emit_add_imm(b, 1, 1, 0, 0, 1023, rc, rc);
++    extract(b, rc, rc, 7, 57);
++    inexact.zero(b, rc, true);  // exponents 0..127
++    in_range.bind(b);
++    emit_fcvt_d_to_s(b, dst, src);
++    done.branch(b);
++    inexact.bind(b);
++    b.emit(0xd53b4400 | saved);  // MRS FPCR
++}
++
++// PC24 arithmetic without writing FPCR. MSR FPCR and MSR FPSR serialise the FP
++// pipeline, and the general path needs four of them.
++//
++// Run the f64 operation rounded to nearest, r = RN(x) for the exact result x,
++// and compute the sign of the error x - r. Stepping |r| back by one unit when the
++// error points toward zero gives trunc(x); setting its last bit when there is an
++// error gives x rounded to odd. A round-to-odd value with 53 >= 24 + 2 bits
++// rounds to 24 bits like x itself in every mode, and never lies on a false tie.
++//
++// The error is computed exactly when |r|, and for / and sqrt also |lhs|, lies in
++// 2^-511 <= v < 2^513:
++//   + -   TwoSum is exact unless it overflows. With |r| < 2^513, operands above
++//         2^514 cancel by Sterbenz, and then every step is exact.
++//   *     r - lhs * rhs fits in 53 bits and is a multiple of 2^-616: one FMA.
++//   /     lhs - r * rhs likewise, a multiple of 2^-616 also for subnormal rhs.
++//         The error has the sign of this residue divided by rhs, so it points
++//         toward zero when the residue's sign differs from lhs's.
++//   sqrt  lhs - r * r likewise; r >= 2^-256.
++// None of these steps raises a flag the operation itself did not: they are exact,
++// except TwoSum's inner steps, which are inexact only if r was. FPSR therefore
++// ends up as on the general path.
++//
++// Everything else (zero, subnormal, huge, infinite and NaN results, small and
++// large dividends and radicands, another host FPCR) falls through with FPSR as it
++// was, so an operation that is repeated there leaves only that path's flags.
++// Only the zero that x - x gives is kept: it is exact, and its sign is right
++// when the guest rounds to nearest.
++//
++// Uses tmp, bits, discard and at most two FPRs; branches to done with dst set.
++void error_term(TranslationResult& result, AssemblerBuffer& b, X87Arithmetic op, int dst, int lhs,
++                int rhs, int tmp, int rc, int bits, int discard, Label& done) {
++    const bool sum = op == X87Arithmetic::Add || op == X87Arithmetic::Sub;
++    Label general, restore, odd, zero_result, nearest, down, away, cut;
++    b.emit(0xd53b4400 | tmp);         // MRS FPCR
++    general.bit(b, tmp, 0, true);     // FIZ
++    mask(b, tmp, tmp, 0x01c00000);    // host nearest, no flush-to-zero
++    general.zero(b, tmp, true);
++    auto check_window = [&](int value, Label& outside) {
++        extract(b, tmp, value, 52, 11);
++        emit_add_imm(b, 1, 1, 0, 0, 512, tmp, tmp);
++        extract(b, tmp, tmp, 10, 54);
++        outside.zero(b, tmp, true);
++    };
++    if (op == X87Arithmetic::Div || op == X87Arithmetic::Sqrt) {
++        b.emit(0x9e660000 | (lhs << 5) | bits);  // FMOV X, D
++        check_window(bits, general);
++    }
++    const int t1 = alloc_free_fpr(result);
++    b.emit(0xd53b4420 | discard);  // MRS FPSR
++    arithmetic(b, op, t1, lhs, rhs);
++    b.emit(0x9e660000 | (t1 << 5) | bits);
++    if (sum) {
++        Label nonzero;
++        mask(b, tmp, bits, 0x7fffffffffffffff);
++        nonzero.zero(b, tmp, true);
++        restore.zero(b, rc, true);  // x - x is -0 when rounding down
++        zero_result.branch(b);
++        nonzero.bind(b);
++    }
++    check_window(bits, restore);
++
++    // t1 = the error, or for / and sqrt a residue.
++    if (sum) {
++        const int t2 = alloc_free_fpr(result);
++        const int add_op = static_cast<int>(X87Arithmetic::Add);
++        const int sub_op = static_cast<int>(X87Arithmetic::Sub);
++        const bool adding = op == X87Arithmetic::Add;
++        emit_fp_dp2(b, 1, sub_op, t2, t1, lhs);  // v = r - lhs
++        emit_fp_dp2(b, 1, sub_op, t1, t1, t2);
++        emit_fp_dp2(b, 1, sub_op, t1, lhs, t1);                     // lhs - (r - v)
++        emit_fp_dp2(b, 1, adding ? sub_op : add_op, t2, rhs, t2);   // +-rhs - v, negated for -
++        emit_fp_dp2(b, 1, adding ? add_op : sub_op, t1, t1, t2);
++        free_fpr(result, t2);
++    } else if (op == X87Arithmetic::Mul) {
++        b.emit(0x1f608000 | (rhs << 16) | (t1 << 10) | (lhs << 5) | t1);  // FNMSUB: lhs * rhs - r
++    } else {
++        const int factor = op == X87Arithmetic::Div ? rhs : t1;
++        b.emit(0x1f408000 | (factor << 16) | (lhs << 10) | (t1 << 5) | t1);  // FMSUB: lhs - r * f
++    }
++    b.emit(0x9e660000 | (t1 << 5) | tmp);
++    free_fpr(result, t1);
++    int sign = bits;
++    if (op == X87Arithmetic::Div) {
++        sign = discard;
++        b.emit(0x9e660000 | (lhs << 5) | sign);
++    }
++    emit_logical_shifted_reg(b, 1, 2, 0, 0, sign, 0, tmp, discard);  // EOR
++    mask(b, tmp, tmp, 0x7fffffffffffffff);
++    odd.zero(b, tmp);  // exact
++    extract(b, discard, discard, 63, 1);
++    emit_add_sub_shifted_reg(b, 1, 1, 0, 0, discard, 0, bits, bits);
++    or_mask(b, bits, bits, 1);
++    odd.bind(b);
++
++    // Round to 24 bits. A carry out of the significand moves to the next exponent.
++    nearest.zero(b, rc);
++    down.bit(b, rc, 1);
++    cut.bit(b, rc, 0, true);      // toward zero
++    cut.bit(b, bits, 63, true);   // toward +infinity, negative value
++    away.branch(b);
++    down.bind(b);
++    cut.bit(b, bits, 63);         // toward -infinity, positive value
++    away.bind(b);
++    or_mask(b, discard, 31, 0x1fffffff);
++    add(b, bits, bits, discard);
++    cut.branch(b);
++    nearest.bind(b);
++    extract(b, tmp, bits, 29, 1);  // retained low bit, for ties-to-even
++    or_mask(b, discard, 31, 0x0fffffff);
++    add(b, bits, bits, tmp);
++    add(b, bits, bits, discard);
++    cut.bind(b);
++    mask(b, bits, bits, ~uint64_t(0x1fffffff));
++    zero_result.bind(b);
++    b.emit(0x9e670000 | (bits << 5) | dst);  // FMOV D, X
++    done.branch(b);
++    restore.bind(b);
++    b.emit(0xd51b4420 | discard);  // MSR FPSR
++    general.bind(b);
++}
+ }  // namespace
+ 
+ void emit_x87_store_f32(TranslationResult& result, AssemblerBuffer& b, int base,
+                         int dst, int src) {
+     const int saved = alloc_free_gpr(result);
+     const int rc = alloc_free_gpr(result);
+-    rounded(b, base, saved, rc, [&] { emit_fcvt_d_to_s(b, dst, src); });
++    rounded(
++        b, base, saved, rc, [&] { emit_fcvt_d_to_s(b, dst, src); },
++        [&](Label& done) {
++            if (error_term_enabled())
++                store_exact_f32(b, saved, rc, dst, src, done);
++        });
+     free_gpr(result, rc);
+     free_gpr(result, saved);
+ }
+@@ -197,6 +366,9 @@ void emit_x87_arithmetic(TranslationResult& result, AssemblerBuffer& b, int base
+     precise.bind(b);
+     free_fpr(result, single_lhs);
+ 
++    if (error_term_enabled())
++        error_term(result, b, op, dst, lhs, rhs, tmp, rc, bits, discard, end);
++
+     // For nearest rounding, compute a round-to-odd intermediate: truncate
+     // the f64 operation, then jam its inexact flag into the last mantissa bit.
+     // This prevents a false halfway tie when rounding that intermediate to

@@ -78,6 +78,8 @@ def _install_dir_value(registry: pathlib.Path, game_id: int) -> str | None:
     """
     text = managed_paths._registry_text(registry)
     section = _INSTALLS_KEY + str(game_id)
+    # The section's header as Wine writes it, in any letter case.
+    header = "[" + section.replace("\\", "\\\\") + "]"
     lines: list[str] = []
     for line in text.split("\n"):
         line = line.rstrip("\r")
@@ -91,6 +93,12 @@ def _install_dir_value(registry: pathlib.Path, game_id: int) -> str | None:
     for line in lines:
         line = line.strip()
         if line.startswith("["):
+            # Unescaping each of the thousands of headers is slow. A terminated
+            # header with no escape but `\\` names the section only when it reads
+            # like it; any other one is parsed, so a malformed one still fails.
+            if "]" in line and "\\" not in line.replace("\\\\", ""):
+                inside = line.casefold().startswith(header)
+                continue
             name, _ = managed_paths._read_reg_string(line, 1, "]")
             inside = name.casefold() == section
         elif inside and line.startswith('"'):

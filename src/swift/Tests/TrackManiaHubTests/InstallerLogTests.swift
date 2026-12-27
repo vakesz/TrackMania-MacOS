@@ -44,6 +44,101 @@ final class InstallerLogTests: XCTestCase {
         XCTAssertEqual(log.text.unicodeScalars.count, InstallerLog.limit)
     }
 
+    /// Trimming one line at a time, as the log did before it cut once; the reference for `trim()`.
+    private struct LineByLineLog {
+        var committed = ""
+        var current = ""
+        var committedCount = 0
+        var currentCount = 0
+        var pendingReturn = false
+        var error: String?
+        var stage: String?
+
+        mutating func append(_ chunk: String) {
+            for scalar in chunk.unicodeScalars {
+                if pendingReturn {
+                    pendingReturn = false
+                    if scalar == "\n" {
+                        commitLine()
+                        continue
+                    }
+                    current = ""
+                    currentCount = 0
+                }
+                switch scalar {
+                case "\r": pendingReturn = true
+                case "\n": commitLine()
+                default:
+                    current.unicodeScalars.append(scalar)
+                    currentCount += 1
+                }
+            }
+            while committedCount + currentCount > InstallerLog.limit, let newline = committed.firstIndex(of: "\n") {
+                committedCount -= committed[...newline].unicodeScalars.count
+                committed.removeSubrange(...newline)
+            }
+            let excess = committedCount + currentCount - InstallerLog.limit
+            if excess > 0 {
+                current = String(String.UnicodeScalarView(current.unicodeScalars.dropFirst(excess)))
+                currentCount -= excess
+            }
+        }
+
+        mutating func commitLine() {
+            InstallerProgress.scan(current, error: &error, stage: &stage)
+            committed += current + "\n"
+            committedCount += currentCount + 1
+            current = ""
+            currentCount = 0
+        }
+    }
+
+    func testTrimMatchesLineByLineTrimming() {
+        func filled(_ line: (Int) -> String) -> String { (0..<3_000).map(line).joined() }
+        let lines = filled { "step \($0) of the install\n" }
+        let limit = InstallerLog.limit
+        // swiftlint:disable:next optional_data_string_conversion
+        let invalid = String(decoding: (0..<90_000).map { [0x61, 0xFF, 0xC3, 0x0A, 0x80][$0 % 7 % 5] }, as: UTF8.self)
+        let inputs = [
+            "",
+            lines,
+            "error: early\n" + lines + "unfinished",
+            filled { "Downloading \($0)\r\n##  \($0 % 100).0%\r###### 100.0%\n" },
+            filled { "e\u{301} 🏎️👨‍👩‍👧 \($0)\n\u{301}mark first\u{600}\n\n" },
+            invalid,
+            String(repeating: "x", count: 200_000),
+            lines + String(repeating: "🏁\u{301}", count: 40_000),
+            String(repeating: "a", count: limit - 1) + "\n",
+            String(repeating: "a", count: limit) + "\n",
+            "a\n" + String(repeating: "b", count: limit),
+            "\n" + String(repeating: "b", count: limit - 1) + "\ntail"
+        ]
+        for (number, input) in inputs.enumerated() {
+            let scalars = Array(input.unicodeScalars)
+            // The first piece, then the size of the rest. Small pieces only around the limit:
+            // over the whole input they take minutes in a debug build.
+            for (first, size) in [(scalars.count, 1), (4_099, 4_099), (16_384, 16_384), (limit - 50, 7)] {
+                var log = InstallerLog()
+                var reference = LineByLineLog()
+                var start = 0
+                while start < scalars.count, size > 7 || start < limit + 50 {
+                    let end = min(start + (start == 0 ? first : size), scalars.count)
+                    let chunk = String(String.UnicodeScalarView(scalars[start..<end]))
+                    log.append(chunk)
+                    reference.append(chunk)
+                    // Bytes, not ==, which treats canonically equivalent strings as equal.
+                    guard log.committed.utf8.elementsEqual(reference.committed.utf8),
+                          log.current.utf8.elementsEqual(reference.current.utf8),
+                          log.latestError == reference.error, log.latestStage == reference.stage else {
+                        XCTFail("input \(number), pieces of \(size), differs at scalar \(start)")
+                        return
+                    }
+                    start = end
+                }
+            }
+        }
+    }
+
     func testEmptyLog() {
         let log = InstallerLog()
         XCTAssertTrue(log.isEmpty)

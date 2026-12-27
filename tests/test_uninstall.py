@@ -429,6 +429,8 @@ class GuardPlanTests(unittest.TestCase):
         (tmu / "tmunitedforever_setup.inner/setup.bin").write_text("x")
         (tmu / "tmunitedforever_setup.exe").write_text("x")
         (tmu / "tmunitedforever_setup.exe.partial.Zz9Yy8").write_text("x")
+        # The name download_verified resumes from.
+        (tmu / "tmunitedforever_setup.exe.partial.0a1b2c").write_text("x")
         (tmu / "notes.txt").write_text("keep")
         uninstall.remove(self.plan("tmu"), report=lambda line: None)
         self.assertEqual(sorted(os.listdir(tmu)), ["notes.txt"])

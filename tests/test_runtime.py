@@ -1,7 +1,9 @@
 import concurrent.futures
+import errno
 import hashlib
 import importlib.util
 import io
+import lzma
 import os
 from pathlib import Path
 import shutil
@@ -422,6 +424,51 @@ class RuntimeInstall(unittest.TestCase):
                     ]
                 )
 
+    def assert_extract_fails(self, error, message):
+        """extract_archive raises error and leaves staging empty."""
+        staging = Path(tempfile.mkdtemp(dir=self.root))
+        digest = hashlib.sha256(self.archive.read_bytes()).hexdigest()
+        with self.assertRaisesRegex(error, message):
+            runtime_manifest.extract_archive(self.archive, staging, digest)
+        self.assertEqual(list(staging.iterdir()), [])
+
+    def test_xz_archive_is_decompressed_once_and_the_temporary_tar_is_gone(self):
+        self.package()
+        staging = Path(tempfile.mkdtemp(dir=self.root))
+        digest = hashlib.sha256(self.archive.read_bytes()).hexdigest()
+        with mock.patch.object(runtime_manifest.lzma, "open", wraps=lzma.open) as opened:
+            runtime_manifest.extract_archive(self.archive, staging, digest)
+        opened.assert_called_once()
+        self.assertEqual([path.name for path in staging.iterdir()], ["runtime"])
+
+    def test_damaged_xz_archive_with_a_matching_checksum_is_refused(self):
+        self.package()
+        data = self.archive.read_bytes()
+        middle = len(data) // 2
+        for label, damaged in (
+            ("truncated", data[:middle]),
+            ("corrupt", data[:middle] + bytes(64) + data[middle + 64 :]),
+        ):
+            with self.subTest(label):
+                self.archive.write_bytes(damaged)
+                self.assert_extract_fails(ValueError, "Damaged runtime archive")
+                result = self.install()
+                self.assert_rejected(result)
+                self.assertIn("error: Damaged runtime archive", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+
+    def test_archive_that_unpacks_beyond_the_limit_is_refused(self):
+        self.package()
+        with mock.patch.object(runtime_manifest, "MAX_TAR_BYTES", 1024):
+            self.assert_extract_fails(ValueError, "too large")
+
+    def test_interrupted_or_failed_decompression_leaves_staging_empty(self):
+        self.package()
+        for error in (KeyboardInterrupt("stop"), OSError(errno.ENOSPC, "No space left")):
+            with self.subTest(type(error).__name__):
+                with mock.patch.object(runtime_manifest.lzma, "open", side_effect=error):
+                    self.assert_extract_fails(type(error), str(error.args[-1]))
+
     def test_internal_hard_links_are_supported(self):
         os.link(self.bundle / "bin/wine", self.bundle / "bin/wine-hardlink")
         self.write_manifest()
@@ -630,7 +677,7 @@ class RuntimeInstall(unittest.TestCase):
             '#!/bin/bash\nout=\nurl=\nwhile test "$#" -gt 0; do\n'
             '  case "$1" in\n'
             '    --output) out="$2"; shift ;;\n'
-            "    --retry|--connect-timeout|--speed-limit|--speed-time|--max-filesize) shift ;;\n"
+            "    --retry|--continue-at|--connect-timeout|--speed-limit|--speed-time|--max-filesize) shift ;;\n"
             "    --*) ;;\n"
             '    *) url="$1" ;;\n'
             "  esac\n  shift\ndone\n"

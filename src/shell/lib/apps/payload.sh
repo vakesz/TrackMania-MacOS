@@ -77,7 +77,11 @@ stage_launcher_payload() {
   if test -d "${project}/python"; then
     test -x "${project}/python/bin/python3" \
       || die "Bundled Python is invalid: ${project}/python/bin/python3"
-    cp -R "${project}/python" "${destination}/"
+    # An APFS clone is faster and shares the disk space. It keeps the source's
+    # modes where cp -R applies the umask, so only under the default one. Older
+    # macOS cp -c fails across volumes instead of copying: then cp -R.
+    { test "$(umask)" = 0022 && cp -cR "${project}/python" "${destination}/" 2>/dev/null; } \
+      || cp -R "${project}/python" "${destination}/"
   fi
 }
 

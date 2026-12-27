@@ -1664,7 +1664,7 @@ class HubBackendTests(unittest.TestCase):
     def test_session_active_is_safe(self):
         guard = state.operation_guard
         with mock.patch.object(
-            guard, "check_inactive", side_effect=ValueError("Wine is active for prefix: x")
+            guard, "check_inactive", side_effect=guard.Busy("Wine is active for prefix: x")
         ):
             self.assertTrue(state.session_active(Path("/x")))
         for error in (ValueError("Unsafe Wine prefix"), OSError("boom"), RuntimeError("x")):

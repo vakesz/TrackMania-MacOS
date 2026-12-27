@@ -22,10 +22,11 @@ import os
 import pathlib
 import plistlib
 import re
-import stat
 import subprocess
 import sys
 import typing
+
+from trackmania_mac.install import system_config
 
 IOREG = "/usr/sbin/ioreg"
 TIMEOUT = 1.0
@@ -105,7 +106,7 @@ def parse(data: bytes) -> list[Gamepad]:
     return found
 
 
-def list_gamepads(timeout: float = TIMEOUT) -> list[Gamepad]:
+def list_gamepads() -> list[Gamepad]:
     """The connected gamepads winebus would open; OSError or ValueError on failure."""
     try:
         result = subprocess.run(
@@ -113,7 +114,7 @@ def list_gamepads(timeout: float = TIMEOUT) -> list[Gamepad]:
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
-            timeout=timeout,
+            timeout=TIMEOUT,
             check=False,
         )
     except subprocess.TimeoutExpired:
@@ -125,10 +126,10 @@ def list_gamepads(timeout: float = TIMEOUT) -> list[Gamepad]:
     return parse(result.stdout)
 
 
-def payload(timeout: float = TIMEOUT) -> dict:
+def payload() -> dict:
     """The snapshot's `controllers` object; never raises."""
     try:
-        devices = list_gamepads(timeout)
+        devices = list_gamepads()
     except Exception as error:  # the snapshot must not fail because of this
         return {"devices": [], "error": str(error) or type(error).__name__}
     return {
@@ -146,16 +147,8 @@ def payload(timeout: float = TIMEOUT) -> dict:
 
 
 def _read_reg(path: pathlib.Path) -> str | None:
-    try:
-        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    except OSError:
-        return None
-    with os.fdopen(descriptor, "rb") as stream:
-        info = os.fstat(stream.fileno())
-        if not stat.S_ISREG(info.st_mode) or info.st_size > REG_LIMIT:
-            return None
-        raw = stream.read(REG_LIMIT + 1)
-    return raw.decode("utf-8", "replace") if len(raw) <= REG_LIMIT else None
+    raw = system_config.read_small_file(path, REG_LIMIT)
+    return None if raw is None else raw.decode("utf-8", "replace")
 
 
 def _section(text: str, key: str) -> dict[str, str]:

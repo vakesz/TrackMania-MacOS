@@ -46,6 +46,10 @@ OPENPLANET_ACTIONS = ("install",)
 DEFAULT_LAUNCHER_LABEL = "Launcher"
 
 
+def _action(action_id: str, label: str, *, kind: str, primary: bool = False) -> dict:
+    return {"id": action_id, "label": label, "primary": primary, "kind": kind}
+
+
 def _actions(
     title: registry.Title,
     items: dict[str, state.Probe],
@@ -53,29 +57,18 @@ def _actions(
     removable: bool = False,
 ) -> list[dict]:
     actions = _base_actions(title, items)
-    diagnostics = {
-        "id": "diagnostics",
-        "label": "Create Diagnostics Report",
-        "primary": False,
-        "kind": "maintenance",
-    }
-    if items["prefix"].ready:
-        actions.append({"id": "doctor", "label": "Run Checks", "primary": False, "kind": "verify"})
-        actions.append(diagnostics)
-        if session_active:
-            actions.append(
-                {"id": "stop", "label": "Stop Game", "primary": False, "kind": "maintenance"}
-            )
-    else:
-        # A failed first install has no prefix yet, but its diagnostics
-        # report is exactly what Report a Problem needs then.
-        actions.append(diagnostics)
+    prefix = items["prefix"].ready
+    if prefix:
+        actions.append(_action("doctor", "Run Checks", kind="verify"))
+    # A failed first install has no prefix yet, but its diagnostics
+    # report is exactly what Report a Problem needs then.
+    actions.append(_action("diagnostics", "Create Diagnostics Report", kind="maintenance"))
+    if prefix and session_active:
+        actions.append(_action("stop", "Stop Game", kind="maintenance"))
     # Offered whenever the title left anything behind: a prefix, its apps or
     # launcher, or only its saves after an uninstall that kept them.
-    if removable or items["prefix"].ready:
-        actions.append(
-            {"id": "uninstall", "label": "Uninstall\u2026", "primary": False, "kind": "destructive"}
-        )
+    if removable or prefix:
+        actions.append(_action("uninstall", "Uninstall\u2026", kind="destructive"))
     # Whether the hub asks where the runtime comes from before running it, and
     # whether to install Openplanet.
     offers_openplanet = "openplanet" in title.components
@@ -85,19 +78,7 @@ def _actions(
     return actions
 
 
-_APPS_REPAIR = "Repair Game App"
-
-
-def _apps_broken(items: dict[str, state.Probe]) -> bool:
-    """Whether the title's installed Game app must be installed again: its launcher
-    is incomplete or uses an earlier release's runtime."""
-    return items["gameApp"].repair
-
-
 def _base_actions(title: registry.Title, items: dict[str, state.Probe]) -> list[dict]:
-    def action(action_id: str, label: str, *, kind: str, primary: bool = False) -> dict:
-        return {"id": action_id, "label": label, "primary": primary, "kind": kind}
-
     prefix = items["prefix"].ready
     game = items["game"].ready
     if title.installer == registry.CONNECT_INSTALLER:
@@ -105,7 +86,7 @@ def _base_actions(title: registry.Title, items: dict[str, state.Probe]) -> list[
         # import or separate app action: Install or Repair also repairs the app.
         core = all(items[name].ready for name in ("runtime", "prefix", "connect", "gameApp"))
         actions = [
-            action(
+            _action(
                 "install",
                 "Install or Repair" if prefix else "Install",
                 primary=not core,
@@ -114,8 +95,8 @@ def _base_actions(title: registry.Title, items: dict[str, state.Probe]) -> list[
         ]
         # Present only while the player has Openplanet on and the game is there.
         if "openplanet" in items:
-            actions.append(action("openplanet", "Reinstall Openplanet", kind="maintenance"))
-        actions.append(action("check-download", "Check Download Server", kind="verify"))
+            actions.append(_action("openplanet", "Reinstall Openplanet", kind="maintenance"))
+        actions.append(_action("check-download", "Check Download Server", kind="verify"))
         return actions
     if title.downloads:
         label = {
@@ -123,9 +104,9 @@ def _base_actions(title: registry.Title, items: dict[str, state.Probe]) -> list[
             "online-retail": "Download and Install",
             "online-trial": "Install Trial",
         }[title.installer]
-        actions = [action("install", label, primary=True, kind="install")]
+        actions = [_action("install", label, primary=True, kind="install")]
         if prefix and title.installer == "online":
-            actions.append(action("update", "Check for Updates", kind="verify"))
+            actions.append(_action("update", "Check for Updates", kind="verify"))
         # Install or Repair also reinstalls apps that must be installed again
         # (state.Probe.repair), so online titles need no separate action.
         return actions
@@ -136,14 +117,14 @@ def _base_actions(title: registry.Title, items: dict[str, state.Probe]) -> list[
         )
         if not platform_ready:
             actions.append(
-                action("install-platform", "Install Shared Platform", primary=True, kind="install")
+                _action("install-platform", "Install Shared Platform", primary=True, kind="install")
             )
         if game:
             if not items["gameApp"].ready:
                 actions.append(
-                    action(
+                    _action(
                         "install-apps",
-                        _APPS_REPAIR if _apps_broken(items) else "Install Game App",
+                        "Repair Game App" if items["gameApp"].repair else "Install Game App",
                         primary=not actions,
                         kind="apps",
                     )
@@ -153,7 +134,7 @@ def _base_actions(title: registry.Title, items: dict[str, state.Probe]) -> list[
             # Downloads the pinned disc image or game archive and everything
             # after it; no picker.
             actions.append(
-                action(
+                _action(
                     "install-download", "Download and Install", primary=not actions, kind="install"
                 )
             )
@@ -163,13 +144,9 @@ def _base_actions(title: registry.Title, items: dict[str, state.Probe]) -> list[
                 "disk-image": "Run a Retail Installer",
                 registry.ARCHIVE_INSTALLER: "Install from a Zip Archive",
             }[title.installer]
-            actions.append(action("import", label, primary=not actions, kind="import"))
+            actions.append(_action("import", label, primary=not actions, kind="import"))
         return actions
     raise registry.RegistryError(f"Unhandled installer kind: {title.installer}")
-
-
-def log_dir() -> pathlib.Path:
-    return hub_paths.log_dir()
 
 
 def _locations(paths: hub_paths.TitlePaths) -> dict:
@@ -178,7 +155,7 @@ def _locations(paths: hub_paths.TitlePaths) -> dict:
         "prefix": str(paths.prefix),
         "gameDir": str(paths.game_dir),
         "userdata": str(paths.userdata),
-        "logs": str(log_dir()),
+        "logs": str(hub_paths.log_dir()),
     }
 
 
@@ -385,8 +362,8 @@ def _empty_state(error: str) -> dict:
     }
 
 
-def title_payload(title: registry.Title, paths: hub_paths.TitlePaths | None = None) -> dict:
-    resolved = paths if paths is not None else hub_paths.compute(title)
+def title_payload(title: registry.Title) -> dict:
+    resolved = hub_paths.compute(title)
     items = state.probe(title, resolved)
     icon, icon_source = resolved.resolve_icon()
     # Fails safe: any probe error reads as inactive, which hides Stop game.
@@ -422,10 +399,7 @@ def contained_payload(title: registry.Title) -> dict:
     try:
         return title_payload(title)
     except (registry.RegistryError, OSError, project_version.VersionError) as error:
-        payload = {**_metadata(title), **_empty_state(str(error))}
-        if title.status not in registry.STATUSES:
-            payload["status"] = "unsupported"
-        return payload
+        return {**_metadata(title), **_empty_state(str(error))}
 
 
 def _error_placeholder(title_id: str, message: str) -> dict:
@@ -474,21 +448,21 @@ def snapshot() -> dict:
     # TRACKMANIA_MAC_TITLES_DIR (read by the registry) allows probing other title
     # directories; failures stay contained per title so one bad file never
     # buries the rest.
-    error = None
     moving = migration()
+    payloads: list[dict] = []
+    document = {
+        "schema": SCHEMA,
+        "hubVersion": _hub_version(),
+        "migration": moving,
+        "storage": storage.preview(),
+        "controllers": controllers.payload(),
+        "titles": payloads,
+    }
     try:
         titles, schema_errors, unreadable = registry.load_registry()
     except registry.RegistryError as failure:
-        return {
-            "schema": SCHEMA,
-            "hubVersion": _hub_version(),
-            "migration": moving,
-            "storage": storage.preview(),
-            "controllers": controllers.payload(),
-            "titles": [],
-            "error": str(failure),
-        }
-    payloads = []
+        document["error"] = str(failure)
+        return document
     for title in titles:
         payload = contained_payload(title)
         if moving["state"] != "none":
@@ -499,15 +473,5 @@ def snapshot() -> dict:
     notes = [f"{stem}: {message}" for stem, message in sorted(schema_errors.items())]
     notes += [f"{path.name}: not valid JSON" for path in unreadable]
     if notes:
-        error = "; ".join(notes)
-    payload = {
-        "schema": SCHEMA,
-        "hubVersion": _hub_version(),
-        "migration": moving,
-        "storage": storage.preview(),
-        "controllers": controllers.payload(),
-        "titles": payloads,
-    }
-    if error is not None:
-        payload["error"] = error
-    return payload
+        document["error"] = "; ".join(notes)
+    return document

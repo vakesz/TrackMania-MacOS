@@ -226,7 +226,7 @@ def build(title_id: str, doctor_output: str | None = None) -> Report:
     except Exception:  # noqa: BLE001
         user = os.path.basename(home)
     serials = _serials()
-    directory = snapshot.log_dir()
+    directory = hub_paths.log_dir()
     directory.mkdir(parents=True, exist_ok=True)
 
     doctor = doctor_output if doctor_output is not None else _doctor(title_id)

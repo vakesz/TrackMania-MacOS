@@ -671,12 +671,6 @@ TITLE_CONDITIONALS = (
     re.compile(r"TmNationsForever"),
 )
 TITLE_CONDITIONAL_ALLOWLIST = (
-    # A pre-marker TMNF prefix from before multi-title support.
-    (
-        "src/python/trackmania_mac/hub/state.py",
-        'if not identity and title.id == "tmnf" and (prefix / "system.reg").is_file():',
-    ),
-    ("src/python/trackmania_mac/hub/state.py", 'if not identity and title.id == "tmnf":'),
     # The single-title installer cache location existing downloads still use;
     # uninstall mirrors it.
     ("src/shell/lib/titles.sh", 'if test "$title" = tmnf; then'),

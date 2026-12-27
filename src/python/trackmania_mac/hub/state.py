@@ -7,6 +7,7 @@ actual run through the installer. No Wine process is started here.
 
 from __future__ import annotations
 
+import filecmp
 import os
 import pathlib
 import stat
@@ -35,30 +36,11 @@ class Probe(typing.NamedTuple):
         return value
 
 
-def _same_bytes(left: pathlib.Path, right: pathlib.Path) -> bool:
-    if not (left.is_file() and right.is_file()):
-        return False
-    if left.stat().st_size != right.stat().st_size:
-        return False
-    with left.open("rb") as one, right.open("rb") as two:
-        while True:
-            block_one = one.read(1024 * 1024)
-            block_two = two.read(1024 * 1024)
-            if block_one != block_two:
-                return False
-            if not block_one:
-                return True
-
-
 def _pin_ok(path: pathlib.Path, expected: str) -> bool:
     try:
         return path.is_file() and hashing.sha256_file(path) == expected
     except OSError:
         return False
-
-
-def _loader_dir(prefix: pathlib.Path) -> pathlib.Path:
-    return prefix / modloader.PREFIX_DIR
 
 
 def _runtime_ready(wine: pathlib.Path | None) -> Probe:
@@ -82,10 +64,6 @@ def _prefix_ready(title: registry.Title, prefix: pathlib.Path) -> Probe:
         return Probe(False, "Initialization is incomplete; run install again")
     if identity == expected and (prefix / "system.reg").is_file():
         return Probe(True, "Managed wine prefix initialized")
-    if not identity and title.id == "tmnf" and (prefix / "system.reg").is_file():
-        return Probe(True, "Prefix from an early TrackMania Mac release preserved")
-    if not identity and title.id == "tmnf":
-        return Probe(False, "Legacy marker present but the prefix is not initialized")
     if identity == expected:
         return Probe(False, "Managed prefix exists but is not initialized")
     if identity and identity != expected:
@@ -113,7 +91,7 @@ def _renderer_ready(prefix: pathlib.Path, wine: pathlib.Path | None) -> Probe:
         return Probe(False, "Renderer needs the runtime installed first")
     source = wine.parent.parent / "lib" / "d9vk" / "d3d9.dll"
     installed = prefix / "drive_c" / "windows" / "syswow64" / "d3d9.dll"
-    if _same_bytes(source, installed):
+    if source.is_file() and installed.is_file() and filecmp.cmp(source, installed, shallow=False):
         return Probe(True, "D9VK (Direct3D 9 over Metal) ready")
     if installed.is_file():
         return Probe(False, "Prefix D9VK does not match the runtime; rerun the renderer install")
@@ -121,7 +99,7 @@ def _renderer_ready(prefix: pathlib.Path, wine: pathlib.Path | None) -> Probe:
 
 
 def _competition_patch_ready(prefix: pathlib.Path) -> Probe:
-    loader = _loader_dir(prefix)
+    loader = prefix / modloader.PREFIX_DIR
     pin = registry.pins()
     for item in modloader.pinned_files(pin):
         if not _pin_ok(loader / item.relpath, item.sha256):
@@ -368,7 +346,7 @@ def _app_probe(app: pathlib.Path, launcher_ok: bool, outdated: str | None) -> Pr
     return Probe(True, "")
 
 
-def probe(title: registry.Title, paths: hub_paths.TitlePaths | None = None) -> dict[str, Probe]:
+def probe(title: registry.Title, resolved: hub_paths.TitlePaths) -> dict[str, Probe]:
     """State items, exactly the ones the shell flows gate on, plus cdKey.
 
     cdKey gates only the hub's Play button; it is added once the game files
@@ -379,7 +357,6 @@ def probe(title: registry.Title, paths: hub_paths.TitlePaths | None = None) -> d
     openplanet once the game is downloaded, while the player has Openplanet on.
     Openplanet never gates Play.
     """
-    resolved = paths if paths is not None else hub_paths.compute(title)
     wine = hub_paths.wine_binary(resolved)
     launcher_ok = _launcher_python_ready(resolved.launcher)
     outdated = _launcher_runtime_problem(resolved, title.id)
@@ -413,9 +390,6 @@ def session_active(prefix: pathlib.Path) -> bool:
     unexpected counts as inactive, so the answer never raises.
     """
     try:
-        operation_guard.check_inactive(prefix)
-    except ValueError as error:
-        return str(error).startswith("Wine is active")
+        return operation_guard.wine_active(prefix)
     except Exception:  # noqa: BLE001 - a probe must never break the snapshot
         return False
-    return False

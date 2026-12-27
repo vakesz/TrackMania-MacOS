@@ -34,22 +34,7 @@ description: Checklist for adding a game title to the TrackMania Mac hub or chan
    - `link_url` and `link_label` are optional and go together: a related page (https only, label one line of at most 60 characters) that the hub shows under the notes, such as the project Trackmania (2020) support is based on. Set them in the JSON; never special-case a title in Swift.
    - `release_date` is required: the title's first release as `YYYY-MM-DD`, checked as a real date. The registry and the hub list titles oldest first by it (ties by id), so never reorder titles any other way.
    - Don't add `prefix_marker` or `needs_directx`. The marker is derived from the id, and every title gets DirectX.
-2. **Components are derived, not configured.** `Title.components` decides the optional install steps, and the shell asks `title_has`:
-   - `competition-patch` comes from `needs_tmloader`;
-   - `openal` comes from `creative_openal_sha256`;
-   - `source-patch` comes from `source_patch`;
-   - `updates` comes from a non-empty `updates` list;
-   - `overlay` comes from `overlay`;
-   - `nx-compat` comes from a non-empty `nx_compat` list;
-   - `game-exe-patch` comes from `game_exe_patch`;
-   - `game-saves` comes from a non-empty `game_save_dirs` list;
-   - `game-system-config` comes from `game_system_config`;
-   - `track-pack` comes from `track_pack`;
-   - `source-download` comes from `source_url` on a `disk-image` or `archive` title;
-   - `ubisoft-connect` comes from installer kind `ubisoft-connect`;
-   - `openplanet` comes from `openplanet`;
-   - `wine-fast-paths` comes from `wine_fast_paths`;
-   - `system-config` (seeding the runtime's Forever-format `Default.SystemConfig.Gbx` into `user_subdir`) comes from `game_exe` `TmForever.exe`.
+2. **Components are derived, not configured.** `Title.components` in `registry.py` decides the optional install steps from the fields above, and the shell asks `title_has`.
 
    Never branch on a title id in shell or Python. `tests/test_titles.py::TitleConditionalTests` fails on `TRACKMANIA_MAC_TITLE = ...`, `title.id == ...` and similar checks outside the legacy shims it lists. Add a registry fact or a component instead.
 3. **Icon.** Add `assets/titles/<id>.svg` (the only icon when `game_icon` is false) and copy it unchanged to `website/assets/titles/<id>.svg`; a test requires the two files to be identical. The PNGs are generated and gitignored, and `tests/test_title_assets.py` fails without the SVG.

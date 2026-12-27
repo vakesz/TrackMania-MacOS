@@ -29,7 +29,7 @@ make install   # install the runtime and game via the bundled installer
 make check     # everything CI runs
 ```
 
-`make check` runs Bash syntax checks, ShellCheck, Ruff, mypy, pytest, the CLI
+`make check` runs ShellCheck, Ruff, mypy, pytest, the CLI
 integration test, SwiftLint and the Swift tests. It needs `shellcheck`, `uv` and
 `swiftlint`. The `make` targets act on the title in `TRACKMANIA_MAC_TITLE`
 (default `tmnf`, Nations Forever). A command run from a checkout with your real

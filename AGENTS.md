@@ -29,7 +29,7 @@ Runtime (patched Wine + D9VK + DXVK d3d11/dxgi + MoltenVK + x87sidecar) and nati
 
 - `pyproject.toml` version == `trackmania-mac` version in `uv.lock` (run `uv lock` after bumping).
 - `REVISION` in `tests/test_x87_patch.py` == x87sidecar revision in `config/sources.json`.
-- MinGW flags in `.github/workflows/check.yml` must match `runtime_builder.SESSION_CFLAGS` and `monitor.GAME_STATE_CFLAGS` (`tests/test_mingw_flags.py`).
+- MinGW flags in `.github/workflows/check.yml` must match `runtime_builder.SESSION_CFLAGS`, `runtime_builder.CONNECT_IDLE_CFLAGS` and `monitor.GAME_STATE_CFLAGS` (`tests/test_mingw_flags.py`).
 - `website/assets/titles/<id>.svg` is byte-identical to `assets/titles/<id>.svg`, and both issue forms list every supported title (`tests/test_title_assets.py`, `tests/test_issue_templates.py`).
 - Every `curl` invocation in the shell and Python under `src/` must pass `-q` as its first argument (`tests/test_supply_chain.py`).
 - Every title needs `assets/titles/<id>.svg`.
@@ -37,7 +37,6 @@ Runtime (patched Wine + D9VK + DXVK d3d11/dxgi + MoltenVK + x87sidecar) and nati
 - Names of earlier releases are recognised only in `src/python/trackmania_mac/legacy.py`, `src/shell/lib/legacy.sh` and `src/swift/Sources/TrackManiaHub/HubLegacy.swift` (the current marker names are in `trackmania_mac/markers.py`); the allow-list also covers the registry's `legacy_*` fields and test fixtures.
 - Runtime patches apply in sorted filename order from `patches/<component>/`, and CI proves it: the `patch-apply` job fetches each pinned source in `config/sources.json` and applies its patches (`PatchApplyTests` in `tests/test_runtime_patches.py`, gated on `RUNTIME_PATCHES_REQUIRED=1`; x87sidecar is covered by `tests/test_x87_patch.py` instead).
 - `patches/dxvk-x32/0001-*.patch` and `patches/dxvk-x64/0001-*.patch` are byte-identical (the two components exist so each gets the right patch set in sorted order).
-- The `connect-idle.c` MinGW flags in `.github/workflows/check.yml` must match `runtime_builder.CONNECT_IDLE_CFLAGS`.
 - The Ubisoft Connect and Openplanet installers are the only downloads not pinned by hash (`install/unpinned.py`): https and a host allow-list for both, plus an Authenticode publisher check for Ubisoft Connect. Openplanet's installer is unsigned. Say so in `docs/download-links.md` and label the exception in `tests/test_supply_chain.py`. Pin everything else.
 - Every Wine patch that changes behaviour for titles without the `wine_fast_paths` registry flag has an off-switch, set in `src/shell/lib/common.sh`. A patch is exempt only when its header states why older titles cannot take its new path (Wine 0014 and 0015, which only change what Ubisoft Connect does) or why the old behaviour is preserved (Wine 0005); `docs/runtime.md` records the exemption. A new global Wine patch needs a switch and a line there unless its header makes that case.
 - `~/Documents` is read only while migrating a Trackmania2020-MacOS install, never at install, because the read triggers macOS's privacy prompt.

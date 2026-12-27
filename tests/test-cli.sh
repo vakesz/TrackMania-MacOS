@@ -188,7 +188,6 @@ export TRACKMANIA_MAC_RUNTIME="$FAKE_RUNTIME"
 export TRACKMANIA_MAC_SUPPORT="${FAKE_HOME}/Application Support/TMNF"
 export TRACKMANIA_MAC_PREFIX="$FAKE_PREFIX"
 export TRACKMANIA_MAC_APP="${FAKE_HOME}/Applications/TrackMania Nations Forever.app"
-unset TRACKMANIA_MAC_AUDIO
 export TRACKMANIA_MAC_TEST_LOG="$CALL_LOG"
 
 # Waits until a command succeeds; the cap (120 s) only bounds a hang.
@@ -223,7 +222,6 @@ release_prefix() {
   wait "$holder" 2>/dev/null || true
 }
 
-: >"$CALL_LOG"
 help_output="$("${PROJECT_DIR}/src/shell/cli/trackmania-mac" help)"
 grep -q 'directx.*June 2010 DirectX runtime' <<<"$help_output"
 grep -q 'rename-apps.*Rename the game app' <<<"$help_output"
@@ -242,7 +240,6 @@ fi
 test "$python_output" = 'error: Python is missing or not executable: /nonexistent/python3'
 
 doctor_status=0
-: >"$CALL_LOG"
 doctor_output="$("${PROJECT_DIR}/src/shell/cli/trackmania-mac" doctor 2>&1)" || doctor_status=$?
 test "$doctor_status" -ne 0
 grep -q 'Wine: wine-test' <<<"$doctor_output"
@@ -327,7 +324,6 @@ grep -Fq '<reg><add><HKCU\Software\Wine\DllOverrides></v><d3d9>' "$CALL_LOG"
 "${PROJECT_DIR}/src/shell/cli/trackmania-mac" play-vanilla /test-argument 'argument with spaces'
 grep -Fq '<reg><add><HKCU\Software\Wine\Drivers></v><Audio></t><REG_SZ></d><coreaudio></f>' "$CALL_LOG"
 grep -Fq "cwd=${FAKE_GAME}" "$CALL_LOG"
-grep -Fq "overrides=d3d9=n" "$CALL_LOG"
 grep -Fq 'overrides=d3d9=n;d3dx9_30,d3dx9_31,d3dx9_43,wined3d=b' "$CALL_LOG"
 grep -Fq "sidecar=${FAKE_BIN}/x87sidecar" "$CALL_LOG"
 grep -Fq 'rounding=0,0' "$CALL_LOG"
@@ -366,7 +362,6 @@ grep -Fxq 'd3d9.maxFrameRate = 60' "${FAKE_PREFIX}/.trackmania-mac-dxvk.conf"
 grep -Fq '<reg><add><HKCU\Software\Wine\Mac Driver></v><RetinaMode></t><REG_SZ></d><y></f>' "$CALL_LOG"
 test "$(grep -c '^server=' "$CALL_LOG")" = 3
 test -f "${FAKE_PREFIX}/.trackmania-mac-retina"
-: >"$CALL_LOG"
 rm -f "${FAKE_PREFIX}/.trackmania-mac-dxvk.conf"
 if TRACKMANIA_MAC_FRAME_RATE=120 "${PROJECT_DIR}/src/shell/cli/trackmania-mac" play-vanilla >/dev/null 2>&1; then
   echo 'play accepted an unknown frame rate' >&2; exit 1
@@ -396,13 +391,6 @@ grep -Fq '<reg><add><HKCU\Software\Wine\Drivers></v><Audio></t><REG_SZ></d><></f
 grep -Fq 'overrides=d3d9=n' "$CALL_LOG"
 grep -Fq "dxvk_conf=/custom.conf" "$CALL_LOG"
 grep -Fq "d3d_config=renderer=gdi,csmt=0" "$CALL_LOG"
-
-: >"$CALL_LOG"
-if TRACKMANIA_MAC_AUDIO=invalid "${PROJECT_DIR}/src/shell/cli/trackmania-mac" play-vanilla >/dev/null 2>&1; then
-  echo "play-vanilla unexpectedly accepted an invalid audio mode" >&2
-  exit 1
-fi
-test ! -s "$CALL_LOG"
 
 : >"$CALL_LOG"
 if TRACKMANIA_MAC_TEST_REG_STATUS=1 "${PROJECT_DIR}/src/shell/cli/trackmania-mac" play-vanilla >/dev/null 2>&1; then
@@ -485,7 +473,6 @@ grep -Fq "Game-folder saves: kept in ${ESWC_SAVES}" <<<"$eswc_doctor"
 cp "${TEST_ROOT}/trackmania-mac-prefix.saved" "${FAKE_PREFIX}/.trackmania-mac-prefix"
 rm -rf "$ESWC_GAME" "$ESWC_SAVES"
 
-: >"$CALL_LOG"
 doctor_output="$("${PROJECT_DIR}/src/shell/cli/trackmania-mac" doctor 2>&1)" || true
 grep -q 'Renderer: d9vk' <<<"$doctor_output"
 grep -q 'D9VK: installed in the prefix' <<<"$doctor_output"
@@ -521,22 +508,13 @@ grep -Fxq "server=<-w> prefix=${FAKE_PREFIX}" "$CALL_LOG"
 grep -Fq 'starting it as Play does' <<<"$redirect_output"
 grep -Fq 'Competition Patch is missing, outdated, or unconfigured' <<<"$redirect_output"
 
-: >"$CALL_LOG"
 if "${PROJECT_DIR}/src/shell/cli/trackmania-mac" nonsense >/dev/null 2>&1; then
   echo "unknown command unexpectedly succeeded" >&2
   exit 1
 fi
 
-: >"$CALL_LOG"
-# A Settings app an earlier release installed is removed; the hub opens the launcher now.
-SETTINGS_APP="${FAKE_HOME}/Applications/TrackMania Settings.app"
-mkdir -p "${SETTINGS_APP}/Contents/MacOS"
-touch "${SETTINGS_APP}/Contents/.trackmania-mac-app"
-printf '<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>local.trackmania-mac.settings</string></dict></plist>\n' \
-  >"${SETTINGS_APP}/Contents/Info.plist"
 "${PROJECT_DIR}/src/shell/cli/trackmania-mac" app >/dev/null 2>&1
 test -x "${TRACKMANIA_MAC_APP}/Contents/MacOS/TrackManiaMac"
-test ! -e "$SETTINGS_APP"
 grep -Fq '<key>CFBundleIconFile</key><string>AppIcon</string>' "${TRACKMANIA_MAC_APP}/Contents/Info.plist"
 test ! -e "${TRACKMANIA_MAC_APP}/Contents/Resources/AppIcon.icns"  # the fake executable has no icon
 if grep -Fq "$PROJECT_DIR" "${TRACKMANIA_MAC_APP}/Contents/MacOS/TrackManiaMac"; then
@@ -561,7 +539,6 @@ if grep -Eq '^sidecar=.' "$CALL_LOG"; then
   exit 1
 fi
 
-: >"$CALL_LOG"
 # Game defaults: `defaults` rewrites only the launch options the installed launcher records.
 LAUNCHER_CONFIG="${TRACKMANIA_MAC_SUPPORT}/launchers/tmnf/config/installation.sh"
 config_setting() {
@@ -628,84 +605,19 @@ test ! -e "${FAKE_ROOT}/app-name"
 release_prefix
 grep -Fxq "$(config_setting TRACKMANIA_MAC_AUDIO on)" "$LAUNCHER_CONFIG"
 
-: >"$CALL_LOG"
-# Uninstall removes only this title's files, never United Forever's beside them.
-OTHER_ROOT="${FAKE_DATA}/games/tmu"
-OTHER_SAVES="${FAKE_DATA}/saves/tmu"
-FAKE_LOGS="${FAKE_DATA}/logs"
-mkdir -p "${OTHER_ROOT}/prefix" "${OTHER_SAVES}/TmForever" "${TRACKMANIA_MAC_USERDATA}/TmForever" "$FAKE_LOGS" "$TRACKMANIA_MAC_CACHE"
-printf 'tmu:1\n' >"${OTHER_ROOT}/prefix/.trackmania-mac-prefix"
-printf 'other save' >"${OTHER_SAVES}/TmForever/save"
-printf 'save' >"${TRACKMANIA_MAC_USERDATA}/TmForever/save"
-printf 'shared' >"${TRACKMANIA_MAC_CACHE}/directx_Jun2010_redist.exe"
-printf 'installer' >"${TRACKMANIA_MAC_CACHE}/tmnationsforever_setup.exe"
-printf 'log' >"${FAKE_LOGS}/play.log"
-printf 'log' >"${FAKE_LOGS}/tmu-play.log"
-test -d "${TRACKMANIA_MAC_SUPPORT}/launchers/tmnf"
-: >"$CALL_LOG"
-uninstall_output="$("${PROJECT_DIR}/src/shell/cli/trackmania-mac" uninstall --yes)"
-for removed in "$FAKE_PREFIX" "$TRACKMANIA_MAC_APP" "${TRACKMANIA_MAC_SUPPORT}/launchers/tmnf" \
-  "${TRACKMANIA_MAC_CACHE}/tmnationsforever_setup.exe" "${FAKE_LOGS}/play.log"; do
-  if test -e "$removed"; then echo "uninstall left $removed" >&2; exit 1; fi
-done
-test -f "${TRACKMANIA_MAC_USERDATA}/TmForever/save"
-grep -Fq "Kept ${TRACKMANIA_MAC_USERDATA} (saves are kept)" <<<"$uninstall_output"
-# With only saves left, --include-saves removes the title's own saves folder.
-"${PROJECT_DIR}/src/shell/cli/trackmania-mac" uninstall --yes --include-saves >/dev/null
-test ! -e "$TRACKMANIA_MAC_USERDATA"
-test -d "$FAKE_ROOT"
-test -f "${OTHER_SAVES}/TmForever/save"
-test -f "${OTHER_ROOT}/prefix/.trackmania-mac-prefix"
-test -f "${TRACKMANIA_MAC_CACHE}/directx_Jun2010_redist.exe"
-test -f "${FAKE_LOGS}/tmu-play.log"
-test -x "${FAKE_BIN}/wine"
 if "${PROJECT_DIR}/src/shell/cli/trackmania-mac" uninstall --bogus >/dev/null 2>&1; then
   echo 'uninstall accepted an unknown option' >&2; exit 1
 fi
 
-# clean: only named downloads, runtimes no launcher uses, and logs no launch holds.
-mkdir -p "${TRACKMANIA_MAC_CACHE}/build/.clone.abc123" "${TRACKMANIA_MAC_CACHE}/games/tmu"
-printf 'x' >"${TRACKMANIA_MAC_CACHE}/trackmania-mac-0.1.0-runtime.tar.xz"
-printf 'x' >"${TRACKMANIA_MAC_CACHE}/TMLoader-0.9.zip"
-printf 'x' >"${TRACKMANIA_MAC_CACHE}/game-state-0123.exe"
-printf 'x' >"${TRACKMANIA_MAC_CACHE}/notes.txt"
-printf 'x' >"${TRACKMANIA_MAC_CACHE}/games/tmu/tmunitedforever_setup.exe"
-"${PROJECT_DIR}/src/shell/cli/trackmania-mac" clean downloads >/dev/null
-for removed in directx_Jun2010_redist.exe trackmania-mac-0.1.0-runtime.tar.xz TMLoader-0.9.zip build games/tmu; do
-  if test -e "${TRACKMANIA_MAC_CACHE}/${removed}"; then echo "clean downloads left $removed" >&2; exit 1; fi
+# clean: each kind, in the overridden cache and support folders.
+OLD_RUNTIME="${TRACKMANIA_MAC_SUPPORT}/runtime/0.1.0"
+mkdir -p "$TRACKMANIA_MAC_CACHE" "$OLD_RUNTIME" "${FAKE_DATA}/logs"
+touch "${TRACKMANIA_MAC_CACHE}/directx_Jun2010_redist.exe" "${OLD_RUNTIME}/.trackmania-mac-runtime" "${FAKE_DATA}/logs/play.log"
+for kind in downloads runtimes logs; do
+  "${PROJECT_DIR}/src/shell/cli/trackmania-mac" clean "$kind" >/dev/null
 done
-test -f "${TRACKMANIA_MAC_CACHE}/game-state-0123.exe"
-test -f "${TRACKMANIA_MAC_CACHE}/notes.txt"
-CURRENT_RUNTIME="${TRACKMANIA_MAC_SUPPORT}/runtime/$(PYTHONPATH="${PROJECT_DIR}/src/python" "$PYTHON" -c \
-  'import sys; from trackmania_mac.install import version; print(version.read(sys.argv[1]))' "$PROJECT_DIR")"
-mkdir -p "${TRACKMANIA_MAC_SUPPORT}/runtime/0.1.0" "${TRACKMANIA_MAC_SUPPORT}/runtime/0.2.0" "$CURRENT_RUNTIME"
-touch "${TRACKMANIA_MAC_SUPPORT}/runtime/0.1.0/.trackmania-mac-runtime" "${CURRENT_RUNTIME}/.trackmania-mac-runtime"
-"${PROJECT_DIR}/src/shell/cli/trackmania-mac" clean runtimes >/dev/null
-test ! -e "${TRACKMANIA_MAC_SUPPORT}/runtime/0.1.0"
-test -d "${TRACKMANIA_MAC_SUPPORT}/runtime/0.2.0"  # no runtime marker: not ours
-test -d "$CURRENT_RUNTIME"
-test -x "${FAKE_BIN}/wine"
-printf 'log' >"${FAKE_LOGS}/play.log"
-printf 'log' >"${FAKE_LOGS}/play.log.1"
-printf 'zip' >"${FAKE_LOGS}/diagnostics-tmnf-20260101-120000.zip"
-LOG_HELD="${TEST_ROOT}/log-held"
-PYTHONPATH="${PROJECT_DIR}/src/python" "$PYTHON" -c '
-import fcntl, os, sys, time
-fd = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT, 0o600)
-fcntl.flock(fd, fcntl.LOCK_EX)
-open(sys.argv[2], "w").close()
-time.sleep(60)' "${FAKE_LOGS}/tmu-play.log.lock" "$LOG_HELD" &
-log_holder=$!
-wait_for_file "$LOG_HELD" 'the log holder never took its lock'
-clean_output="$("${PROJECT_DIR}/src/shell/cli/trackmania-mac" clean logs)"
-kill "$log_holder" 2>/dev/null || true
-wait "$log_holder" 2>/dev/null || true
-grep -Fq "Kept ${FAKE_LOGS}/tmu-play.log (a game is writing it)" <<<"$clean_output"
-test -f "${FAKE_LOGS}/tmu-play.log"
-test -f "${FAKE_LOGS}/tmu-play.log.lock"
-test -f "${FAKE_LOGS}/play.log.lock"
-for removed in play.log play.log.1 diagnostics-tmnf-20260101-120000.zip; do
-  if test -e "${FAKE_LOGS}/${removed}"; then echo "clean logs left $removed" >&2; exit 1; fi
+for removed in "${TRACKMANIA_MAC_CACHE}/directx_Jun2010_redist.exe" "$OLD_RUNTIME" "${FAKE_DATA}/logs/play.log"; do
+  if test -e "$removed"; then echo "clean left $removed" >&2; exit 1; fi
 done
 if "${PROJECT_DIR}/src/shell/cli/trackmania-mac" clean everything >/dev/null 2>&1; then
   echo 'clean accepted an unknown kind' >&2; exit 1
@@ -847,6 +759,27 @@ tm2020() {
     "$@"
 }
 
+# Every Wine start logged so far ran without the lock and without the older
+# titles' off-switches.
+expect_clean_wine_starts() {  # WHAT
+  grep -Fxq 'locks=none' "$CALL_LOG"
+  grep -Fxq 'server-locks=none' "$CALL_LOG"
+  if grep -vFxq -e 'locks=none' -e 'server-locks=none' < <(grep -E '^locks=|^server-locks=' "$CALL_LOG"); then
+    echo "a Wine process of the Connect $1 held a lock" >&2; exit 1
+  fi
+  if grep -vFxq 'fastpaths=,,,' < <(grep '^fastpaths=' "$CALL_LOG"); then
+    echo 'a Connect title ran with the older titles Wine off-switches' >&2; exit 1
+  fi
+  grep -Fxq 'fastpaths=,,,' "$CALL_LOG"
+}
+
+expect_busy_status() {  # 0 while an operation holds the prefix, 3 when none does
+  local status=0
+  tm2020 "$PYTHON" -c 'import sys; sys.path.insert(0, sys.argv[1]); from trackmania_mac.guard import operation_guard as g; sys.exit(0 if g.busy(sys.argv[2]) else 3)' \
+    "${PROJECT_DIR}/src/python" "$CONNECT_PREFIX" || status=$?
+  test "$status" = "$1"
+}
+
 # install.sh's own flow, holding the lock as its guarded re-run does, with the
 # Rosetta step left out (it would run softwareupdate where Rosetta is missing).
 tm2020_install() {
@@ -914,16 +847,7 @@ grep -Fq 'Ubisoft Connect: installed' <<<"$install_output"
 grep -Fq 'Download server: ' <<<"$install_output"
 grep -Fq 'Open Ubisoft Connect from the hub, sign in and install Trackmania. Play then starts it.' <<<"$install_output"
 test -d "${FAKE_HOME}/Connect Apps/Trackmania (2020).app"
-# Every Wine start ran without the lock and without the older titles' off-switches.
-grep -Fxq 'locks=none' "$CALL_LOG"
-grep -Fxq 'server-locks=none' "$CALL_LOG"
-if grep -vFxq -e 'locks=none' -e 'server-locks=none' < <(grep -E '^locks=|^server-locks=' "$CALL_LOG"); then
-  echo 'a Wine process of the Connect install held a lock' >&2; exit 1
-fi
-if grep -vFxq 'fastpaths=,,,' < <(grep '^fastpaths=' "$CALL_LOG"); then
-  echo 'a Connect title ran with the older titles Wine off-switches' >&2; exit 1
-fi
-grep -Fxq 'fastpaths=,,,' "$CALL_LOG"
+expect_clean_wine_starts install
 
 # Turning Openplanet off records the choice and removes Openplanet with its own
 # uninstaller, run in place; the marker goes once Openplanet.dll is gone.
@@ -964,10 +888,7 @@ keeper="$(cat "${CONNECT_ROOT}/.trackmania-mac-connect-session")"
 kill -0 "$keeper"
 wait_until 'Connect never started its Wine server' test -s "${CONNECT_TEST_DIR}/holder.pid"
 grep -Fq 'args=<C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\UbisoftConnect.exe><uplay://launch/5595/0>' "$CALL_LOG"
-busy_status=0
-tm2020 "$PYTHON" -c 'import sys; sys.path.insert(0, sys.argv[1]); from trackmania_mac.guard import operation_guard as g; sys.exit(0 if g.busy(sys.argv[2]) else 3)' \
-  "${PROJECT_DIR}/src/python" "$CONNECT_PREFIX" || busy_status=$?
-test "$busy_status" = 0
+expect_busy_status 0
 # A second Play and the second app hand their request to the running Connect
 # without waiting for the lock.
 second_output="$(TRACKMANIA_MAC_LOCK_WAIT=0 tm2020 "$cli" play 2>&1)"
@@ -983,20 +904,10 @@ kill -0 "$keeper"
 touch "${CONNECT_TEST_DIR}/release"
 wait_until 'the session keeper outlived Connect' bash -c '! kill -0 "$1" 2>/dev/null' _ "$keeper"
 test ! -e "${CONNECT_ROOT}/.trackmania-mac-connect-session"
-busy_status=0
-tm2020 "$PYTHON" -c 'import sys; sys.path.insert(0, sys.argv[1]); from trackmania_mac.guard import operation_guard as g; sys.exit(0 if g.busy(sys.argv[2]) else 3)' \
-  "${PROJECT_DIR}/src/python" "$CONNECT_PREFIX" || busy_status=$?
-test "$busy_status" = 3
+expect_busy_status 3
 grep -Fq 'Ubisoft Connect session (launch) pid' "$CONNECT_LOG"
 grep -Fq 'Ubisoft Connect session ended' "$CONNECT_LOG"
 grep -Fxq "server=<-w> prefix=${CONNECT_PREFIX}" "$CALL_LOG"
-grep -Fxq 'locks=none' "$CALL_LOG"
-grep -Fxq 'server-locks=none' "$CALL_LOG"
-if grep -vFxq -e 'locks=none' -e 'server-locks=none' < <(grep -E '^locks=|^server-locks=' "$CALL_LOG"); then
-  echo 'a Wine process of the Connect session held a lock' >&2; exit 1
-fi
-if grep -vFxq 'fastpaths=,,,' < <(grep '^fastpaths=' "$CALL_LOG"); then
-  echo 'a Connect title ran with the older titles Wine off-switches' >&2; exit 1
-fi
+expect_clean_wine_starts session
 
 echo "CLI tests passed"

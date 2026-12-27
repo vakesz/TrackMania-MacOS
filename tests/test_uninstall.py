@@ -1263,6 +1263,7 @@ class ShellUninstallTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse((self.fx.apps / TITLES["tmu"].app_name).exists())
         self.assertTrue(self.fx.userdata("tmu").is_dir())
+        self.assertIn("Kept {} (saves are kept)".format(self.fx.userdata("tmu")), result.stdout)
 
     def test_unanswered_prompt_cancels(self):
         prefix = self.fx.install("tmnf")

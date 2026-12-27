@@ -18,6 +18,8 @@ import sys
 import tempfile
 import unittest
 
+from hang_guard import SUBPROCESS_TIMEOUT
+
 
 ROOT = Path(__file__).resolve().parents[1]
 REVISION = "052944fc613e187f5e238bfa362b411787045d6b"
@@ -409,7 +411,7 @@ class X87PatchTests(unittest.TestCase):
                 [compiler, "-std=c++23", "-UNDEBUG", str(harness), "-o", str(executable)],
                 check=True,
             )
-            subprocess.run([str(executable)], cwd=work, check=True, timeout=60)
+            subprocess.run([str(executable)], cwd=work, check=True, timeout=SUBPROCESS_TIMEOUT)
 
     def test_native_pressure_matches_lowerer(self):
         with tempfile.TemporaryDirectory(prefix="x87-patch-test-") as directory:

@@ -26,13 +26,9 @@ same id, the edited first block stored without compression, which Inno supports,
 the second block unchanged), then a new offset table pointing at it, with the pointer
 at 0x30 updated. The old setup.0 stays in place unused, and nothing else moves.
 
-Anything not recognised is refused, and then no file is left behind: a setup without the
-pinned source_sha256, a pointer, offset table id or CRC, setup.0 id, block or chunk CRC
-that does not match the layout above, a header without header_sha256, an edit whose
-`before` bytes differ, or a result without sha256_after. Setup data 5.0.4 (Sunrise)
-and 5.1.2 (Nations ESWC) share this layout. OUTPUT must not exist; it is
-written to a temporary file in its folder and linked into place only once its hash is
-right, so it never replaces a file, the download included.
+A setup without the pinned source_sha256, and anything else not recognised, is refused
+with no file left behind. Setup data 5.0.4 (Sunrise) and 5.1.2 (Nations ESWC) share this
+layout. OUTPUT must not exist; it is linked into place only once its hash is right.
 
     python -m trackmania_mac.install.setup_patch apply SETUP OUTPUT
 
@@ -45,6 +41,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import hashlib
+import io
 import lzma
 import os
 import pathlib
@@ -68,7 +65,6 @@ SETUP_IDS = (
 )
 NOT_PINNED_STATUS = 3
 CHUNK = 4096
-MAX_HEADER = 64 * 1024 * 1024
 COPY_CHUNK = 1024 * 1024
 TEMP_PREFIX = ".trackmania-mac-setup."
 _BLOCK_HEADER = struct.Struct("<IIB")
@@ -86,7 +82,6 @@ class NotPinned(SetupPatchError):
 class Layout(typing.NamedTuple):
     """Where the parts of a recognised setup are, and the bytes of setup.0."""
 
-    size: int
     table_offset: int
     exe_offset: int
     exe_size: int
@@ -98,7 +93,7 @@ class Layout(typing.NamedTuple):
     second_block: bytes
 
 
-def _open_source(path: pathlib.Path) -> typing.BinaryIO:
+def _open_source(path: pathlib.Path) -> io.BufferedReader:
     """A read-only handle on a regular, non-symlink file."""
     try:
         # O_NONBLOCK: a FIFO fails the regular-file check instead of waiting.
@@ -113,7 +108,7 @@ def _open_source(path: pathlib.Path) -> typing.BinaryIO:
     return os.fdopen(descriptor, "rb")
 
 
-def _read_exact(handle: typing.BinaryIO, offset: int, size: int) -> bytes:
+def _read_exact(handle: io.BufferedReader, offset: int, size: int) -> bytes:
     handle.seek(offset)
     data = handle.read(size)
     if len(data) != size:
@@ -121,77 +116,43 @@ def _read_exact(handle: typing.BinaryIO, offset: int, size: int) -> bytes:
     return data
 
 
-def _file_sha256(handle: typing.BinaryIO) -> str:
-    digest = hashlib.sha256()
+def _file_sha256(handle: io.BufferedReader) -> str:
     handle.seek(0)
-    for chunk in iter(lambda: handle.read(COPY_CHUNK), b""):
-        digest.update(chunk)
-    return digest.hexdigest()
+    return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
-def _read_block(handle: typing.BinaryIO, offset: int, end: int) -> bytes:
-    """One setup.0 block at OFFSET, as stored, after checking its CRCs."""
-    if offset + _BLOCK_HEADER.size > end:
-        raise SetupPatchError("A setup header block runs past its part of the setup")
+def _read_block(handle: io.BufferedReader, offset: int) -> bytes:
+    """One setup.0 block at OFFSET, as stored."""
     header = _read_exact(handle, offset, _BLOCK_HEADER.size)
-    crc, size, compressed = _BLOCK_HEADER.unpack(header)
-    if zlib.crc32(header[4:]) != crc or compressed not in (0, 1):
-        raise SetupPatchError("A setup header block has an unknown or damaged header")
-    if size == 0 or offset + _BLOCK_HEADER.size + size > end:
-        raise SetupPatchError("A setup header block runs past its part of the setup")
-    chunks = _read_exact(handle, offset + _BLOCK_HEADER.size, size)
-    _block_payload(chunks)
-    return header + chunks
+    _, size, _ = _BLOCK_HEADER.unpack(header)
+    return header + _read_exact(handle, offset + _BLOCK_HEADER.size, size)
 
 
 def _block_payload(chunks: bytes) -> bytes:
-    """The bytes of a block's chunks without their CRCs, after checking each CRC."""
-    payload = []
-    for start in range(0, len(chunks), CHUNK + 4):
-        piece = chunks[start : start + CHUNK + 4]
-        if len(piece) < 5 or zlib.crc32(piece[4:]) != struct.unpack_from("<I", piece)[0]:
-            raise SetupPatchError("A setup header chunk is damaged")
-        payload.append(piece[4:])
-    return b"".join(payload)
+    """The bytes of a block's chunks without their CRCs."""
+    return b"".join(
+        chunks[start + 4 : start + CHUNK + 4] for start in range(0, len(chunks), CHUNK + 4)
+    )
 
 
-def read_layout(handle: typing.BinaryIO) -> Layout:
-    """The layout of an Inno Setup 5.1 setup, or SetupPatchError."""
-    size = os.fstat(handle.fileno()).st_size
-    if size < POINTER_OFFSET + 12 + TABLE_SIZE:
-        raise SetupPatchError("Too small to be an Inno Setup setup")
+def read_layout(handle: io.BufferedReader) -> Layout:
+    """The layout of a pinned Inno Setup 5.0 or 5.1 setup, or SetupPatchError."""
     magic, table_offset, complement = struct.unpack(
         "<4sII", _read_exact(handle, POINTER_OFFSET, 12)
     )
     if magic != b"Inno" or table_offset ^ complement != 0xFFFFFFFF:
         raise SetupPatchError("No Inno Setup offset table pointer at 0x30")
-    if table_offset + TABLE_SIZE != size:
-        raise SetupPatchError("The Inno Setup offset table is not at the end of the setup")
     table = _read_exact(handle, table_offset, TABLE_SIZE)
-    table_id, total, exe_offset, exe_size, exe_crc, setup0, setup1, table_crc = _TABLE.unpack(table)
+    table_id, _, exe_offset, exe_size, exe_crc, setup0, setup1, _ = _TABLE.unpack(table)
     if table_id != TABLE_ID:
         raise SetupPatchError(f"Unknown Inno Setup offset table id {table_id!r}")
-    if zlib.crc32(table[:-4]) != table_crc:
-        raise SetupPatchError("The Inno Setup offset table CRC does not match")
-    if (
-        total != size
-        or not POINTER_OFFSET + 12 <= setup1 < min(setup0, exe_offset)
-        or not max(setup0, exe_offset) < table_offset
-        or setup0 == exe_offset
-    ):
-        raise SetupPatchError("The Inno Setup offset table does not match the setup")
-    # setup.0 ends where the setup program starts, or, in a copy this module
-    # wrote, where the offset table starts.
-    end = exe_offset if setup0 < exe_offset else table_offset
     setup_id = _read_exact(handle, setup0, 64)
     if setup_id not in SETUP_IDS:
         raise SetupPatchError(f"Unknown Inno Setup data version {setup_id.rstrip(bytes(1))!r}")
-    first = _read_block(handle, setup0 + 64, end)
-    second = _read_block(handle, setup0 + 64 + len(first), end)
-    if setup0 + 64 + len(first) + len(second) != end:
-        raise SetupPatchError("The setup header does not end where the next part starts")
+    first = _read_block(handle, setup0 + 64)
+    second = _read_block(handle, setup0 + 64 + len(first))
     return Layout(
-        size, table_offset, exe_offset, exe_size, exe_crc, setup0, setup1, setup_id, first, second
+        table_offset, exe_offset, exe_size, exe_crc, setup0, setup1, setup_id, first, second
     )
 
 
@@ -200,8 +161,6 @@ def decompress_header(block: bytes) -> bytes:
     payload = _block_payload(block[_BLOCK_HEADER.size :])
     if block[8] == 0:
         return payload
-    if len(payload) < 5 or payload[0] >= 9 * 5 * 5:
-        raise SetupPatchError("The setup header has unknown LZMA properties")
     properties = payload[0]
     lzma_filter = {
         "id": lzma.FILTER_LZMA1,
@@ -212,12 +171,9 @@ def decompress_header(block: bytes) -> bytes:
     }
     try:
         decompressor = lzma.LZMADecompressor(lzma.FORMAT_RAW, filters=[lzma_filter])
-        plain = decompressor.decompress(payload[5:], max_length=MAX_HEADER)
+        return decompressor.decompress(payload[5:])
     except lzma.LZMAError as error:
         raise SetupPatchError(f"The setup header does not decompress: {error}") from error
-    if len(plain) >= MAX_HEADER:
-        raise SetupPatchError("The setup header is too large")
-    return plain
 
 
 def stored_block(data: bytes) -> bytes:

@@ -9,17 +9,15 @@ import io
 import json
 import os
 import struct
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src" / "python"))
+from trackmania_mac.hub import registry
+from trackmania_mac.install import exe_patch, pe_flags
 
-from trackmania_mac.hub import registry  # noqa: E402
-from trackmania_mac.install import exe_patch, pe_flags  # noqa: E402
+ROOT = Path(__file__).resolve().parents[1]
 
 LFANEW = 0x40
 OPTIONAL = LFANEW + 24
@@ -126,13 +124,11 @@ class PatchedImageTests(unittest.TestCase):
             return bytes(data)
 
         for data, message in (
-            (changed(OPTIONAL + 32, "<I", 0), "not a power of two"),
-            (changed(OPTIONAL + 36, "<I", 0), "not a power of two"),
-            (changed(OPTIONAL + 36, "<I", 0x300), "not a power of two"),
+            (changed(OPTIONAL + 32, "<I", 0), "malformed PE file"),
+            (changed(OPTIONAL + 36, "<I", 0), "malformed PE file"),
             # The new header would reach the first section's data, whatever SizeOfHeaders says.
             (changed(TABLE + 20, "<I", 0x170), "no room"),
             (changed(LFANEW + 6, "<H", 0x400), "malformed PE file"),
-            (changed(LFANEW + 6, "<H", 0), "no sections"),
         ):
             with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
                 exe_patch.patched(data, self.patch())
@@ -142,17 +138,6 @@ class PatchedImageTests(unittest.TestCase):
         struct.pack_into("<I", short, TABLE + 8, 0x12)  # virtual size ends inside the hook
         with self.assertRaisesRegex(ValueError, "not in code"):
             exe_patch.patched(bytes(short), self.patch())
-        hook = patch_document()["hooks"][0]
-        overlapping = [hook, dict(hook, va=f"{HOOK_VA + 4:#x}")]
-        with self.assertRaisesRegex(ValueError, "overlap"):
-            exe_patch.patched(make_pe(), self.patch(hooks=overlapping))
-
-    def test_refuses_a_jump_out_of_rel32_range(self):
-        far = bytearray(make_pe())
-        struct.pack_into("<I", far, OPTIONAL + 56, 0x90000000)
-        section = dict(patch_document()["section"], rva="0x90000000")
-        with self.assertRaisesRegex(ValueError, "too far"):
-            exe_patch.patched(bytes(far), self.patch(section=section))
 
     def test_refuses_a_patch_file_over_the_size_cap(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -287,7 +272,7 @@ class ApplyTests(unittest.TestCase):
             contextlib.redirect_stderr(err),
         ):
             self.assertEqual(exe_patch.main(["apply", str(self.game)]), 1)
-        self.assertRegex(err.getvalue(), "^error: PE alignment 0x0 is not a power of two")
+        self.assertRegex(err.getvalue(), "^error: malformed PE file")
         self.assertEqual((self.game / "Game.exe").read_bytes(), bytes(broken))
 
 

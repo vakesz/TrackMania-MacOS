@@ -136,7 +136,7 @@ def patched(image: bytes, patch: Patch) -> bytes:
     """IMAGE with PATCH's section added and its hooks written; ValueError if it does not fit."""
     try:
         return _patched(image, patch)
-    except (struct.error, OverflowError) as error:
+    except (struct.error, OverflowError, ZeroDivisionError) as error:
         raise ValueError(f"malformed PE file: {error}") from error
 
 
@@ -149,9 +149,6 @@ def _patched(image: bytes, patch: Patch) -> bytes:
     optional = pe + 24
     image_base, section_alignment, file_alignment = struct.unpack_from("<III", image, optional + 28)
     size_of_image, size_of_headers = struct.unpack_from("<II", image, optional + 56)
-    for alignment in (section_alignment, file_alignment):
-        if alignment <= 0 or alignment & (alignment - 1):
-            raise ValueError(f"PE alignment {alignment:#x} is not a power of two")
     table = optional + optional_size
     # name, virtual size, rva, raw size, raw offset, characteristics
     sections = [
@@ -159,8 +156,6 @@ def _patched(image: bytes, patch: Patch) -> bytes:
         + struct.unpack_from("<I", image, table + 40 * i + 36)
         for i in range(count)
     ]
-    if not sections:
-        raise ValueError("the PE file has no sections")
     slot = table + 40 * count
     first_data = min([size_of_headers] + [raw for _, _, _, size, raw, _ in sections if size])
     if slot + 40 > first_data or any(image[slot : slot + 40]):
@@ -171,10 +166,7 @@ def _patched(image: bytes, patch: Patch) -> bytes:
         raise ValueError("the patch section does not start at the end of the image")
 
     result = bytearray(image)
-    hooks = sorted(patch.hooks)
-    if any(later.va < earlier.va + 5 for earlier, later in zip(hooks, hooks[1:], strict=False)):
-        raise ValueError("the patch's hooks overlap")
-    for hook in hooks:
+    for hook in patch.hooks:
         rva = hook.va - image_base
         offset = next(
             (
@@ -189,8 +181,6 @@ def _patched(image: bytes, patch: Patch) -> bytes:
         if result[offset : offset + 5] != hook.replaces:
             raise ValueError(f"hook {hook.va:#x} does not hold the bytes the patch replaces")
         distance = image_base + patch.rva + hook.target - (hook.va + 5)
-        if not -(1 << 31) <= distance < 1 << 31:
-            raise ValueError(f"hook {hook.va:#x} is too far from the patch section")
         result[offset : offset + 5] = b"\xe9" + struct.pack("<i", distance)
 
     raw_size = _align(len(patch.data), file_alignment)

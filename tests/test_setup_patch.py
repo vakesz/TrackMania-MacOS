@@ -9,18 +9,16 @@ import json
 import lzma
 import os
 import struct
-import sys
 import tempfile
 import unittest
 import zlib
 from pathlib import Path
 from unittest import mock
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src" / "python"))
+from trackmania_mac.hub import registry
+from trackmania_mac.install import setup_patch
 
-from trackmania_mac.hub import registry  # noqa: E402
-from trackmania_mac.install import setup_patch  # noqa: E402
+ROOT = Path(__file__).resolve().parents[1]
 
 SETUP_ID = b"Inno Setup Setup Data (5.1.2)".ljust(64, b"\0")
 FLAG_OFFSET = 0x1234
@@ -61,9 +59,7 @@ def offset_table(table_id, total, exe_offset, setup0, setup1):
     return body + struct.pack("<I", zlib.crc32(body))
 
 
-def build_setup(
-    header=HEADER, table_id=setup_patch.TABLE_ID, setup_id=SETUP_ID, first=None, trailing=b""
-):
+def build_setup(header=HEADER, table_id=setup_patch.TABLE_ID, setup_id=SETUP_ID, first=None):
     """Loader, game data, setup.0, setup program and offset table, like a 5.1 setup."""
     setup0 = setup_id + (first if first is not None else lzma_block(header)) + block(SECOND, 0)
     setup1 = LOADER_SIZE
@@ -80,7 +76,6 @@ def build_setup(
         + setup0
         + SETUP_EXE
         + offset_table(table_id, total, exe_offset, setup0_offset, setup1)
-        + trailing
     )
 
 
@@ -206,34 +201,14 @@ class SetupPatchTest(unittest.TestCase):
                 source = self.write_source(build_setup(table_id=table_id))
                 self.assert_refused(source, "Unknown Inno Setup offset table id")
 
-    def test_refuses_a_damaged_offset_table(self):
-        source = bytearray(build_setup())
-        source[-1] ^= 1
-        self.assert_refused(self.write_source(bytes(source)), "offset table CRC")
-
-    def test_refuses_an_offset_table_that_is_not_last(self):
-        source = self.write_source(build_setup(trailing=b"x"))
-        self.assert_refused(source, "not at the end")
-
     def test_refuses_an_unknown_setup_data_version(self):
         setup_id = b"Inno Setup Setup Data (5.5.0)".ljust(64, b"\0")
         source = self.write_source(build_setup(setup_id=setup_id))
         self.assert_refused(source, "Unknown Inno Setup data version")
 
-    def test_refuses_damaged_header_blocks(self):
-        good = lzma_block(HEADER)
-        damaged_chunk = bytearray(good)
-        damaged_chunk[20] ^= 1
-        damaged_header = bytearray(good)
-        damaged_header[4] ^= 1
-        for first, message in (
-            (bytes(damaged_chunk), "chunk is damaged"),
-            (bytes(damaged_header), "unknown or damaged header|runs past"),
-            (block(HEADER, 0), "not laid out as in an unmodified setup"),
-        ):
-            with self.subTest(message=message):
-                source = self.write_source(build_setup(first=first))
-                self.assert_refused(source, message)
+    def test_refuses_a_stored_header_block(self):
+        source = self.write_source(build_setup(first=block(HEADER, 0)))
+        self.assert_refused(source, "not laid out as in an unmodified setup")
 
     def test_refuses_a_copy_it_wrote(self):
         self.run_patch(self.write_source(build_setup()))

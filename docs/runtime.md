@@ -555,8 +555,7 @@ download up to its offset table, the header again with the changed block stored
 uncompressed, and a new offset table that points at it. The copy must have the
 registry's `sha256_after`. The module refuses anything it does not recognise, and
 then writes nothing: a download without the pinned hash, an unknown offset table or
-Inno Setup data version, a damaged block, a different header, a different byte or a
-different result.
+Inno Setup data version, a different header, a different byte or a different result.
 
 The download in the cache is unchanged and keeps its pinned hash; the module only
 reads it. The copy goes into a `TmNationsESWC_Setup.inner` folder next to the

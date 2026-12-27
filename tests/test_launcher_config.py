@@ -109,7 +109,11 @@ class ReadTests(unittest.TestCase):
 
     def test_an_app_path_the_shell_records_can_be_read_and_updated(self):
         functions = "\n".join(
-            [line for line in WRAPPERS.read_text().splitlines() if "LAUNCHER_SETTING_LINE='" in line]
+            [
+                line
+                for line in WRAPPERS.read_text().splitlines()
+                if "LAUNCHER_SETTING_LINE='" in line
+            ]
             + [
                 _function(WRAPPERS, name)
                 for name in (

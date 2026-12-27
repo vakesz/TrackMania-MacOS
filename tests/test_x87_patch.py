@@ -18,6 +18,8 @@ import sys
 import tempfile
 import unittest
 
+from hang_guard import SUBPROCESS_TIMEOUT
+
 
 ROOT = Path(__file__).resolve().parents[1]
 REVISION = "052944fc613e187f5e238bfa362b411787045d6b"
@@ -259,6 +261,97 @@ int main() {
 """
 
 
+REGION_HARNESS = r"""
+#include <mach/mach.h>
+#include <mach/mach_vm.h>
+
+#include <atomic>
+#include <cassert>
+#include <cstdint>
+#include <cstdio>
+#include <initializer_list>
+
+std::atomic<uint64_t> g_statVmSyscalls{0};
+
+GUEST_MAX_PROTECTION
+
+// The same lookup through the full submap info.
+bool full(mach_port_t task, uint64_t va, vm_prot_t& prot, uint64_t& end, int& submaps) {
+    natural_t depth = 0;
+    submaps = 0;
+    for (;;) {
+        mach_vm_address_t address = va;
+        mach_vm_size_t size = 0;
+        vm_region_submap_info_data_64_t info{};
+        mach_msg_type_number_t count = VM_REGION_SUBMAP_INFO_COUNT_64;
+        if (mach_vm_region_recurse(task, &address, &size, &depth,
+                                   reinterpret_cast<vm_region_recurse_info_t>(&info),
+                                   &count) != KERN_SUCCESS || va < address) {
+            return false;
+        }
+        if (info.is_submap != 0) {
+            depth++;
+            submaps++;
+            continue;
+        }
+        prot = info.max_protection;
+        end = address + size;
+        return true;
+    }
+}
+
+int main() {
+    const mach_port_t task = mach_task_self();
+    // A hole between two mappings, and a page whose maximum allows writing
+    // while its protection does not, as Rosetta leaves translated RWX pages.
+    const uint64_t page = vm_page_size;
+    mach_vm_address_t base = 0;
+    assert(mach_vm_allocate(task, &base, 3 * page, VM_FLAGS_ANYWHERE) == KERN_SUCCESS);
+    assert(mach_vm_deallocate(task, base + page, page) == KERN_SUCCESS);
+    assert(mach_vm_protect(task, base, page, 0, VM_PROT_READ) == KERN_SUCCESS);
+    vm_prot_t prot = VM_PROT_NONE;
+    uint64_t end = 0;
+    assert(guestMaxProtection(task, base + page - 1, prot, end));
+    assert((prot & VM_PROT_WRITE) != 0 && end == base + page);
+    assert(!guestMaxProtection(task, base + page, prot, end));
+    assert(guestMaxProtection(task, base + 2 * page, prot, end));
+
+    int points = 0, mapped = 0, unmapped = 0, shared = 0;
+    const auto compare = [&](uint64_t va) {
+        vm_prot_t want = VM_PROT_NONE, got = VM_PROT_NONE;
+        uint64_t wantEnd = 0, gotEnd = 0;
+        int submaps = 0;
+        const bool wantFound = full(task, va, want, wantEnd, submaps);
+        const bool gotFound = guestMaxProtection(task, va, got, gotEnd);
+        assert(gotFound == wantFound && got == want && gotEnd == wantEnd);
+        points++;
+        (wantFound ? mapped : unmapped)++;
+        shared += wantFound && submaps != 0;
+    };
+    // Every mapping, submaps such as the shared cache included, and its neighbours.
+    for (mach_vm_address_t va = 0;;) {
+        mach_vm_address_t address = va;
+        mach_vm_size_t size = 0;
+        natural_t depth = 1000;
+        vm_region_submap_short_info_data_64_t info{};
+        mach_msg_type_number_t count = VM_REGION_SUBMAP_SHORT_INFO_COUNT_64;
+        if (mach_vm_region_recurse(task, &address, &size, &depth,
+                                   reinterpret_cast<vm_region_recurse_info_t>(&info),
+                                   &count) != KERN_SUCCESS) {
+            break;
+        }
+        for (uint64_t at : {address - 1, address, address + page, address + size - 1}) {
+            compare(at);
+        }
+        va = address + size;
+    }
+    compare(~uint64_t{0});
+    assert(mapped > 0 && unmapped > 0 && shared > 0);
+    std::printf("%d region lookups match (%d unmapped, %d in a submap)\n", points, unmapped, shared);
+}
+"""
+
+
 class X87PatchTests(unittest.TestCase):
     def test_revision_matches_sources_json(self):
         locked = json.loads((ROOT / "config/sources.json").read_text())["x87sidecar"]["revision"]
@@ -271,7 +364,8 @@ class X87PatchTests(unittest.TestCase):
             self.fail(reason)
         self.skipTest(reason)
 
-    def test_native_pressure_matches_lowerer(self):
+    def prepare_patched_source(self, work):
+        """Archive the pinned revision into work, apply every patch, and return the compiler."""
         source = Path(
             os.environ.get("X87SIDECAR_SOURCE", ROOT / ".build/release/sources/x87sidecar")
         )
@@ -288,19 +382,41 @@ class X87PatchTests(unittest.TestCase):
         if pinned.returncode != 0:
             self.skip_or_fail(f"{source} does not contain the pinned revision {REVISION}")
 
+        archive = subprocess.run(
+            ["git", "-C", str(source), "archive", REVISION], check=True, capture_output=True
+        ).stdout
+        subprocess.run(["tar", "-x", "-C", str(work)], input=archive, check=True)
+        for patch in PATCHES:  # in order, as trackmania_mac.build.runtime_builder applies them
+            subprocess.run(
+                ["git", "apply", "--check", "--whitespace=error-all", str(patch)],
+                cwd=work,
+                check=True,
+            )
+            subprocess.run(["git", "apply", str(patch)], cwd=work, check=True)
+        return compiler
+
+    def test_region_lookup_matches_full_query(self):
+        """guestMaxProtection of 0008 answers like the full region query, in this process."""
+        with tempfile.TemporaryDirectory(prefix="x87-region-test-") as directory:
+            work = Path(directory)
+            compiler = self.prepare_patched_source(work)
+            sidecar = (work / "rosetta_loader/src/sidecar.cpp").read_text()
+            start = sidecar.index("bool guestMaxProtection(")
+            function = sidecar[start : sidecar.index("\n}\n", start) + 3]
+            self.assertIn("VM_REGION_SUBMAP_SHORT_INFO_COUNT_64", function)
+            harness = work / "region_test.cpp"
+            harness.write_text(REGION_HARNESS.replace("GUEST_MAX_PROTECTION", function))
+            executable = work / "region_test"
+            subprocess.run(
+                [compiler, "-std=c++23", "-UNDEBUG", str(harness), "-o", str(executable)],
+                check=True,
+            )
+            subprocess.run([str(executable)], cwd=work, check=True, timeout=SUBPROCESS_TIMEOUT)
+
+    def test_native_pressure_matches_lowerer(self):
         with tempfile.TemporaryDirectory(prefix="x87-patch-test-") as directory:
             work = Path(directory)
-            archive = subprocess.run(
-                ["git", "-C", str(source), "archive", REVISION], check=True, capture_output=True
-            ).stdout
-            subprocess.run(["tar", "-x", "-C", str(work)], input=archive, check=True)
-            for patch in PATCHES:  # in order, as trackmania_mac.build.runtime_builder applies them
-                subprocess.run(
-                    ["git", "apply", "--check", "--whitespace=error-all", str(patch)],
-                    cwd=work,
-                    check=True,
-                )
-                subprocess.run(["git", "apply", str(patch)], cwd=work, check=True)
+            compiler = self.prepare_patched_source(work)
             harness = work / "pressure_test.cpp"
             harness.write_text(HARNESS)
             include = work / "rosetta_core/include"

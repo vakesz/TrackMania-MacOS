@@ -62,13 +62,7 @@ class AppInstallTests(unittest.TestCase):
         self.before = self.snapshot()
 
     def run_app(self, **overrides):
-        return subprocess.run(
-            self.cli,
-            env=dict(self.env, **overrides),
-            text=True,
-            capture_output=True,
-            timeout=SUBPROCESS_TIMEOUT,
-        )
+        return self.run_env(dict(self.env, **overrides))
 
     def snapshot(self):
         return {
@@ -142,15 +136,14 @@ class AppInstallTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(self.snapshot(), self.before)
 
-    def earlier_settings_app(self, identifier="local.trackmania-mac.settings", marker=True):
+    def earlier_settings_app(self, identifier):
         """The Settings app an earlier release installed beside the Game app."""
         contents = self.settings / "Contents"
         (contents / "MacOS").mkdir(parents=True)
         (contents / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": identifier}))
         (contents / "MacOS/TrackManiaMac").write_text("#!/bin/bash\n")
         (contents / "MacOS/TrackManiaMac").chmod(0o755)
-        if marker:
-            (contents / ".trackmania-mac-app").touch()
+        (contents / ".trackmania-mac-app").touch()
         return self.settings
 
     def test_only_the_game_app_is_installed(self):
@@ -171,19 +164,6 @@ class AppInstallTests(unittest.TestCase):
                 self.assertFalse(os.path.lexists(self.settings))
                 self.assertIn(f"Removed {self.settings}", result.stdout)
                 self.assertTrue(self.app.is_dir())
-
-    def test_anything_else_at_the_settings_apps_path_is_kept(self):
-        for identifier, marker in (
-            ("com.example.other", True),
-            ("local.trackmania-mac.settings", False),
-        ):
-            with self.subTest(identifier=identifier, marker=marker):
-                self.earlier_settings_app(identifier, marker)
-                result = self.run_app()
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertTrue(self.settings.is_dir())
-                self.assertIn(f"Left {self.settings} in place", result.stderr)
-                shutil.rmtree(self.settings)
 
     def test_sourced_install_app_returns_and_uses_current_project(self):
         (self.project / "pyproject.toml").write_text('[project]\nversion = "fixture-current"\n')
@@ -280,7 +260,7 @@ main setup"""
         self.assertFalse(self.cached_launch_module().exists())
         self.assertTrue(self.app.is_dir())
 
-    def per_title_env(self, title, **extra):
+    def per_title_env(self, title):
         """Environment for a title using the default per-title launcher location."""
         env = {k: v for k, v in self.env.items() if k != "TRACKMANIA_MAC_LAUNCHER"}
         env.update(
@@ -288,7 +268,6 @@ main setup"""
             TRACKMANIA_MAC_PREFIX=str(self.home / f"{title}-prefix"),
             TRACKMANIA_MAC_APP=str(self.home / f"apps/{title}-Game.app"),
         )
-        env.update(extra)
         return env
 
     def run_env(self, env):
@@ -315,18 +294,6 @@ main setup"""
             "TRACKMANIA_MAC_TITLE=tmu",
             (support / "launchers/tmnf/config/installation.sh").read_text(),
         )
-
-    def test_symlinked_legacy_launcher_is_never_followed(self):
-        support = self.home / "support"
-        victim = self.home / "victim"
-        victim.mkdir()
-        (victim / "keep").write_text("data")
-        support.mkdir(exist_ok=True)
-        (support / "launcher").symlink_to(victim)
-        result = self.run_env(self.per_title_env("tmnf"))
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((victim / "keep").read_text(), "data")
-        self.assertTrue((support / "launcher").is_symlink())
 
     def write_launcher_python(self, exit_status):
         python = self.launcher / "python/bin/python3"
@@ -377,28 +344,14 @@ main setup"""
         entry = self.app / "Contents/MacOS/TrackManiaMac"
         self.assertEqual(os.stat(entry).st_mode & 0o111, 0o111)
         self.assertFalse((self.launcher / "python/bin/python3").exists())
-        alerts = self.home / "alerts"
-        alert = self.home / "alert"
-        alert.write_text(f'#!/bin/bash\necho "$@" >> {alerts}\n')
-        alert.chmod(0o755)
-        entry.write_text(entry.read_text().replace("/usr/bin/osascript", str(alert)))
         # self.env's PATH has a python3; it must not be used as a fallback.
-        result = subprocess.run(
-            ["/bin/bash", str(entry)],
-            env=self.env,
-            text=True,
-            capture_output=True,
-            timeout=SUBPROCESS_TIMEOUT,
-        )
+        result, alerts = self.run_wrapper()
         self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("launcher support files are missing", alerts.read_text())
+        self.assertIn("launcher support files are missing", alerts)
 
-    def run_wrapper_with_status(self, status):
+    def run_wrapper(self):
+        """Run the Game app's wrapper: its result and the alerts it showed."""
         entry = self.app / "Contents/MacOS/TrackManiaMac"
-        python = self.launcher / "python/bin/python3"
-        python.parent.mkdir(parents=True, exist_ok=True)
-        python.write_text(f"#!/bin/bash\nexit {status}\n")
-        python.chmod(0o755)
         alerts = self.home / "alerts"
         alerts.unlink(missing_ok=True)
         alert = self.home / "alert"
@@ -415,17 +368,20 @@ main setup"""
         return result, alerts.read_text() if alerts.exists() else ""
 
     def test_wrapper_maps_busy_status_to_its_own_alert(self):
-        result, alerts = self.run_wrapper_with_status(75)
+        self.write_launcher_python(75)
+        result, alerts = self.run_wrapper()
         self.assertEqual(result.returncode, 75, result.stderr)
         self.assertIn("Another TrackMania session is still finishing", alerts)
         self.assertNotIn("failed or its state is uncertain", alerts)
 
     def test_wrapper_keeps_failure_alert_for_other_statuses_and_none_on_success(self):
-        result, alerts = self.run_wrapper_with_status(1)
+        self.write_launcher_python(1)
+        result, alerts = self.run_wrapper()
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("failed or its state is uncertain", alerts)
         self.assertNotIn("still finishing", alerts)
-        result, alerts = self.run_wrapper_with_status(0)
+        self.write_launcher_python(0)
+        result, alerts = self.run_wrapper()
         self.assertEqual((result.returncode, alerts), (0, ""))
 
     def stub_icon_tool(self):

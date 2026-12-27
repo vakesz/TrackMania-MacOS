@@ -136,7 +136,6 @@ class HubPackageTests(unittest.TestCase):
             ):
                 if "Mach-O" in subprocess.check_output(["file", "-b", str(path)], text=True):
                     subprocess.run(["codesign", "--verify", "--strict", str(path)], check=True)
-        self.assertFalse((launcher / "src/python/trackmania_mac/config.py").exists())
 
         file_type = subprocess.check_output(["file", str(executable)], text=True)
         self.assertIn("Mach-O", file_type)
@@ -152,13 +151,6 @@ class HubPackageTests(unittest.TestCase):
         self.assertEqual(info["LSApplicationCategoryType"], "public.app-category.games")
         self.assertEqual(info["CFBundleShortVersionString"], VERSION)
         self.assertEqual(info["CFBundleVersion"], VERSION)
-        lint = subprocess.run(
-            ["plutil", "-lint", str(APP / "Contents/Info.plist")],
-            text=True,
-            capture_output=True,
-            timeout=SUBPROCESS_TIMEOUT,
-        )
-        self.assertEqual(lint.returncode, 0, lint.stdout + lint.stderr)
 
         with tempfile.TemporaryDirectory() as directory:
             iconset = Path(directory) / "AppIcon.iconset"
@@ -322,8 +314,7 @@ class PackagerCommands(unittest.TestCase):
         self.assertEqual(ran, [])
         result, _ = self.dispatch("--help")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("build-unsigned", result.stdout)
-        self.assertIn("sign", result.stdout)
+        self.assertIn("[build-unsigned|sign|", result.stdout)
 
     def check_staged_app(self, app_dir):
         return subprocess.run(

@@ -134,6 +134,32 @@ static void test_io_and_suspend(void)
     CloseHandle(thread);
 }
 
+/* A thread whose alert descriptor is past FD_SETSIZE cannot use select() for it. */
+static void test_large_descriptors(void)
+{
+    static HANDLE files[1200];
+    char path[MAX_PATH], byte;
+    DWORD read;
+    LONG previous_callbacks = callbacks;
+    CHECK(GetModuleFileNameA(NULL, path, sizeof(path)));
+    for (int i = 0; i < 1200; ++i)
+    {
+        files[i] = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+        CHECK(files[i] != INVALID_HANDLE_VALUE);
+        /* Reading makes Wine keep a descriptor for the file in this process. */
+        CHECK(ReadFile(files[i], &byte, 1, &read, NULL) && read == 1);
+    }
+    for (int i = 0; i < 20; ++i)
+    {
+        HANDLE thread = CreateThread(NULL, 0, poll_thread, NULL, 0, NULL);
+        CHECK(thread != NULL);
+        CHECK(WaitForSingleObject(thread, 5000) == WAIT_OBJECT_0);
+        CloseHandle(thread);
+    }
+    CHECK(callbacks == previous_callbacks + 20);
+    for (int i = 0; i < 1200; ++i) CloseHandle(files[i]);
+}
+
 int main(void)
 {
     LARGE_INTEGER frequency, begin, end;
@@ -198,6 +224,7 @@ int main(void)
 
     test_io_and_suspend();
     test_timer_cancellation();
+    test_large_descriptors();
 
     /* Check the NT return values too; SleepEx translates these statuses. */
     typedef LONG (WINAPI *delay_fn)(BOOLEAN, const LARGE_INTEGER *);

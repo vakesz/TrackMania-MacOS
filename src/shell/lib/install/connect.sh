@@ -104,21 +104,28 @@ connect_wine_line() {
   return "$status"
 }
 
-# connect_reg_present KEY VALUE — user.reg already has VALUE under KEY (as
-# written by reg add; KEY uses single backslashes below HKCU).
+# connect_reg_present KEY VALUE [KIND] — user.reg already has VALUE under KEY as a
+# KIND (REG_SZ, the default, or REG_DWORD), whatever its data, so a setting the
+# user changed stays. KEY uses single backslashes below HKCU. Any doubt about
+# the file means no, and the value is written again. The strings go through the
+# environment: awk -v would turn the doubled backslashes back into single ones.
 connect_reg_present() {
   local key="${1//\\/\\\\}"
   test -f "${TRACKMANIA_MAC_PREFIX}/user.reg" || return 1
-  awk -v section="[${key}]" -v value="\"$2\"=" '
-    index($0, "[") == 1 { inside = (tolower(substr($0, 1, length(section))) == tolower(section)) }
-    inside && index($0, value) == 1 { found = 1 }
+  REG_SECTION="[${key}]" REG_NAME="\"$2\"=" REG_KIND="${3:-REG_SZ}" awk '
+    BEGIN {
+      section = tolower(ENVIRON["REG_SECTION"]); name = tolower(ENVIRON["REG_NAME"])
+      data = ENVIRON["REG_KIND"] == "REG_DWORD" ? "^dword:[0-9a-f]+$" : "^\"([^\"\\\\]|\\\\.)*\"$"
+    }
+    index($0, "[") == 1 { inside = (tolower(substr($0, 1, length(section))) == section) }
+    inside && tolower(substr($0, 1, length(name))) == name { found = (substr($0, length(name) + 1) ~ data) }
     END { exit found ? 0 : 1 }
   ' "${TRACKMANIA_MAC_PREFIX}/user.reg"
 }
 
 connect_reg_add() {
   local key="$1" value="$2" kind="$3" data="$4"
-  connect_reg_present "${key#HKCU\\}" "$value" && return 0
+  connect_reg_present "${key#HKCU\\}" "$value" "$kind" && return 0
   connect_wine reg add "$key" /v "$value" /t "$kind" /d "$data" /f >/dev/null
 }
 

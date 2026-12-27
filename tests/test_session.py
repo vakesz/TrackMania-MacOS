@@ -121,6 +121,10 @@ if scenario == 'gameexit':
     publish({'state': 'running'})
     time.sleep(0.5)
 publish({'state': 'exited', 'exit_code': int(os.environ.get('FAKE_EXIT', '0')), 'cleanup': True})
+if scenario == 'leaving':
+    (root / 'signal-ready').touch()
+    while not (root / 'leave').exists(): time.sleep(0.01)
+    (root / 'left').touch()
 if scenario in ('teardown', 'hunghelper', 'gameexit'):
     while not (root / 'helper-release').exists():
         assert result.exists(), 'result deleted before helper ended'
@@ -143,6 +147,7 @@ with (root / 'server.jsonl').open('a') as stream:
     stream.write(json.dumps({'option': option, 'prefix': os.environ['WINEPREFIX'],
                             'pid': os.getpid()}) + '\n')
 scenario = os.environ.get('FAKE_SCENARIO', '')
+if scenario == 'leaving' and not (root / 'left').exists(): sys.exit(4)  # Shut down too early.
 if scenario == 'hung' + option[1:]: time.sleep(30)
 time.sleep(float(os.environ.get('FAKE_' + option[1:].upper() + '_DELAY', '0')))
 if option == '-w' and scenario in ('teardown', 'gameexit'): (root / 'helper-release').touch()
@@ -1329,6 +1334,41 @@ class SessionTests(unittest.TestCase):
                         process.send_signal(signal.SIGTERM)
                     _stdout, stderr = process.communicate(timeout=SUBPROCESS_TIMEOUT)
                     self.assertEqual(process.returncode, expected, stderr)
+                    self.assert_no_results()
+                finally:
+                    os.close(fd)
+
+    def test_the_helper_may_leave_before_the_prefix_is_shut_down(self):
+        # Shutting Wine down while the helper is leaving makes the end of a game slower.
+        driver = (
+            "import sys; from trackmania_mac.session import supervisor; "
+            "supervisor.HELPER_EXIT_SECONDS = 3600; sys.exit(supervisor.main(sys.argv[1:]))"
+        )
+        for stopped, expected in ((False, 0), (True, 143)):
+            with self.subTest(stopped=stopped):
+                for name in ("signal-ready", "leave", "left", "server.jsonl"):
+                    (self.home / name).unlink(missing_ok=True)
+                with mock.patch.dict(os.environ, self.env, clear=True):
+                    fd = guard.acquire(self.prefix)
+                try:
+                    command = self.command(options=["--cleanup-timeout", "60"], guarded=False)
+                    process = self.spawn(
+                        [sys.executable, "-c", driver, *command[3:]],
+                        env=dict(self.env, FAKE_SCENARIO="leaving", **{guard.TOKEN: str(fd)}),
+                        pass_fds=(fd,),
+                    )
+                    self.wait_file("signal-ready", process)
+                    if stopped:
+                        process.send_signal(signal.SIGTERM)
+                    else:
+                        time.sleep(0.3)  # Time to shut down too early, were it to.
+                        (self.home / "leave").touch()
+                    _stdout, stderr = process.communicate(timeout=SUBPROCESS_TIMEOUT)
+                    self.assertEqual(process.returncode, expected, stderr)
+                    if stopped:
+                        self.assertEqual(self.server_calls(), [])
+                    else:
+                        self.assert_cleanup()
                     self.assert_no_results()
                 finally:
                     os.close(fd)

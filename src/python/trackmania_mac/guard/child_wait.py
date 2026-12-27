@@ -77,16 +77,17 @@ class ChildWait:
             os.close(self._directory)
             self._directory = None
 
-    def wait(self):
-        """Return after the next event, or after MAX_WAIT seconds without one."""
+    def wait(self, limit=float("inf")):
+        """Return after the next event, or after MAX_WAIT or LIMIT seconds without one."""
+        limit = max(0, limit)
         if self._queue is None:
-            time.sleep(FALLBACK_POLL)
+            time.sleep(min(FALLBACK_POLL, limit))
             return
         if self._exited:
-            time.sleep(EXIT_POLL)
+            time.sleep(min(EXIT_POLL, limit))
             return
         try:
-            events = self._queue.control(None, 8, MAX_WAIT)
+            events = self._queue.control(None, 8, min(MAX_WAIT, limit))
         except OSError:
             self.close()
             return

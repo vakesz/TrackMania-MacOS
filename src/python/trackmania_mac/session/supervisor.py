@@ -31,6 +31,8 @@ from trackmania_mac.guard.managed_paths import check_prefix, safe_path
 
 
 POLL_SECONDS = 0.05
+# How long the helper may take to end by itself after its final result.
+HELPER_EXIT_SECONDS = 0.25
 # Exit status of run after the helper stopped a --redirect process and the
 # prefix was shut down. Distinct from target status 0/1, errors (2), timeouts
 # (124) and signals (128+n).
@@ -567,6 +569,21 @@ class _Cleanup:
     deadline: "float | None" = None
 
 
+def _let_helper_end(helper_host, waiter, interrupted, deadline):
+    """Wait a moment for the helper, which exits right after its final result.
+
+    Shutting the wineserver down while the helper is still leaving takes about
+    half a second longer. Best effort: a helper that stays is left to the cleanup.
+    """
+    deadline = min(deadline, time.monotonic() + HELPER_EXIT_SECONDS)
+    while helper_host.poll() is None:
+        _check_interrupt(interrupted)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return
+        waiter.wait(remaining)
+
+
 def _supervise(
     helper_host,
     result_path,
@@ -604,6 +621,7 @@ def _supervise(
                     label = "exception status" if code in EXCEPTION_STATUSES else "target status"
                     _log(f"{label} 0x{code:08x} ({code})")
                 deadline = cleanup.deadline = time.monotonic() + cleanup_timeout
+                _let_helper_end(helper_host, waiter, interrupted, deadline)
                 _cleanup(server, env, deadline, interrupted)
                 # Prefix shutdown can change the host exit status. The
                 # native result, not that host status, identifies game exit.

@@ -118,6 +118,14 @@ class ChildWaitTests(unittest.TestCase):
             waiter.wait()
             self.assertGreaterEqual(time.monotonic() - started, child_wait.MAX_WAIT * 0.9)
 
+    def test_a_limit_shortens_the_wait(self):
+        with (
+            mock.patch.object(child_wait, "MAX_WAIT", SAFETY),
+            ChildWait(self.child().pid) as waiter,
+        ):
+            for limit in (0.05, 0, -1):
+                self.finishes(lambda limit=limit: waiter.wait(limit))
+
     def test_falls_back_to_short_sleeps_when_the_kernel_queue_fails(self):
         process = self.child(0.3)
         failure = OSError(errno.EMFILE, "Too many open files")

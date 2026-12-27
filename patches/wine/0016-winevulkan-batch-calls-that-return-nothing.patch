@@ -9,7 +9,13 @@ descriptor set allocation, and that adds up to most of the time of its render th
 Queue those calls per thread on the PE side, with the arrays they point to copied
 behind them. Any other call flushes the queue and takes its one crossing along, so
 that the order stays the same and only the crossings go away. vkEndCommandBuffer is
-such a call, so nothing stays behind in a queue after recording.
+such a call, so nothing stays behind when the thread that recorded also ends the buffer.
+
+Only the queueing thread flushes its queue. A thread must therefore make a call that
+isn't queued before it hands a command buffer or descriptor set to another thread.
+Vulkan doesn't ask for that, but DXVK f229921c does it: it records and ends on one
+thread, except for uploads at resource creation, which finish with calls that aren't
+queued before they release the lock on their context.
 
 An update with a template is queued only if the template's data size is known, which
 comes from its create call. Calls are queued for 64-bit programs only, because 32-bit
@@ -24,10 +30,10 @@ Taken from the Trackmania (2020) macOS port by V-Roman-V (MIT), where it was
 written against Wine 11.17, and rebased onto Wine 6a4bd25b (11.23).
 
 diff --git a/dlls/winevulkan/loader.c b/dlls/winevulkan/loader.c
-index 864328e..9951eb3 100644
+index 864328e..585a2f5 100644
 --- a/dlls/winevulkan/loader.c
 +++ b/dlls/winevulkan/loader.c
-@@ -331,6 +331,287 @@ static NTSTATUS WINAPI call_vulkan_debug_utils_callback(void *args, ULONG size)
+@@ -331,6 +331,293 @@ static NTSTATUS WINAPI call_vulkan_debug_utils_callback(void *args, ULONG size)
      return NtCallbackReturn(&ret, sizeof(ret), STATUS_SUCCESS);
  }
  
@@ -37,7 +43,9 @@ index 864328e..9951eb3 100644
 + * system call, and under Rosetta that alone takes most of the time of a call like vkCmdDraw.
 + * A graphics driver makes several such calls per draw, and most return nothing and only have to
 + * happen in order. So they queue up here, per thread, and share one crossing with the next call
-+ * that does return something, such as vkEndCommandBuffer. */
++ * that does return something, such as vkEndCommandBuffer. Only a call on the same thread
++ * flushes the queue, so a thread must make a call that isn't queued before it hands a command
++ * buffer or descriptor set to another thread. */
 +#define BATCH_SIZE 0x10000
 +#define BATCH_MAX_CALL_SIZE 0x1000
 +#define TEMPLATE_SLOTS 0x1000
@@ -150,7 +158,11 @@ index 864328e..9951eb3 100644
 +        const VkDescriptorUpdateTemplateEntry *entry = &info->pDescriptorUpdateEntries[i];
 +        UINT descriptor = descriptor_size( entry->descriptorType );
 +
-+        if (!descriptor || !entry->descriptorCount) return;
++        if (!descriptor || !entry->descriptorCount)
++        {
++            size = 0;  /* replaces the size of an earlier template with this handle */
++            break;
++        }
 +        size = max( size, entry->offset + entry->stride * (entry->descriptorCount - 1) + descriptor );
 +    }
 +    for (probe = 0; probe < TEMPLATE_PROBES; probe++)
@@ -315,16 +327,26 @@ index 864328e..9951eb3 100644
  static BOOL WINAPI wine_vk_init(INIT_ONCE *once, void *param, void **context)
  {
      struct init_params params =
-@@ -772,6 +1053,9 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, void *reserved)
+@@ -771,8 +1058,19 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, void *reserved)
+     {
          case DLL_PROCESS_ATTACH:
              hinstance = hinst;
-             DisableThreadLibraryCalls(hinst);
 +#ifdef _WIN64
 +            batch_init();
++#else
+             DisableThreadLibraryCalls(hinst);
 +#endif
              break;
++#ifdef _WIN64
++        case DLL_THREAD_DETACH:
++            if (batch_tls == TLS_OUT_OF_INDEXES) break;
++            free(TlsGetValue(batch_tls));
++            TlsSetValue(batch_tls, NULL);
++            break;
++#endif
      }
      return TRUE;
+ }
 diff --git a/dlls/winevulkan/loader_thunks.h b/dlls/winevulkan/loader_thunks.h
 index cc58fdb..0d1d052 100644
 --- a/dlls/winevulkan/loader_thunks.h

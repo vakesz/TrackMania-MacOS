@@ -23,9 +23,10 @@ export ROSETTA_X87_PATH="$sidecar"
 # The probes are Mach-O programs: with saved translations their x87 code would skip the hook.
 unset X87_KEEP_AOT
 trackmania_mac_python -m trackmania_mac.probes.probe_runner 60 "$sidecar" --probe
-for mode in default exact direct unfused pressure; do
+for mode in default general exact direct unfused pressure; do
   mode_vars=(X87_DISABLE_X87_IR=0 X87_DISABLE_ALL_FUSIONS=0)
   case "$mode" in
+    general) mode_vars=(X87_DISABLE_X87_IR=0 X87_DISABLE_ALL_FUSIONS=0 X87_PC24_ERROR_TERM=0) ;;
     exact) mode_vars=(X87_DISABLE_X87_IR=0 X87_DISABLE_ALL_FUSIONS=0 X87_PC24_RUNS=0) ;;
     direct) mode_vars=(X87_DISABLE_X87_IR=1 X87_DISABLE_ALL_FUSIONS=0) ;;
     unfused) mode_vars=(X87_DISABLE_X87_IR=1 X87_DISABLE_ALL_FUSIONS=1) ;;
@@ -40,7 +41,7 @@ for mode in default exact direct unfused pressure; do
     test_x87_cross_reply_exact; do
     say "Testing $probe ($mode)"
     trackmania_mac_python -m trackmania_mac.probes.probe_runner 60 \
-      env -u X87_FPR_POOL_LIMIT -u X87_PC24_RUNS -u X87_NATIVE_SLOTS -u X87_GPR_POOL_LIMIT -u STORM_CASE STORM_PC24=1 TEST_PC24=1 X87_ENABLE_IR_SPLIT=1 X87_ENABLE_IR_REMAT=1 X87_ENABLE_FMA_CONTRACT=0 X87_FAST_ROUND=0 \
+      env -u X87_FPR_POOL_LIMIT -u X87_PC24_RUNS -u X87_PC24_ERROR_TERM -u X87_NATIVE_SLOTS -u X87_GPR_POOL_LIMIT -u STORM_CASE STORM_PC24=1 TEST_PC24=1 X87_ENABLE_IR_SPLIT=1 X87_ENABLE_IR_REMAT=1 X87_ENABLE_FMA_CONTRACT=0 X87_FAST_ROUND=0 \
       "${mode_vars[@]}" "$sidecar" --cooperative "${source_dir}/bin/tests/$probe"
   done
 done

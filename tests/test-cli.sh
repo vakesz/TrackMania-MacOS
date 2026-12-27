@@ -82,6 +82,8 @@ else
   printf 'keep_aot=%s\n' "${X87_KEEP_AOT:-}" >>"$TRACKMANIA_MAC_TEST_LOG"
   printf 'dxvk_conf=%s\n' "${DXVK_CONFIG_FILE:-}" >>"$TRACKMANIA_MAC_TEST_LOG"
   printf 'd3d_config=%s\n' "${WINE_D3D_CONFIG:-}" >>"$TRACKMANIA_MAC_TEST_LOG"
+  printf 'max_msl=%s\n' "${MVK_MAX_MSL_VERSION:-}" >>"$TRACKMANIA_MAC_TEST_LOG"
+  printf 'defer_compiles=%s\n' "${MVK_DEFER_PIPELINE_COMPILES:-}" >>"$TRACKMANIA_MAC_TEST_LOG"
   # One write per line: the Connect tests run two fake Wines at once.
   printf 'args=%s\n' "$(printf '<%s>' "$@")" >>"$TRACKMANIA_MAC_TEST_LOG"
   connect_dir="${WINEPREFIX:-}/drive_c/Program Files (x86)/Ubisoft/Ubisoft Game Launcher"
@@ -328,6 +330,10 @@ fi
 grep -Fq "dxvk_conf=${PROJECT_DIR}/config/dxvk.conf" "$CALL_LOG"
 # ddraw's wined3d adapter stays off OpenGL while D9VK renders.
 grep -Fq 'd3d_config=renderer=gdi' "$CALL_LOG"
+# D9VK's shaders compile as the Metal language version that is quick to compile.
+grep -Fxq 'max_msl=30000' "$CALL_LOG"
+# D9VK's new shaders compile in parallel.
+grep -Fxq 'defer_compiles=1' "$CALL_LOG"
 # Fullscreen uses the native helper without a virtual desktop.
 grep -Fq "args=<${FAKE_HELPER}><--result>" "$CALL_LOG"
 grep -Fq "<--watch><${FAKE_GAME}/TmForever.exe><--><${FAKE_GAME}/TmForever.exe></test-argument><argument with spaces>" "$CALL_LOG"
@@ -380,11 +386,15 @@ grep -Fxq "server=<-w> prefix=${FAKE_PREFIX}" "$CALL_LOG"
 
 : >"$CALL_LOG"
 TRACKMANIA_MAC_AUDIO=off DXVK_CONFIG_FILE=/custom.conf TRACKMANIA_MAC_FRAME_RATE=unlimited WINE_D3D_CONFIG=csmt=0 \
+  MVK_MAX_MSL_VERSION=40000 \
+  MVK_DEFER_PIPELINE_COMPILES=0 \
   "${PROJECT_DIR}/src/shell/cli/trackmania-mac" play-vanilla
 grep -Fq '<reg><add><HKCU\Software\Wine\Drivers></v><Audio></t><REG_SZ></d><></f>' "$CALL_LOG"
 grep -Fq 'overrides=d3d9=n' "$CALL_LOG"
 grep -Fq "dxvk_conf=/custom.conf" "$CALL_LOG"
 grep -Fq "d3d_config=renderer=gdi,csmt=0" "$CALL_LOG"
+grep -Fxq 'max_msl=40000' "$CALL_LOG"
+grep -Fxq 'defer_compiles=0' "$CALL_LOG"
 
 : >"$CALL_LOG"
 if TRACKMANIA_MAC_AUDIO=invalid "${PROJECT_DIR}/src/shell/cli/trackmania-mac" play-vanilla >/dev/null 2>&1; then
@@ -987,5 +997,13 @@ fi
 if grep -vFxq 'fastpaths=,,,' < <(grep '^fastpaths=' "$CALL_LOG"); then
   echo 'a Connect title ran with the older titles Wine off-switches' >&2; exit 1
 fi
+if grep -vFxq 'max_msl=' < <(grep '^max_msl=' "$CALL_LOG"); then
+  echo 'a Connect title ran with the older titles Metal language version' >&2; exit 1
+fi
+grep -Fxq 'max_msl=' "$CALL_LOG"
+if grep -vFxq 'defer_compiles=' < <(grep '^defer_compiles=' "$CALL_LOG"); then
+  echo 'a Connect title ran with the parallel shader compiles of the older titles' >&2; exit 1
+fi
+grep -Fxq 'defer_compiles=' "$CALL_LOG"
 
 echo "CLI tests passed"

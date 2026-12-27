@@ -21,6 +21,12 @@ import subprocess
 import sys
 import tempfile
 
+try:
+    from trackmania_mac.guard.child_wait import ChildWait
+except ImportError:  # Run as a script: the package is two folders up.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from trackmania_mac.guard.child_wait import ChildWait
+
 ROTATE_BYTES = 2 * 1024 * 1024
 # A closed session may still be shutting Wine down; wait this long (seconds) for
 # the prefix instead of failing the next launch at once. The guard does the waiting.
@@ -136,15 +142,16 @@ def run(launcher, action, log_path):
                     ),
                 )
                 forwarded = False
-                while True:
-                    if interrupted and not forwarded:
-                        child.send_signal(interrupted[0])
-                        forwarded = True
-                    try:
-                        status = child.wait(timeout=0.05)
-                        break
-                    except subprocess.TimeoutExpired:
-                        pass
+                with ChildWait(child.pid) as waiter:
+                    while True:
+                        if interrupted and not forwarded:
+                            child.send_signal(interrupted[0])
+                            forwarded = True
+                        ended = child.poll()
+                        if ended is not None:
+                            status = ended
+                            break
+                        waiter.wait()
                 # The launcher's operation guard owns group cleanup and its grace.
                 status = (
                     128 + interrupted[0]

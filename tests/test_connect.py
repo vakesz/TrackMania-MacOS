@@ -57,6 +57,55 @@ class GameDirTests(unittest.TestCase):
         (self.prefix / "system.reg").write_bytes(b"\xff\xfe not a registry [")
         self.assertEqual(connect.game_dir(self.prefix, GAME_ID, "Trackmania")[1], None)
 
+    def record(self, header, value="C:/Games/Here", newline="\n"):
+        """game_dir of a registry holding HEADER, between two other sections."""
+        lines = [
+            "WINE REGISTRY Version 2",
+            "[Software\\\\Before] 1",
+            header,
+            f'"InstallDir"="{value}"',
+        ]
+        text = newline.join([*lines, "[Software\\\\After] 1", '"InstallDir"="C:/Games/No"', ""])
+        (self.prefix / "system.reg").write_bytes(text.encode())
+        return connect.game_dir(self.prefix, GAME_ID, "Trackmania")[0]
+
+    def test_the_section_is_found_however_its_header_is_written(self):
+        header = f"[Software\\\\Wow6432Node\\\\Ubisoft\\\\Launcher\\\\Installs\\\\{GAME_ID}] 1"
+        found = self.prefix / "drive_c/Games/Here"
+        for written in (
+            header,
+            header.upper(),
+            header.replace("Ubisoft", "\\x0055bisoft"),
+            header.replace("Ubisoft", "\\125bisoft"),
+            header.replace("Ubisoft", "Ubi\\soft"),
+            header.replace("Ubisoft", "Ubi\u017foft"),
+            header.replace(str(GAME_ID), "\\x0035595"),
+        ):
+            for newline in ("\n", "\r\n"):
+                with self.subTest(header=written, newline=newline):
+                    self.assertEqual(self.record(written, newline=newline), found)
+        for written in (
+            header.replace(str(GAME_ID), f"{GAME_ID}0"),
+            header.replace(str(GAME_ID), f"{GAME_ID}\\\\Sub"),
+            header.replace(str(GAME_ID), f"{GAME_ID}\\]"),
+        ):
+            with self.subTest(header=written):
+                self.assertEqual(self.record(written), self.prefix / DEFAULT)
+
+    def test_the_last_matching_section_wins(self):
+        text = system_reg("C:/Games/Old") + system_reg("C:/Games/New").upper().replace(
+            "C:/GAMES/NEW", "C:/Games/New"
+        )
+        (self.prefix / "system.reg").write_text(text)
+        self.assertEqual(self.game_dir(), (self.prefix / "drive_c/Games/New", None))
+
+    def test_a_malformed_header_anywhere_is_not_read_past(self):
+        good = system_reg("C:/Games/Here")
+        for bad in ("[Software\\\\Trunc", "[Software\\]", "[Software\\xZZ] 1", "[\\xd800] 1"):
+            with self.subTest(header=bad):
+                (self.prefix / "system.reg").write_text(good + bad)
+                self.assertEqual(self.game_dir(), (self.prefix / DEFAULT, None))
+
     def test_either_slash_and_any_case(self):
         expected = self.prefix / "drive_c/users/me/Games/Trackmania"
         for value in (

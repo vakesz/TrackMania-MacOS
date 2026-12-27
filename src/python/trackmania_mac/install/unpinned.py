@@ -78,10 +78,6 @@ SOURCES = {
         version_host="openplanet.dev",
     ),
 }
-# Every host any source may use (tests/test_supply_chain.py keeps this exact).
-ALLOWED_HOSTS = frozenset(
-    host for source in SOURCES.values() for host in (source.host, source.version_host) if host
-)
 
 
 class DownloadError(Exception):
@@ -271,13 +267,9 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print(f"{label}: {trust}")
         return 0
-    if command == "openplanet-plan" and len(rest) in (3, 4):
-        force = rest[3:] == ["--force"]
-        if len(rest) == 4 and not force:
-            print(__doc__.split("Usage: ", 1)[1].rstrip(), file=sys.stderr)
-            return 2
+    if command == "openplanet-plan" and len(rest) >= 3 and rest[3:] in ([], ["--force"]):
         action, detail = openplanet_plan(
-            pathlib.Path(rest[0]), pathlib.Path(rest[1]), rest[2], force=force
+            pathlib.Path(rest[0]), pathlib.Path(rest[1]), rest[2], force=bool(rest[3:])
         )
         print(f"{action} {detail}")
         return 0

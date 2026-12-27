@@ -131,10 +131,8 @@ class Fetch(unittest.TestCase):
             mock.patch.dict(os.environ, self.env),
             mock.patch.object(unpinned, "CURL", str(curl)),
             mock.patch.dict(unpinned.SOURCES, {"ubisoft-connect": test_source}),
-            mock.patch.object(authenticode, "DEFAULT_ROOT", FIXTURES / "root.cer"),
             mock.patch.object(
-                authenticode.verify, "__kwdefaults__", {"anchors": (FIXTURES / "root.cer",),
-                                                         "security": authenticode.SECURITY}
+                authenticode.verify, "__kwdefaults__", {"anchors": (FIXTURES / "root.cer",)}
             ),
         ]  # fmt: skip
         for patch in patches:

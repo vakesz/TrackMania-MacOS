@@ -32,11 +32,8 @@ OIDS = {
 # --- DER encoding ------------------------------------------------------------------------------
 
 
-def tlv(tag: int, value: bytes) -> bytes:
-    if len(value) < 0x80:
-        return bytes([tag, len(value)]) + value
-    size = len(value).to_bytes((len(value).bit_length() + 7) // 8, "big")
-    return bytes([tag, 0x80 | len(size)]) + size + value
+tlv = authenticode._der
+oid = authenticode._oid_der
 
 
 def seq(*items: bytes) -> bytes:
@@ -45,19 +42,6 @@ def seq(*items: bytes) -> bytes:
 
 def set_of(*items: bytes) -> bytes:
     return tlv(0x31, b"".join(sorted(items)))
-
-
-def oid(text: str) -> bytes:
-    parts = [int(part) for part in text.split(".")]
-    body = bytearray([40 * parts[0] + parts[1]])
-    for number in parts[2:]:
-        chunk = [number & 0x7F]
-        number >>= 7
-        while number:
-            chunk.append(0x80 | (number & 0x7F))
-            number >>= 7
-        body += bytes(reversed(chunk))
-    return tlv(0x06, bytes(body))
 
 
 def integer(number: int) -> bytes:

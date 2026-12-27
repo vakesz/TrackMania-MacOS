@@ -178,7 +178,7 @@ def launch_options(launcher: pathlib.Path) -> dict | None:
 
     A value that is missing reads as its default (common.sh). The hub may
     change them (`set-defaults`) only when every line is in the form install_app
-    writes; an invalid recorded value is shown as its default and replaced by
+    writes; an invalid recorded value is shown as its default and removed by
     the next change.
     """
     config = launcher / launcher_config.CONFIG

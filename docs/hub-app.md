@@ -811,11 +811,12 @@ hub does not change it. `resolution` and `frameRate` are the display presets
 reads as its default. The file is read without running it, and only lines in
 the exact form the installer writes are accepted; otherwise `editable` is `false` and `reason`
 says to reinstall the apps. A recorded value that is not valid reads as its
-default, with `reason` naming it, and the next change replaces it.
+default, with `reason` naming it, and the next change of any setting removes it.
 
 `trackmania-mac hub run TITLE set-defaults` with at least one of the flags runs
 `trackmania-mac defaults` for that title, which checks the values the way
-`play` does and rewrites only those lines. It holds the title's prefix lock and
+`play` does, rewrites only those lines and drops a recorded launch option that
+is not valid. It holds the title's prefix lock and
 the app lock, so it exits with status 75 while the game runs. The change
 applies the next time the game starts. Installing or updating the apps keeps
 the recorded defaults; a `TRACKMANIA_MAC_WINDOW_SIZE`, `_AUDIO`, `_X87`,

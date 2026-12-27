@@ -397,10 +397,12 @@ launcher_config_value() {
 # update_launcher_config FILE KEY VALUE [KEY VALUE ...] — record each KEY (a
 # setting name without its prefix) as VALUE in an installed launcher's config,
 # in the launcher's own dialect: its line is replaced, or added when missing.
-# Every other line stays as it is. Fails, changing nothing, unless the file is
-# in the form launcher_config_settings accepts.
+# A launch option not named here whose recorded value is not valid is dropped, so
+# it reads as its default: the game would refuse to start with it. Every other
+# line stays as it is. Fails, changing nothing, unless the file is in the form
+# launcher_config_settings accepts.
 update_launcher_config() {
-  local file="$1" settings dialect line name tmp index LC_ALL=C
+  local file="$1" settings dialect line name value setting tmp index LC_ALL=C
   local -a keys=() values=() written=()
   shift
   while test "$#" -ge 2; do
@@ -424,6 +426,11 @@ update_launcher_config() {
           continue 2
         fi
       done
+      value="$(shell_word_value "${BASH_REMATCH[3]}")"
+      setting="TRACKMANIA_MAC_${name#"$dialect"}"
+      case " ${TRACKMANIA_MAC_LAUNCH_SETTINGS[*]} " in
+        *" $setting "*) launch_option_valid "$setting" "$value" || continue ;;
+      esac
     fi
     printf '%s\n' "$line"
   done <"$file" >"$tmp"

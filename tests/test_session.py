@@ -1596,6 +1596,13 @@ class InfrastructureRuleTests(HarnessTestCase):
         # The services manager never vouches for a console host or desktop.
         self.assertEqual(self.parent(service=0), "no")
 
+    def test_only_a_builtin_image_outside_the_job_can_be_a_service(self):
+        # session.c needs Windows to run, so the harness cannot reach this condition.
+        source = (ROOT / "src/c/session.c").read_text()
+        candidate = source.split("p->service_candidate = ")[1].split(";")[0]
+        for condition in ("!baseline", "!root", "!p->watched", "!in_job", "builtin_system_image("):
+            self.assertIn(condition, candidate)
+
 
 if __name__ == "__main__":
     unittest.main()

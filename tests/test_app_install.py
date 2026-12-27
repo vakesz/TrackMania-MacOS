@@ -263,6 +263,35 @@ main setup"""
         wrapper = (self.app / "Contents/MacOS/TrackManiaMac").read_text()
         self.assertIn(str(installed), wrapper)
 
+    def cached_launch_module(self):
+        cache = self.launcher / "src/python/trackmania_mac/app/__pycache__"
+        return cache / f"launch.{sys.implementation.cache_tag}.pyc"
+
+    def test_the_installed_launcher_has_checked_bytecode(self):
+        # setUp installed a launcher without a Python, so without bytecode.
+        self.assertEqual(list(self.launcher.rglob("*.pyc")), [])
+        bundled = self.project / "python/bin/python3"
+        bundled.parent.mkdir(parents=True)
+        bundled.symlink_to(sys.executable)
+        # Upgrade over that launcher, then over one that already has bytecode.
+        for _ in range(2):
+            result = self.run_app()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn("Could not compile", result.stderr)
+            bytecode = self.cached_launch_module().read_bytes()
+            self.assertEqual(int.from_bytes(bytecode[4:8], "little"), 0b11)
+            self.assertNotIn(b".launcher-install.", bytecode)
+
+    def test_a_failed_compile_still_installs_the_launcher(self):
+        python = self.write_launcher_python(0)
+        python.write_text('#!/bin/sh\ncase "$*" in *compileall*) exit 1 ;; esac\n')
+        result = self.run_app()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Could not compile the launcher's Python modules", result.stderr)
+        self.assertTrue(python.is_file())
+        self.assertFalse(self.cached_launch_module().exists())
+        self.assertTrue(self.app.is_dir())
+
     def per_title_env(self, title, **extra):
         """Environment for a title using the default per-title launcher location."""
         env = {k: v for k, v in self.env.items() if k != "TRACKMANIA_MAC_LAUNCHER"}

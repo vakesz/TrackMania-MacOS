@@ -210,7 +210,11 @@ class HubPackageTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(json.loads(result.stdout)["schema"], 3)
             subprocess.run(["codesign", "--verify", "--deep", "--strict", str(APP)], check=True)
-            self.assertFalse(list((launcher / "src").rglob("__pycache__")))
+            # The project's modules ship with bytecode, sealed like the standard library's.
+            hub = launcher / "src/python/trackmania_mac/hub"
+            bytecode = (hub / "__pycache__/snapshot.cpython-312.pyc").read_bytes()
+            self.assertEqual(int.from_bytes(bytecode[4:8], "little"), 0b01)  # unchecked hash
+            self.assertNotIn(str(ROOT).encode(), bytecode)
 
             staged = subprocess.run(
                 [
@@ -229,6 +233,8 @@ class HubPackageTests(unittest.TestCase):
                 env={"HOME": str(home), "PATH": "/usr/bin:/bin"},
             )
             self.assertEqual(staged.returncode, 0, staged.stdout + staged.stderr)
+            # The app's bytecode is not copied; install_app compiles the copy.
+            self.assertFalse(list((installed_support / "src").rglob("__pycache__")))
             self.assertEqual(
                 (installed_support / "config/runtime-pin").read_text(),
                 (launcher / "config/runtime-pin").read_text(),

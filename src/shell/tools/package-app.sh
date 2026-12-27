@@ -116,7 +116,7 @@ prune_bundled_python() {
 # without it every CLI call compiles the modules it imports again, which is most
 # of a short command's CPU time. The files are never checked against their
 # sources (unchecked-hash), because the seal covers both. The project's own
-# modules still ship as sources only (stage_launcher_payload).
+# modules get the same treatment (compile_payload_sources).
 compile_bundled_stdlib() {
   local root="$1"
   # A PYTHONPYCACHEPREFIX in the environment would send the files elsewhere.
@@ -212,6 +212,8 @@ build_appbundle() {
   stage_launcher_payload "$PROJECT_DIR" "$launcher"
   write_runtime_pin "$launcher"
   stage_bundled_python "$launcher"
+  compile_payload_sources "$launcher" unchecked-hash \
+    || die "Cannot compile the project's Python modules."
   stage_title_art "$launcher"
   stage_hub_icon "$contents"
   binary="$(build_hub_binary)"

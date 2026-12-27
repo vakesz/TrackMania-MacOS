@@ -28,6 +28,8 @@ order to the exact revisions in `config/sources.json`.
 | Wine 0017 | Read the performance counter from `rdtsc` plus a per-process offset | `tests/qpc-counter.c` passes both ways (`WINE_QPC_NO_TSC` off) |
 | Wine 0018 | Answer an immediate queue wait from shared memory instead of asking wineserver | `tests/message-wait.c` gives the same answers both ways (`WINE_MSGWAIT_ASK_SERVER` off) |
 | Wine 0019 | Start a program through an app bundle named for it, so the Dock shows that name instead of "wine" (see [Names in the Dock](#names-in-the-dock)) | 32-bit and 64-bit parent and child started through their bundles, and a bundle for a different loader ignored (`smoke-app-bundles.sh`) |
+| Wine 0020 | Ask Core Text for the order of the macOS fonts once per session instead of in every process (see [Font list](#font-list)); on for every title, because the order is the one the unchanged code produced | `tests/font-faces.c` picks the same faces in the first process, a later one and with `WINE_FONTS_FROM_DESCRIPTORS` set (`smoke-fonts.sh`) |
+| Wine 0021 | Don't start OpenGL at the first window of a session to list EGL devices, which macOS doesn't have; no switch, because the list was always empty (the patch header has the details) | `smoke-display.sh` checks the display devices and that OpenGL still starts when a program uses it |
 | D9VK 0003 | Correct promoted volume-texture destination slice stride | Manual GPU volume red/green and packed-format readback probe; no automated test |
 | D9VK 0004 | Preserve the eye vector in `texm3x3vspec` | Manual GPU volume/cube reflection check; no automated test |
 | DXVK 0001 (dxvk-x32 and dxvk-x64) | Copy the whole adapter description instead of half of it | `tests/dxgi-adapter.c` checks the full name through the 32-bit DLLs |
@@ -35,12 +37,17 @@ order to the exact revisions in `config/sources.json`.
 | DXVK 0003 (dxvk-x64 only) | Stand-in vertex shaders for two geometry shaders | No automated test; source in `patches/dxvk-x64/standin-shaders.c` |
 | DXVK 0004 (dxvk-x64 only) | Fetch descriptor sets in batches | No automated test; see [Trackmania (2020)](#trackmania-2020) |
 | MoltenVK 0001 | Reuse the dependency sources supplied in a source release | Source archive preparation |
+| MoltenVK 0002 | Let `MVK_MAX_MSL_VERSION` cap the Metal language version, so new shaders compile faster (see [Metal language version](#metal-language-version)) | `tests/d3d9-shader-draw.c` draws the same 128 images with the cap set, unset, and set without access to the Metal cache (`smoke-msl-version.sh`) |
+| MoltenVK 0003 | Let `MVK_DEFER_PIPELINE_COMPILES` compile new shaders on several cores while the frame that needs them waits (see [Parallel shader compiles](#parallel-shader-compiles)) | `tests/d3d9-parallel-compile.c` draws the same image with the switch on and off, in less time with it on (`smoke-parallel-compile.sh`) |
 | x87sidecar 0001 | Scoped PC24/PC53 arithmetic and float-store rounding within a binary64-backed implementation | Bit-exact numeric, allocator, host-state and interruption probes |
 | x87sidecar 0002 | Skip the scoped FPCR write when the guest rounds to nearest and the host FPCR already gives the same results | The same probes in all translator modes |
 | x87sidecar 0003 | Skip the f32 operand check for values loaded from a 32-bit float | The same probes in all translator modes |
 | x87sidecar 0004 | Run PC24 IR runs in native single precision, falling back to the exact body on any out-of-range value | The same probes with the fast bodies on and off (`X87_PC24_RUNS=0`) |
 | x87sidecar 0005 | In those single-precision bodies, read a register still in its 80-bit slot directly when it holds a normal f32 value or a zero, and give runs with one arithmetic operation a fast body too | `test_pc24_slot_reads` (every 80-bit encoding class read from a slot, against exact-rational results) in all translator modes |
 | x87sidecar 0006 | Add a PC24 switch (`TEST_PC24=1`) to upstream's cross-reply exactness test, so `fild m64` values kept exact through those single-precision bodies are checked | `test_x87_cross_reply_exact` under PC24 in all translator modes |
+| x87sidecar 0007 | Compute PC24 results that leave the native single-precision path from the exact rounding error instead of writing FPCR | Directed and random cases with fixed seeds, on and off (`X87_PC24_ERROR_TERM=0`), against integer arithmetic (`tests/test_x87_patch.py`); the same comparison through the translator in all modes (`tests/x87-precision.c`); signals inside the new code (`tests/x87-signal-storm.c`) |
+| x87sidecar 0008 | Look up the protection of guest code without having the kernel count the mapping's pages, which took milliseconds per lookup in the macOS shared cache | `test_region_lookup_matches_full_query` compares the lookup with the full query over a whole process |
+| x87sidecar 0009 | Let Wine processes use Rosetta's saved translations of macOS and Wine libraries (`X87_KEEP_AOT`), see [Saved translations](#saved-translations) | `smoke-x87.sh` fails if x87 code of a Windows program does not reach the hook; the setting and its off-switch in `tests/test_probe.py` and `tests/test-cli.sh` |
 
 The filename gaps are intentional. D9VK's two build patches were superseded by
 the pinned upstream update. Rejected experiments are not included in releases.
@@ -75,6 +82,25 @@ maps the title's game executable and `TMLoader.exe` to the game's app name, the
 settings launcher to that name followed by " Launcher", and, for Ubisoft Connect titles,
 `upc.exe`, `ubisoftconnect.exe` and `ubisoftgamelauncher.exe` to "Ubisoft
 Connect". Other programs keep the name "wine".
+
+## Font list
+
+Applies to: every title. Each Wine process that uses fonts lists the macOS fonts when it
+starts. Core Text sorts them, which takes 0.15 to 0.3 seconds of CPU time with about 900
+fonts. The order matters: when several files have the same family and style, or the same
+full name and version, Wine picks the first.
+
+With Wine 0020 only the first process of a Wine session asks Core Text. It stores the order
+in a volatile registry key, `HKCU\Software\Wine\Fonts\Mac Fonts`, and later processes load
+the same files in the same order. They use it only if the list of fonts, the state of every
+font file and the user's languages are byte for byte the same. If the stored order is
+missing, stale or damaged, they ask Core Text as before and store the order again. The key
+is never saved to disk and each prefix has its own, so no session sees another's order.
+
+It has no switch in `lib/common.sh`, because the old behaviour is preserved: the stored
+order is the one the unchanged code produced. `WINE_FONTS_FROM_DESCRIPTORS` (any value) in
+the environment makes every process ask Core Text. `smoke-fonts.sh` checks that Wine picks
+the same faces both ways.
 
 ## Native ARM64 (not used yet)
 
@@ -135,6 +161,21 @@ through the exact body as well. An `fild m64` value that a run only stores with
 value; 0004's bodies narrow and widen those bits exactly or leave for the exact
 body, so the integer comes out bit for bit. Patch 0006 makes upstream's test check
 that under PC24.
+
+PC24 operations that do not fit those single-precision paths, such as one with a
+double constant, and all PC24 operations while the guest rounds in another direction
+than to nearest, used to write FPCR and FPSR twice each. Patch 0007 instead computes
+the operation rounded to nearest and its exact rounding error, and derives the same
+24-bit result from the two. It does so only when the result, and for division and
+square root also the first operand, is at least 2^-511 and below 2^513, and the host
+rounds to nearest without flushing subnormals. Everything else takes the earlier path
+from the same FPSR. The results and the FPSR sticky flags are the same with the switch
+on and off.
+
+One PC24 result is known to be wrong, with or without 0007: rounding to nearest, an
+operation on f32 values whose result is one 24-bit unit below 2^-126 gives 2^-126,
+because the native single-precision path of 0001 accepts it as a normal f32.
+
 PC64 remains an approximation; extreme underflow/overflow chains, full x87
 status-word exceptions and unmasked traps are not qualified. A value lost from
 the internal representation cannot be recovered by rounding its final store.
@@ -144,6 +185,35 @@ needs physics/replay validation; stock Rosetta is a comparison, not an assumed
 full80 correctness fallback. Scoped helper tests preserve FPCR and NZCV and
 retain/accumulate FPSR sticky flags. Signal-storm results establish stability
 against that sample's unstressed baseline, not complete context equivalence.
+
+## Saved translations
+
+Applies to: every title, unless `TRACKMANIA_MAC_X87=off`.
+
+Rosetta saves its translations of Mach-O files, such as macOS libraries, and reuses
+them. x87sidecar turns that off (`ROSETTA_DISABLE_AOT=1`) so that every x87
+instruction is translated at run time and reaches its hook. Every Wine process then
+translated the macOS libraries it uses again.
+
+Patch 0009 adds `X87_KEEP_AOT=1`, which the launcher sets. Wine processes then keep the
+saved translations. Rosetta makes them for Mach-O files only, so the x87 code of the
+game, its DLLs and Wine's Windows DLLs still goes through the hook. The x87 code of
+Mach-O files no longer does. It runs in Rosetta's own 80-bit arithmetic, which follows
+the control word, and that can be the game's: Wine does not change it when it enters a
+Unix library. In Wine's Unix libraries that code only saves and restores the x87 state.
+In macOS and the other bundled libraries it is mainly number formatting and the
+`long double` functions, none of which Wine imports.
+
+If a macOS or Rosetta update ever saved translations of Windows code, that code would
+skip the hook without an error. `smoke-x87.sh`, part of `make smoke`, checks for this. It
+runs a small 32-bit and 64-bit Windows program twice each, so that a translation saved
+by the first run is caught in the second. The program (`tests/x87-hook.c`) divides,
+takes a square root and adds at 64-bit precision, where the hook's binary64 results have
+11 zero bits that Rosetta's own results do not. Run it after every macOS update. If it
+fails, set `X87_KEEP_AOT=0`.
+
+`X87_KEEP_AOT=0` turns this off for one start, for example `X87_KEEP_AOT=0 make play`.
+A runtime without the patch ignores the variable.
 
 ## Settings that matter
 
@@ -178,6 +248,10 @@ so installation copies the three files from the runtime into the prefix
 explicitly and Play overrides them to the Wine copies. Other d3dx9 versions stay
 as the installer left them. CoreMod 1.0.12 ships its own `d3dx9_31` and
 `d3dx9_43` copies; the by-name overrides still route both to Wine's builtins.
+
+For titles on the `tmf-classic` engine, whose programs are all 32-bit, DirectX
+setup installs only the 32-bit half of the June 2010 runtimes; `system32` keeps
+Wine's own DLLs. Prefixes set up earlier hold both halves and need no change.
 
 Prefix setup skips optional Mono and Gecko downloads. DirectX setup treats
 .NET as unavailable because the games use the native components. Setup also points
@@ -263,6 +337,61 @@ These are API and timing checks, not proof of audible output or correct position
 mixing. Listen in game to verify those. x87sidecar runs
 with FMA contraction and fast rounding disabled. It uses cooperative attachment;
 no system Rosetta files, privileged service or debugger entitlement is needed.
+
+### Metal language version
+
+Applies to: every title that renders through D9VK. Trackmania (2020) keeps
+MoltenVK's own choice.
+
+MoltenVK compiles shaders as the newest Metal shading language version of the
+system, 4.0 on macOS 26 and later. MoltenVK 0002 adds `MVK_MAX_MSL_VERSION`, and
+Play sets it to 30000 (MSL 3.0) for D9VK. A value you set yourself wins, and
+40000 gives the old behaviour. On an M1 Pro with macOS 27.3, a first frame with
+60 new pixel shaders took this long:
+
+| Version | First frame | Same shaders again |
+| --- | --- | --- |
+| 4.0 | 12.0 s | 0.3 s |
+| 3.2 | 12.3 s | 0.3 s |
+| 3.1 | 4.7 s | 0.3 s |
+| 3.0 | 3.8 s | 0.3 s |
+| 2.4 | 3.3 s | 0.3 s |
+
+It only helps a shader that macOS has not cached yet. Draw calls and GPU time per
+frame were the same at 4.0, 3.0 and 2.4. MSL 3.0 is used and not 2.4, because it
+leaves every Vulkan feature, limit and extension that MoltenVK reports as it was;
+2.4 has no atomic floats. macOS keeps separate cached shaders for each version, so the
+first run after an update compiles the shaders in use once more. The effect on
+macOS 14 and 15, where MoltenVK picks 3.1 and 3.2, has not been measured.
+
+Below MSL 3.2, the Metal compiler reads its standard library from a file it keeps
+in the Metal cache folder of Wine (`com.apple.metalfe` in
+`$(getconf DARWIN_USER_CACHE_DIR)org.winehq.wine`). When that file is damaged or the
+folder cannot be used, compiling as 3.0 fails and MoltenVK compiles as its own
+choice instead, for the rest of the run: slower, but the game starts. With
+`MVK_CONFIG_LOG_LEVEL=2` it says so. On macOS 14 that does not help: MoltenVK's own
+choice there, 3.1, needs the same file, with or without the cap. Quit the game and
+delete that folder to repair the cache; macOS fills it again.
+
+
+### Parallel shader compiles
+
+Applies to: every title that renders through D9VK. Trackmania (2020) keeps
+MoltenVK's own behaviour.
+
+The first race after an install or a macOS update needs dozens of shaders that
+macOS has not compiled before. D9VK asked for them one after the other, and
+MoltenVK's pipeline cache allowed only one compile at a time, so the first frame of
+the race froze for the sum of them. With MoltenVK 0003 up to six threads compile
+them. Drawing still waits for each shader, so the switch itself leaves nothing out
+of the picture.
+
+Play sets `MVK_DEFER_PIPELINE_COMPILES` to 1 for D9VK. A value you set yourself
+wins, and 0 gives the old behaviour. On an M1 Pro with macOS 27.3 that other work
+kept busy, with an empty Metal cache, the freeze in a Nations Forever race went from
+18.2 s to 2.5 s, 6.6 s to 1.8 s and 7.1 s to 1.6 s in three rounds. Loading the race
+before it takes as long as before, and so does everything once macOS has cached the
+shaders. A shader that Metal rejects is logged and its draws are skipped, as before.
 
 ### Competition Patch and CoreMod downloads
 
@@ -1054,7 +1183,8 @@ links. The log is `tm-2020-connect.log` in the `logs` folder of
 `HKCU\Software\Wine\Direct3D` `renderer=gl`, `HKCU\Software\Wine\WineDbg`
 `ShowCrashDialog=0`, and a native `d3d11` and `dxgi` override under
 `HKCU\Software\Wine\AppDefaults` for `UplayWebCore.exe` and the game's
-executable.
+executable. Install and Play write only the ones the prefix's `user.reg` does not
+hold, so a value you change stays, and one you delete comes back at the next Play.
 
 ## Troubleshooting
 

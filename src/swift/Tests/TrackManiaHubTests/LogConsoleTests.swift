@@ -158,6 +158,10 @@ final class LogConsoleTests: XCTestCase {
         XCTAssertEqual(view.textView.accessibilityValue(), "a\n")
     }
 
+    func testTabSkipsTheScrollBar() {
+        XCTAssertEqual(console(lines(0..<100)).verticalScroller?.refusesFirstResponder, true)
+    }
+
     func testMeasuringLeavesTheViewAlone() {
         let view = console("short\n")
         let frame = view.textView.frame

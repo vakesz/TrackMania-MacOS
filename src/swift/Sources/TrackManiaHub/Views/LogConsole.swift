@@ -88,6 +88,8 @@ final class LogScrollView: NSScrollView {
         drawsBackground = false
         hasVerticalScroller = true
         autohidesScrollers = true
+        // An always-visible scroll bar would otherwise be the next stop when Tab leaves the text.
+        verticalScroller?.refusesFirstResponder = true
         textView.isEditable = false
         textView.isSelectable = true
         textView.isRichText = false

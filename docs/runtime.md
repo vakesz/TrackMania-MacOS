@@ -1054,7 +1054,8 @@ links. The log is `tm-2020-connect.log` in the `logs` folder of
 `HKCU\Software\Wine\Direct3D` `renderer=gl`, `HKCU\Software\Wine\WineDbg`
 `ShowCrashDialog=0`, and a native `d3d11` and `dxgi` override under
 `HKCU\Software\Wine\AppDefaults` for `UplayWebCore.exe` and the game's
-executable.
+executable. Install and Play write only the ones the prefix's `user.reg` does not
+hold, so a value you change stays, and one you delete comes back at the next Play.
 
 ## Troubleshooting
 

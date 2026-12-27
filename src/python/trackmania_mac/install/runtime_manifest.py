@@ -9,9 +9,11 @@ their exact targets against the verified source. No new artifact metadata is use
 """
 
 import argparse
+import contextlib
 import ctypes
 import errno
 import hashlib
+import lzma
 import os
 from pathlib import Path
 import re
@@ -19,12 +21,15 @@ import shutil
 import stat
 import sys
 import tarfile
+import tempfile
 import unicodedata
 
 from trackmania_mac import markers
 from trackmania_mac.install.hashing import sha256_file
 
 
+# The release runtime unpacks to about 630 MiB.
+MAX_TAR_BYTES = 2 * 1024**3
 EXECUTABLES = ("bin/wine", "bin/wineserver", "bin/wineboot", "bin/x87sidecar")
 REQUIRED_FILES = (
     markers.RUNTIME,
@@ -228,6 +233,33 @@ def verify_runtime(root, version):
     return inventory
 
 
+@contextlib.contextmanager
+def seekable_tar(stream, staging):
+    """Yield stream's contents for tarfile, decompressing an xz archive only once.
+
+    Listing the members and then extracting them would otherwise decompress it twice.
+    The plain tar is an unlinked temporary file in staging, so nothing outlives us.
+    """
+    magic = stream.read(6)
+    stream.seek(0)
+    if magic != b"\xfd7zXZ\x00":
+        yield stream
+        return
+    with tempfile.TemporaryFile(dir=staging) as plain:
+        size = 0
+        try:
+            with lzma.open(stream) as source:
+                while chunk := source.read(1024 * 1024):
+                    size += len(chunk)
+                    if size > MAX_TAR_BYTES:
+                        raise ValueError("Runtime archive is too large when unpacked")
+                    plain.write(chunk)
+        except (EOFError, lzma.LZMAError) as exc:
+            raise ValueError(f"Damaged runtime archive: {exc}") from exc
+        plain.seek(0)
+        yield plain
+
+
 def extract_archive(archive, staging, expected, root_name="runtime"):
     """Validate all headers before writing; never extract through archive links."""
     safe_root_name(root_name)
@@ -242,7 +274,7 @@ def extract_archive(archive, staging, expected, root_name="runtime"):
         if checksum.hexdigest() != expected.lower():
             raise ValueError("Runtime archive SHA-256 mismatch")
         stream.seek(0)
-        with tarfile.open(fileobj=stream, mode="r:*") as tar:
+        with seekable_tar(stream, staging) as source, tarfile.open(fileobj=source) as tar:
             members = {}
             spellings: dict = {}
             for member in tar.getmembers():

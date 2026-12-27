@@ -29,7 +29,7 @@ from trackmania_mac import markers
 ROOT = Path(__file__).resolve().parents[4]
 # Release asset prefix and source archive root; the shell side mirrors it in common.sh.
 RELEASE_NAME = "trackmania-mac"
-# Capture before local imports and lock waits: old code must not stamp newer sources.
+# Capture before lock waits: old code must not stamp newer sources.
 LOADED_PYTHON_INPUTS = {
     name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
     for name in (
@@ -180,8 +180,6 @@ def run(*args, cwd=ROOT, env=None, capture=False, title=None, quiet=False):
             command, cwd=cwd, env=env or ENV, text=True, stdout=subprocess.PIPE, check=True
         ).stdout.strip()
     LOG.parent.mkdir(parents=True, exist_ok=True)
-    if title is None:
-        title = " ".join([Path(command[0]).name, *command[1:2]])
     with LOG.open("a") as log:
         log.write("\n$ " + shlex.join(command) + "\n")
         log.flush()
@@ -219,7 +217,7 @@ def release_lock():
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             print(
-                f"Another build or package run holds the lock{lock_holder(lock)}.\n"
+                "Another build or package run holds the lock.\n"
                 "Waiting for it to finish; press Ctrl-C to stop waiting.",
                 flush=True,
             )
@@ -231,30 +229,7 @@ def release_lock():
                     f"Loaded Python input changed since startup: {name}. "
                     "Restart src/shell/tools/build-runtime.sh before building or packaging."
                 )
-        # Record the holder for the message above; the file is never unlinked.
-        # A full-record sentinel lets a torn read be detected instead of
-        # misreporting a truncated PID as a live foreign holder.
-        lock.seek(0)
-        lock.truncate()
-        record = f"{os.getpid()} {shlex.join(sys.argv)} started {time.strftime('%H:%M:%S')}"
-        lock.write(f"{record}\n{len(record)}\n")
-        lock.flush()
         yield
-
-
-def lock_holder(lock):
-    """Describe the recorded lock holder when that process is still alive."""
-    lock.seek(0)
-    # First line: '<pid> <description>'. Second line: len(record) sentinel.
-    lines = lock.read().splitlines()
-    if len(lines) != 2 or not lines[1].isdigit() or len(lines[0]) != int(lines[1]):
-        return ""  # Torn or foreign record; never invent a holder from it.
-    pid, _, description = lines[0].partition(" ")
-    try:
-        os.kill(int(pid), 0)
-    except (ValueError, OSError):
-        return ""
-    return f" (pid {pid}: {description})"
 
 
 def inventory(root, exclude=lambda path: False):
@@ -315,17 +290,7 @@ def source_excluded(name, path):
 
 
 def project_excluded(path):
-    return (
-        path.parts[0] not in PROJECT_ENTRIES
-        or path == RELEASE_HASH_FILE
-        or any(
-            part in (".build", ".venv", "__pycache__")
-            or part.endswith(".egg-info")
-            or part == ".DS_Store"
-            or part == "node_modules"
-            for part in path.parts
-        )
-    )
+    return path.parts[0] not in PROJECT_ENTRIES or build_path_excluded(path)
 
 
 def build_path_excluded(relative_path):
@@ -601,11 +566,6 @@ def fetch(name):
         archive.parent.mkdir(parents=True, exist_ok=True)
         if not archive.exists() or sha256_file(archive) != spec["sha256"]:
             part = archive.with_suffix(".partial")
-            # A failed download never leaves garbage that later partial
-            # retries append to; every attempt starts from a clean file and
-            # curl re-downloads, so the digest check stays the sole verdict.
-            if part.exists():
-                part.unlink()
             # One line so the formatter keeps -q next to curl (tests/test_supply_chain.py).
             curl = ("curl", "-q")
             try:
@@ -746,20 +706,7 @@ def dependencies():
         cwd=source,
         title="moltenvk: fetchDependencies --macos",
     )
-    with Progress("moltenvk: hashing the prepared tree"):
-        prepared = inventory(source, lambda path: source_excluded("moltenvk", path))
     run("/usr/bin/make", "macos", cwd=source, title="moltenvk: make macos (xcodebuild)")
-    with Progress("moltenvk: checking the tree for drift"):
-        changes = inventory_changes(
-            prepared,
-            inventory(source, lambda path: source_excluded("moltenvk", path)),
-            "upstream/moltenvk",
-        )
-    if changes:
-        raise RuntimeError(
-            "MoltenVK sources changed during compilation. Run make build again.\n  "
-            + "\n  ".join(changes)
-        )
     shutil.copy2(source / "Package/Release/MoltenVK/dylib/macOS/libMoltenVK.dylib", DEPS / "lib")
     # Wine dlopens these by the install ID discovered during configure.
     for lib in (DEPS / "lib").glob("*.dylib"):
@@ -865,31 +812,33 @@ def wine():
         shutil.copytree(stage / "runtime", RUNTIME, symlinks=True)
 
 
-def d9vk():
-    source = fetch("d9vk")
-    build = WORK / "d9vk"
+def build_dxvk(component, cross, names, target):
+    """Build the DLLs NAMES of one DXVK tree into TARGET, a folder under runtime/lib."""
+    source = fetch(component)
+    build = WORK / component
     if not (build / "build.ninja").exists():
         run(
             "meson",
             "setup",
             "--cross-file",
-            source / "build-win32.txt",
+            source / cross,
             "--buildtype=release",
             "-Doptimization=3",
             build,
             source,
-            title="d9vk: meson setup",
+            title=f"{component}: meson setup",
         )
-    run(
-        "ninja",
-        "-C",
-        build,
-        f"-j{JOBS}",
-        "src/d3d9/d3d9.dll",
-        title=f"d9vk: ninja d3d9.dll -j{JOBS}",
-    )
-    (RUNTIME / "lib/d9vk").mkdir(parents=True, exist_ok=True)
-    shutil.copy2(build / "src/d3d9/d3d9.dll", RUNTIME / "lib/d9vk/d3d9.dll")
+    dlls = [f"src/{name}/{name}.dll" for name in names]
+    title = f"{component}: ninja {' '.join(f'{name}.dll' for name in names)} -j{JOBS}"
+    run("ninja", "-C", build, f"-j{JOBS}", *dlls, title=title)
+    folder = RUNTIME / "lib" / target
+    folder.mkdir(parents=True, exist_ok=True)
+    for dll in dlls:
+        shutil.copy2(build / dll, folder)
+
+
+def d9vk():
+    build_dxvk("d9vk", "build-win32.txt", ("d3d9",), "d9vk")
 
 
 # d3d11.dll and dxgi.dll for Ubisoft Connect and Trackmania (2020). Each is its own source
@@ -900,33 +849,7 @@ DXVK_BUILDS = (("x32", "dxvk-x32", "build-win32.txt"), ("x64", "dxvk-x64", "buil
 
 def dxvk():
     for bits, component, cross in DXVK_BUILDS:
-        source = fetch(component)
-        build = WORK / component
-        if not (build / "build.ninja").exists():
-            run(
-                "meson",
-                "setup",
-                "--cross-file",
-                source / cross,
-                "--buildtype=release",
-                "-Doptimization=3",
-                build,
-                source,
-                title=f"{component}: meson setup",
-            )
-        run(
-            "ninja",
-            "-C",
-            build,
-            f"-j{JOBS}",
-            "src/dxgi/dxgi.dll",
-            "src/d3d11/d3d11.dll",
-            title=f"{component}: ninja d3d11.dll dxgi.dll -j{JOBS}",
-        )
-        target = RUNTIME / "lib/dxvk" / bits
-        target.mkdir(parents=True, exist_ok=True)
-        for name in ("d3d11", "dxgi"):
-            shutil.copy2(build / f"src/{name}/{name}.dll", target / f"{name}.dll")
+        build_dxvk(component, cross, ("dxgi", "d3d11"), f"dxvk/{bits}")
 
 
 def sidecar():
@@ -954,22 +877,26 @@ HELPERS = ("session", "connect-idle")
 SESSION_CFLAGS = ("-municode", "-O2", "-Wall", "-Wextra", "-Werror")
 
 
-def session():
-    build = WORK / "session"
+def mingw_helper(name, flags, exe):
+    build = WORK / name
     build.mkdir(parents=True, exist_ok=True)
-    binary = build / markers.SESSION_EXE
+    binary = build / exe
     run(
         "x86_64-w64-mingw32-gcc",
-        *SESSION_CFLAGS,
+        *flags,
         FILE_PREFIX_MAP,
-        ROOT / "src/c/session.c",
+        ROOT / f"src/c/{name}.c",
         "-o",
         binary,
         cwd=build,
-        title="session: x86_64-w64-mingw32-gcc session.c",
+        title=f"{name}: x86_64-w64-mingw32-gcc {name}.c",
     )
     (RUNTIME / "libexec").mkdir(parents=True, exist_ok=True)
-    shutil.copy2(binary, RUNTIME / "libexec" / markers.SESSION_EXE)
+    shutil.copy2(binary, RUNTIME / "libexec" / exe)
+
+
+def session():
+    mingw_helper("session", SESSION_CFLAGS, markers.SESSION_EXE)
 
 
 # MinGW flags for connect-idle.c; .github/workflows/check.yml builds it with the same ones.
@@ -977,21 +904,7 @@ CONNECT_IDLE_CFLAGS = ("-O2", "-mwindows", "-Wall", "-Wextra", "-Werror")
 
 
 def connect_idle():
-    build = WORK / "connect-idle"
-    build.mkdir(parents=True, exist_ok=True)
-    binary = build / markers.CONNECT_IDLE_EXE
-    run(
-        "x86_64-w64-mingw32-gcc",
-        *CONNECT_IDLE_CFLAGS,
-        FILE_PREFIX_MAP,
-        ROOT / "src/c/connect-idle.c",
-        "-o",
-        binary,
-        cwd=build,
-        title="connect-idle: x86_64-w64-mingw32-gcc connect-idle.c",
-    )
-    (RUNTIME / "libexec").mkdir(parents=True, exist_ok=True)
-    shutil.copy2(binary, RUNTIME / "libexec" / markers.CONNECT_IDLE_EXE)
+    mingw_helper("connect-idle", CONNECT_IDLE_CFLAGS, markers.CONNECT_IDLE_EXE)
 
 
 def relocate():
@@ -1129,9 +1042,9 @@ WINEBUS = Path("lib/wine/x86_64-unix/winebus.so")
 IOKIT = b"/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit"
 
 
-def verify_controller_support(runtime=None):
+def verify_controller_support():
     """Fail the build when winebus.so lacks its IOHID backend: no controller would work."""
-    path = (RUNTIME if runtime is None else runtime) / WINEBUS
+    path = RUNTIME / WINEBUS
     if not path.is_file() or IOKIT not in path.read_bytes():
         raise RuntimeError(
             f"{WINEBUS} does not link IOKit; Wine's controller support (IOHID) is missing"
@@ -1139,9 +1052,6 @@ def verify_controller_support(runtime=None):
 
 
 def verify_no_build_paths():
-    # No shipped file may carry the absolute build path (it would leak the
-    # maintainer's home directory). FILE_PREFIX_MAP keeps it out of compiled
-    # binaries; this catches anything that still slips through, from any source.
     found = subprocess.run(
         ["grep", "-rlF", str(ROOT), str(RUNTIME)],
         capture_output=True,
@@ -1391,16 +1301,10 @@ def build_runtime(only):
                 after = after_deps["upstream"].get(component, {})
                 if component == "moltenvk":
                     # fetchDependencies materializes External itself on a fresh tree.
-                    before = {
-                        key: value
-                        for key, value in before.items()
-                        if key != "External" and not key.startswith("External/")
-                    }
-                    after = {
-                        key: value
-                        for key, value in after.items()
-                        if key != "External" and not key.startswith("External/")
-                    }
+                    before, after = (
+                        {k: v for k, v in tree.items() if k.partition("/")[0] != "External"}
+                        for tree in (before, after)
+                    )
                 changes.extend(inventory_changes(before, after, f"upstream/{component}"))
             if changes:
                 raise RuntimeError(

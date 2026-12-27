@@ -7,7 +7,6 @@ nothing here touches the real ~/Library or /Applications.
 import json
 import os
 from pathlib import Path
-import plistlib
 import re
 import shutil
 import subprocess
@@ -20,25 +19,13 @@ from trackmania_mac.guard import operation_guard, uninstall
 from trackmania_mac.hub import registry
 from trackmania_mac.install import game_saves, modloader, unpinned
 from hang_guard import SUBPROCESS_TIMEOUT
+from helpers import make_app, use_home
 
 
 ROOT = Path(__file__).resolve().parents[1]
 CLI = ROOT / "src/shell/cli/trackmania-mac"
 
 TITLES = {title.id: title for title in registry.load_all(ROOT / "config/titles")}
-
-
-def make_app(path, bundle_id, marker=True):
-    contents = path / "Contents"
-    (contents / "MacOS").mkdir(parents=True)
-    with (contents / "Info.plist").open("wb") as stream:
-        plistlib.dump({"CFBundleIdentifier": bundle_id}, stream)
-    executable = contents / "MacOS/TrackManiaMac"
-    executable.write_text("#!/bin/bash\n")
-    executable.chmod(0o755)
-    if marker:
-        (contents / ".trackmania-mac-app").touch()
-    return path
 
 
 def faked_device(info, device):
@@ -99,6 +86,15 @@ class Fixture:
             (launcher / ".trackmania-mac-launcher").touch()
         return prefix
 
+    def rename_apps(self, title_id, base):
+        """Move the title's installed apps to BASE's names and record BASE."""
+        title = TITLES[title_id]
+        game, settings = self.apps / f"{base}.app", self.apps / f"{base} Settings.app"
+        (self.apps / title.app_name).rename(game)
+        (self.apps / title.legacy_settings_app_name).rename(settings)
+        (self.root(title_id) / "app-name").write_text(base + "\n")
+        return game, settings
+
     def game_dir(self, title_id):
         game = TITLES[title_id].game_dir_name
         return self.prefix(title_id) / "drive_c/Program Files (x86)" / game
@@ -131,7 +127,7 @@ class Fixture:
         return values
 
 
-class GuardPlanTests(unittest.TestCase):
+class Base(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(
             dir="/private/tmp", prefix="trackmania-mac-uninstall-"
@@ -139,13 +135,12 @@ class GuardPlanTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.home = Path(temporary.name).resolve()
         self.fx = Fixture(self.home)
-        environment = {
-            key: value for key, value in os.environ.items() if key != "TRACKMANIA_MAC_TITLES_DIR"
-        }
-        environment.update(HOME=str(self.home), TRACKMANIA_MAC_TITLE="tmnf")
-        patcher = mock.patch.dict(os.environ, environment, clear=True)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+
+
+class GuardPlanTests(Base):
+    def setUp(self):
+        super().setUp()
+        use_home(self, self.home, TRACKMANIA_MAC_TITLE="tmnf")
 
     def plan(self, title_id="tmnf", include_saves=False, warnings=None, **overrides):
         os.environ["TRACKMANIA_MAC_TITLE"] = title_id
@@ -154,6 +149,11 @@ class GuardPlanTests(unittest.TestCase):
             include_saves=include_saves,
             warnings=warnings,
         )
+
+    def need_case_insensitive_volume(self):
+        (self.home / "CaseProbe").mkdir()
+        if not (self.home / "caseprobe").is_dir():
+            self.skipTest("this volume is case-sensitive")
 
     @staticmethod
     def removed(entries):
@@ -164,34 +164,22 @@ class GuardPlanTests(unittest.TestCase):
         return {entry.path: entry for entry in entries if entry.verb == "keep"}
 
     def test_removal_never_reaches_another_titles_folders(self):
-        self.fx.install("tmnf")
-        for other in ("tmu", "tm-canyon"):
-            self.fx.install(other)
-        removed = self.removed(self.plan(include_saves=True))
-        root = self.fx.root("tmnf")
-        self.assertIn(root / "prefix", removed)
-        self.assertIn(self.fx.userdata("tmnf"), removed)
-        self.assertNotIn(root, removed)
-        for path in removed:
-            for other in ("tmu", "tm-canyon"):
-                for folder in (self.fx.root(other), self.fx.userdata(other)):
-                    self.assertFalse(
-                        path == folder or folder in path.parents or path in folder.parents,
-                        path,
-                    )
-
-    def test_other_titles_stay_inside_their_own_root(self):
-        self.fx.install("tmnf")
-        self.fx.install("tmu")
-        removed = self.removed(self.plan("tmu", include_saves=True))
-        root = self.fx.root("tmu")
-        for path in removed:
-            if root in path.parents:
-                continue
-            self.assertNotIn(self.fx.root("tmnf") / "prefix", [path, *path.parents])
-            self.assertNotIn(self.fx.userdata("tmnf"), [path, *path.parents])
-        self.assertIn(root / "prefix", removed)
-        self.assertIn(self.fx.userdata("tmu"), removed)
+        titles = ("tmnf", "tmu", "tm-canyon")
+        for title_id in titles:
+            self.fx.install(title_id)
+        for title_id in ("tmnf", "tmu"):
+            removed = self.removed(self.plan(title_id, include_saves=True))
+            root = self.fx.root(title_id)
+            self.assertIn(root / "prefix", removed)
+            self.assertIn(self.fx.userdata(title_id), removed)
+            self.assertNotIn(root, removed)
+            for path in removed:
+                for other in set(titles) - {title_id}:
+                    for folder in (self.fx.root(other), self.fx.userdata(other)):
+                        self.assertFalse(
+                            path == folder or folder in path.parents or path in folder.parents,
+                            path,
+                        )
 
     def test_prefix_at_a_shared_root_is_refused(self):
         self.fx.install("tmu", apps=False)
@@ -259,16 +247,16 @@ class GuardPlanTests(unittest.TestCase):
         self.assertIn("symlink", kept[self.fx.apps / title.legacy_settings_app_name].reason)
         self.assertTrue((settings_target / "Contents/.trackmania-mac-app").exists())
 
-    def test_other_titles_wrapper_renamed_or_legacy_launcher_is_kept(self):
+    def test_other_titles_wrapper_renamed_or_unmarked_app_is_kept(self):
         self.fx.install("tmnf", apps=False)
         title = TITLES["tmnf"]
         game = make_app(self.fx.apps / title.app_name, TITLES["tmu"].bundle_id_game)
         settings = make_app(
-            self.fx.apps / title.legacy_settings_app_name, uninstall.LEGACY_APP_ID, marker=False
+            self.fx.apps / title.legacy_settings_app_name, "com.example.launcher", marker=False
         )
         kept = self.kept(self.plan())
         self.assertIn("another app", kept[game].reason)
-        self.assertIn("older launcher", kept[settings].reason)
+        self.assertIn("not an app this hub installed", kept[settings].reason)
         marker = make_app(self.home / "x.app", title.bundle_id_game)
         shutil.rmtree(game)
         make_app(game, title.bundle_id_game, marker=False)
@@ -310,20 +298,11 @@ class GuardPlanTests(unittest.TestCase):
         # Removal order: apps first, so a half-removed game cannot be launched.
         self.assertEqual(removed[0], self.fx.apps / title.app_name)
 
-    def rename_apps(self, title_id, base):
-        """Move the title's installed apps to BASE's names and record BASE."""
-        title = TITLES[title_id]
-        game, settings = self.fx.apps / f"{base}.app", self.fx.apps / f"{base} Settings.app"
-        (self.fx.apps / title.app_name).rename(game)
-        (self.fx.apps / title.legacy_settings_app_name).rename(settings)
-        (self.fx.root(title_id) / "app-name").write_text(base + "\n")
-        return game, settings
-
     def test_renamed_apps_are_removed_and_then_the_name(self):
         for include_saves in (False, True):
             with self.subTest(include_saves=include_saves):
                 self.fx.install("tmu")
-                game, settings = self.rename_apps("tmu", "TMU")
+                game, settings = self.fx.rename_apps("tmu", "TMU")
                 name = self.fx.root("tmu") / "app-name"
                 entries = self.plan("tmu", include_saves=include_saves, app=str(game))
                 removed = self.removed(entries)
@@ -338,7 +317,7 @@ class GuardPlanTests(unittest.TestCase):
 
     def test_app_names_must_match_the_recorded_name(self):
         self.fx.install("tmu")
-        self.rename_apps("tmu", "TMU")
+        self.fx.rename_apps("tmu", "TMU")
         title = TITLES["tmu"]
         with self.assertRaisesRegex(ValueError, "does not end in TMU.app"):
             self.plan("tmu")
@@ -746,19 +725,9 @@ class GuardPlanTests(unittest.TestCase):
 
     def test_removal_renames_to_a_tombstone_before_deleting(self):
         prefix = self.fx.install("tmnf")
-        entries = [entry for entry in self.plan() if entry.kind == "prefix"]
-
-        def stop(*args, **kwargs):
-            raise OSError("interrupted")
-
-        with mock.patch.object(uninstall.shutil, "rmtree", side_effect=stop):
-            with self.assertRaises(OSError):
-                uninstall.remove(entries, report=lambda line: None)
+        (tomb,) = self.interrupt(self.plan(), "prefix")
         self.assertFalse(prefix.exists())
-        tombs = [n for n in os.listdir(self.fx.root("tmnf")) if "-removing." in n]
-        self.assertEqual(len(tombs), 1)
-        self.assertRegex(tombs[0], r"^\.prefix\.trackmania-mac-removing\.[0-9a-f]{8}$")
-        shutil.rmtree(self.fx.root("tmnf") / tombs[0])
+        self.assertRegex(tomb.name, r"^\.prefix\.trackmania-mac-removing\.[0-9a-f]{8}$")
 
     def test_removal_refuses_a_parent_or_entry_changed_after_planning(self):
         self.fx.install("tmnf")
@@ -796,10 +765,7 @@ class GuardPlanTests(unittest.TestCase):
             os.close(root)
 
     def test_paths_are_compared_by_identity_not_spelling(self):
-        probe = self.home / "CaseProbe"
-        probe.mkdir()
-        if not (self.home / "caseprobe").is_dir():
-            self.skipTest("this volume is case-sensitive")
+        self.need_case_insensitive_volume()
         self.fx.install("tmu", apps=False)
         root = self.fx.root("tmnf")
         root.mkdir(parents=True)
@@ -890,10 +856,7 @@ class GuardPlanTests(unittest.TestCase):
         self.assertIn(second, self.removed(self.plan(include_saves=True)))
 
     def test_tombstones_match_any_spelling_of_the_folder(self):
-        probe = self.home / "CaseProbe"
-        probe.mkdir()
-        if not (self.home / "caseprobe").is_dir():
-            self.skipTest("this volume is case-sensitive")
+        self.need_case_insensitive_volume()
         self.fx.install("tmnf")
         upper = str(self.fx.userdata("tmnf").parent / "TMNF")
         (tomb,) = self.interrupt(self.plan(include_saves=True, userdata=upper), "saves")
@@ -948,7 +911,6 @@ class GuardPlanTests(unittest.TestCase):
             self.assertNotIn(saves_tomb, [entry.path for entry in entries])
         self.assertTrue(saves_tomb.is_dir())
 
-    @unittest.skipIf(sys.version_info < (3, 11), "rmtree(dir_fd=) needs Python 3.11")
     def test_folders_are_deleted_through_the_parent_descriptor(self):
         self.fx.install("tmnf")
         calls = []
@@ -1043,10 +1005,7 @@ class GuardPlanTests(unittest.TestCase):
         self.assertTrue((self.fx.save("tmnf")).exists())
 
     def test_restore_works_with_a_case_variant_root(self):
-        probe = self.home / "CaseProbe"
-        probe.mkdir()
-        if not (self.home / "caseprobe").is_dir():
-            self.skipTest("this volume is case-sensitive")
+        self.need_case_insensitive_volume()
         tomb = self.unfinished_saves()
         variant = str(self.fx.data).replace("TrackManiaMacOS", "trackmaniamacos")
         entries = self.plan(prefix=variant + "/GAMES/TMNF/prefix", userdata=variant + "/SAVES/TMNF")
@@ -1146,15 +1105,7 @@ class GuardPlanTests(unittest.TestCase):
             self.plan(include_saves=True)
 
 
-class ShellUninstallTests(unittest.TestCase):
-    def setUp(self):
-        temporary = tempfile.TemporaryDirectory(
-            dir="/private/tmp", prefix="trackmania-mac-uninstall-cli-"
-        )
-        self.addCleanup(temporary.cleanup)
-        self.home = Path(temporary.name).resolve()
-        self.fx = Fixture(self.home)
-
+class ShellUninstallTests(Base):
     def run_cli(self, *arguments, title="tmnf"):
         environment = {
             "PATH": "/usr/bin:/bin",
@@ -1218,6 +1169,7 @@ class ShellUninstallTests(unittest.TestCase):
         save = self.fx.game_save("tmn-eswc")
         result = self.run_cli("uninstall", title="tmn-eswc")
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(str(prefix), result.stdout)
         self.assertIn("Cancelled.", result.stdout)
         self.assertIn(uninstall.GAME_SAVES_MOVED, result.stdout)
         self.assertEqual(save.read_text(), "mine")
@@ -1263,14 +1215,6 @@ class ShellUninstallTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse((self.fx.apps / TITLES["tmu"].app_name).exists())
         self.assertTrue(self.fx.userdata("tmu").is_dir())
-
-    def test_unanswered_prompt_cancels(self):
-        prefix = self.fx.install("tmnf")
-        result = self.run_cli("uninstall")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Cancelled.", result.stdout)
-        self.assertIn(str(prefix), result.stdout)
-        self.assertTrue(prefix.is_dir())
 
     def test_hostile_app_metadata_removes_nothing_extra_through_the_cli(self):
         self.fx.install("tmnf", apps=False)
@@ -1395,21 +1339,10 @@ class ShellUninstallTests(unittest.TestCase):
         )
 
 
-class PreviewTests(unittest.TestCase):
+class PreviewTests(Base):
     def setUp(self):
-        temporary = tempfile.TemporaryDirectory(
-            dir="/private/tmp", prefix="trackmania-mac-preview-"
-        )
-        self.addCleanup(temporary.cleanup)
-        self.home = Path(temporary.name).resolve()
-        self.fx = Fixture(self.home)
-        environment = {
-            key: value for key, value in os.environ.items() if key != "TRACKMANIA_MAC_TITLES_DIR"
-        }
-        environment.update(HOME=str(self.home), TRACKMANIA_MAC_APPS_DIR=str(self.fx.apps))
-        patcher = mock.patch.dict(os.environ, environment, clear=True)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        super().setUp()
+        use_home(self, self.home, TRACKMANIA_MAC_APPS_DIR=str(self.fx.apps))
 
     def preview(self, title_id):
         return self.preview_for(self.fx, title_id)
@@ -1453,31 +1386,19 @@ class PreviewTests(unittest.TestCase):
 
     def test_preview_lists_renamed_apps(self):
         self.fx.install("tmu")
-        title = TITLES["tmu"]
-        (self.fx.apps / title.app_name).rename(self.fx.apps / "TMU.app")
-        (self.fx.apps / title.legacy_settings_app_name).rename(self.fx.apps / "TMU Settings.app")
-        (self.fx.root("tmu") / "app-name").write_text("TMU\n")
+        self.fx.rename_apps("tmu", "TMU")
         items = {item["kind"]: item["path"] for item in self.preview("tmu")["items"]}
         self.assertEqual(items["game-app"], str(self.fx.apps / "TMU.app"))
         self.assertEqual(items["settings-app"], str(self.fx.apps / "TMU Settings.app"))
         self.assertNotIn("app-name", items)
 
 
-class RetireSettingsAppTests(unittest.TestCase):
+class RetireSettingsAppTests(Base):
     """The separate Settings app of an earlier release goes once the hub opens the launcher."""
 
     def setUp(self):
-        temporary = tempfile.TemporaryDirectory(dir="/private/tmp", prefix="trackmania-mac-retire-")
-        self.addCleanup(temporary.cleanup)
-        self.home = Path(temporary.name).resolve()
-        self.fx = Fixture(self.home)
-        environment = {
-            key: value for key, value in os.environ.items() if key != "TRACKMANIA_MAC_TITLES_DIR"
-        }
-        environment.update(HOME=str(self.home), TRACKMANIA_MAC_TITLE="tmu")
-        patcher = mock.patch.dict(os.environ, environment, clear=True)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        super().setUp()
+        use_home(self, self.home, TRACKMANIA_MAC_TITLE="tmu")
         self.title = TITLES["tmu"]
         self.game = make_app(self.fx.apps / self.title.app_name, self.title.bundle_id_game)
         self.settings = self.fx.apps / self.title.legacy_settings_app_name

@@ -107,7 +107,7 @@ class AppMarkerTests(unittest.TestCase):
 
     def write(self, identifier, *names):
         with (self.contents / "Info.plist").open("wb") as stream:
-            plistlib.dump({"CFBundleIdentifier": identifier}, stream)
+            plistlib.dump({"CFBundleIdentifier": identifier, "CFBundleExecutable": "TMNF"}, stream)
         for name in names:
             (self.contents / name).touch()
 
@@ -134,7 +134,7 @@ class AppMarkerTests(unittest.TestCase):
         cases = (
             ({"CFBundleExecutable": markers.WRAPPER_EXECUTABLE}, False),  # named but missing
             ({"CFBundleExecutable": legacy.WRAPPER_EXECUTABLE}, True),
-            ({}, True),  # no key: whichever of the two exists
+            ({}, False),
             ({"CFBundleExecutable": "Other"}, False),
         )
         for extra, ready in cases:
@@ -159,11 +159,6 @@ class AppMarkerTests(unittest.TestCase):
         self.assertFalse(state._app_ready(self.app))
         (self.contents / markers.APP).symlink_to(self.contents / "Info.plist")
         self.assertEqual(uninstall.app_entry(str(self.app), TITLE, "game-app").verb, "keep")
-
-    def test_an_earlier_releases_tombstone_is_still_recognised(self):
-        for name in (".prefix.tmnf-removing.0123abcd", ".prefix.trackmania-mac-removing.0123abcd"):
-            self.assertTrue(uninstall.TOMBSTONE.fullmatch(name), name)
-        self.assertIn(markers.TOMBSTONE_INFIX, uninstall.tombstone_name("prefix"))
 
 
 if __name__ == "__main__":

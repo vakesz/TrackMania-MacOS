@@ -6,6 +6,8 @@ a fixed sleep, and give up only after hang_guard.SUBPROCESS_TIMEOUT.
 
 from __future__ import annotations
 
+import os
+import plistlib
 import subprocess
 import sys
 import time
@@ -13,6 +15,7 @@ import unittest
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 from hang_guard import SUBPROCESS_TIMEOUT
 
@@ -59,3 +62,25 @@ def unrelated_sleeper(test_case: unittest.TestCase) -> subprocess.Popen:
 
     test_case.addCleanup(stop)
     return process
+
+
+def use_home(test_case: unittest.TestCase, home: Path, **variables: str) -> None:
+    """HOME and VARIABLES for one test; a developer's own title registry never leaks in."""
+    patcher = mock.patch.dict(os.environ, HOME=str(home), **variables)
+    patcher.start()
+    test_case.addCleanup(patcher.stop)
+    os.environ.pop("TRACKMANIA_MAC_TITLES_DIR", None)
+
+
+def make_app(path: Path, bundle_id: str, marker: bool = True) -> Path:
+    """An app bundle as the installer writes it."""
+    contents = path / "Contents"
+    (contents / "MacOS").mkdir(parents=True)
+    with (contents / "Info.plist").open("wb") as stream:
+        plistlib.dump({"CFBundleIdentifier": bundle_id}, stream)
+    executable = contents / "MacOS/TrackManiaMac"
+    executable.write_text("#!/bin/bash\n")
+    executable.chmod(0o755)
+    if marker:
+        (contents / ".trackmania-mac-app").touch()
+    return path

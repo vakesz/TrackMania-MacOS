@@ -113,7 +113,6 @@ class NamingTests(unittest.TestCase):
                 'home / "Games/TM2020"\n"$TM2020_ROOT"\nlocal.trackmania2020-macos.connect\n'
                 "# Based on Trackmania2020-MacOS\n"
             )
-            (root / "src/legacy.sh").write_text("TMNF_FOO\n")
             (root / "notes.md").write_text("TMNF_FOO\n")
             # The title id itself, and what derives from it, is not an old name.
             (root / "src/title.py").write_text('title = "tmnf"\npath = "games/tmnf/prefix"\nTMNF\n')

@@ -4,6 +4,7 @@
 import argparse
 import ctypes
 import errno
+import functools
 import json
 import os
 import pwd
@@ -50,34 +51,6 @@ def safe_path(value):
     return resolved
 
 
-_TITLE_MARKERS = None
-
-
-def title_markers():
-    """Prefix ownership markers from config/titles/*.json, next to this file."""
-    global _TITLE_MARKERS
-    if _TITLE_MARKERS is None:
-        markers = set()
-        titles = Path(__file__).resolve().parents[4] / "config" / "titles"
-        if not titles.is_dir():
-            # Never an empty-set fallback that would accept everything; the
-            # operator learns why instead of a mystery "Unrecognized prefix".
-            raise RuntimeError(
-                f"The title registry is missing at {titles}. The installed launcher "
-                "payload or checkout is incomplete."
-            )
-        # Each readable entry's marker is derived from its id (the file stem),
-        # exactly as the registry's Title.prefix_marker does.
-        for path in sorted(titles.glob("*.json")):
-            try:
-                json.loads(path.read_text())
-            except (OSError, ValueError):
-                continue
-            markers.add(f"{path.stem}:1")
-        _TITLE_MARKERS = markers
-    return _TITLE_MARKERS
-
-
 def _current_title(explicit=None):
     """The title whose prefix is checked; configuration travels with the entry."""
     title = explicit if explicit is not None else os.environ.get("TRACKMANIA_MAC_TITLE") or "tmnf"
@@ -108,7 +81,7 @@ def _exists(path):
 def _place(path):
     """Where the resolved PATH is, however it is spelled: the (device, inode) of its
     nearest existing ancestor, then the missing names as APFS compares them."""
-    missing = []
+    missing: list[str] = []
     while True:
         try:
             info = os.stat(path)
@@ -237,38 +210,15 @@ def check_prefix(value, creating=False, title=None):
         initializing = path / name
         if initializing.is_symlink() or (initializing.exists() and not initializing.is_file()):
             raise ValueError("Invalid prefix initialization marker")
-    for name in _marker_names("PREFIX"):
-        if (path / name).is_symlink():
-            raise ValueError("Prefix ownership marker must not be a symlink")
     text = read_marker(path, "PREFIX")
     if text is not None:
-        identity = text.strip()
-        expected = f"{title}:1"
+        identity, expected = text.strip(), f"{title}:1"
         if identity == expected:
             return
-        if identity in title_markers():
-            raise ValueError(
-                f"Prefix {path} belongs to another TrackMania title ({identity}, not {expected}); "
-                "each title keeps its own prefix"
-            )
-        # Shipped TMNF installations used an empty marker. Require Wine layout
-        # or the interrupted-initialization marker before accepting it, and only
-        # for the reference title whose installed base that compatibility keeps.
-        if not identity:
-            if title != "tmnf":
-                raise ValueError(
-                    f"Prefix {path} has no ownership marker; title {title} requires {expected}"
-                )
-            if any(
-                (path / name).is_file() and not (path / name).is_symlink()
-                for name in ("system.reg", *_marker_names("INITIALIZING"))
-            ):
-                return
-            raise ValueError(
-                f"Prefix {path} carries a legacy empty marker and no Wine layout; "
-                "choose a fresh TRACKMANIA_MAC_PREFIX"
-            )
-        raise ValueError(f"Unrecognized prefix ownership: {path}")
+        raise ValueError(
+            f"Prefix {path} belongs to another TrackMania title or to none "
+            f"({identity!r}, not {expected}); each title keeps its own prefix"
+        )
     if creating and not any(path.iterdir()):
         return
     raise ValueError(f"Refusing a nonempty unmanaged prefix: {path}")
@@ -303,38 +253,16 @@ def profile_documents(prefix, links=False):
 
 
 def save_dir_names():
-    """Save-directory names, joined from the authoritative title registry.
+    """Save-directory names: the title registry's, and folders every engine has.
 
-    The registry's save_dirs entries are the source of truth; config drift in
-    either direction is a test failure, not a silent desync of the guards.
+    Raises when the registry is missing or unreadable, so an uninstall never
+    skips a save folder without a word.
     """
-    names = set()
+    names = {"Config", "Replays", "Tracks"}
     titles = Path(__file__).resolve().parents[4] / "config" / "titles"
-    if titles.is_dir():
-        for path in sorted(titles.glob("*.json")):
-            try:
-                data = json.loads(path.read_text())
-            except (OSError, ValueError):
-                continue
-            for item in data.get("save_dirs") or ():
-                if isinstance(item, str) and item and "/" not in item:
-                    names.add(item)
-    # Hard minimum for any prefix whose registry is unreadable: a legacy
-    # uninstall must never quietly skip a known save family.
-    names.update(
-        (
-            "TmForever",
-            "TmUnited",
-            "TrackMania",
-            "TrackMania United",
-            "ManiaPlanet",
-            "Canyon",
-            "Turbo",
-            "Config",
-            "Replays",
-            "Tracks",
-        )
-    )
+    for path in titles.iterdir():
+        if path.suffix == ".json":
+            names.update(json.loads(path.read_text()).get("save_dirs") or ())
     return tuple(sorted(names))
 
 
@@ -448,10 +376,7 @@ def _personal_values(registry):
     `"Personal"=str(2):"%USERPROFILE%\\\\Documents"`; hex values wrap with a trailing
     backslash. Lines outside the two sections are never interpreted.
     """
-    try:
-        text = _registry_text(registry)
-    except UnicodeError as error:
-        raise _unreadable_registry(registry, "undecodable file") from error
+    text = _registry_text(registry)
     lines: list[str] = []
     for line in text.split("\n"):
         line = line.rstrip("\r")
@@ -843,9 +768,7 @@ def record_profile_baseline(prefix):
 RENAME_SWAP = 0x2
 RENAME_EXCL = 0x4
 # A link being swapped by remap_links; a leftover is removed on the next run.
-RELINK_TEMP = re.compile(
-    rf"\.(?P<name>.+)(?:{re.escape(markers.RELINK_INFIX)}|{re.escape(legacy.RELINK_INFIX)})\.[0-9a-f]{{8}}"
-)
+RELINK_TEMP = re.compile(rf"\.(?P<name>.+){re.escape(markers.RELINK_INFIX)}\.[0-9a-f]{{8}}")
 
 
 def _renamex(source, target, flags):
@@ -872,6 +795,22 @@ def rename_exclusive(source, target):
 def swap(left, right):
     """Exchange two existing paths atomically; neither is ever missing."""
     _renamex(left, right, RENAME_SWAP)
+
+
+def _swap_in(path, create, discard):
+    """Put a new entry in the place of the link PATH, which never goes missing.
+
+    CREATE makes the entry at the temporary path it is given; DISCARD removes it
+    there when the swap fails.
+    """
+    temporary = path.with_name(f".{path.name}{markers.RELINK_INFIX}.{os.urandom(4).hex()}")
+    create(temporary)
+    try:
+        swap(temporary, path)
+    except BaseException:
+        discard(temporary)
+        raise
+    temporary.unlink()
 
 
 def _profile_children(prefix):
@@ -941,14 +880,7 @@ def remap_links(prefix, mapping):
         target = _moved(os.readlink(path), mapping)
         if target is None:
             continue
-        temporary = path.with_name(f".{path.name}{markers.RELINK_INFIX}.{os.urandom(4).hex()}")
-        os.symlink(target, temporary)
-        try:
-            swap(temporary, path)
-        except BaseException:
-            temporary.unlink()
-            raise
-        temporary.unlink()
+        _swap_in(path, functools.partial(os.symlink, target), os.unlink)
         changed.append(path)
     return changed
 
@@ -992,14 +924,7 @@ def adopt_port_profile(prefix, userdata, home, title=None):
                 os.path.join(base, "Documents") for base in homes
             }:
                 continue
-            temporary = path.with_name(f".{path.name}{markers.RELINK_INFIX}.{os.urandom(4).hex()}")
-            os.symlink(userdata, temporary, target_is_directory=True)
-            try:
-                swap(temporary, path)
-            except BaseException:
-                temporary.unlink()
-                raise
-            temporary.unlink()
+            _swap_in(path, functools.partial(os.symlink, userdata), os.unlink)
             changed.append(path)
         for name, host in _HOST_PROFILE_FOLDERS:
             path = profile / name
@@ -1007,14 +932,7 @@ def adopt_port_profile(prefix, userdata, home, title=None):
                 os.path.join(base, host) for base in homes
             }:
                 continue
-            temporary = path.with_name(f".{path.name}{markers.RELINK_INFIX}.{os.urandom(4).hex()}")
-            temporary.mkdir()
-            try:
-                swap(temporary, path)
-            except BaseException:
-                temporary.rmdir()
-                raise
-            temporary.unlink()
+            _swap_in(path, os.mkdir, os.rmdir)
             changed.append(path)
     return changed
 
@@ -1034,7 +952,6 @@ def main():
             "app-layout",
             "prefix",
             "new-prefix",
-            "uninstall",
             "setup-documents",
             "documents-linked",
             "profile-baseline",
@@ -1045,14 +962,10 @@ def main():
     parser.add_argument("paths", nargs="+")
     args = parser.parse_args()
     try:
-        if args.command in ("uninstall", "setup-documents", "documents-linked"):
+        if args.command in ("setup-documents", "documents-linked"):
             if len(args.paths) != 2:
                 raise ValueError(f"{args.command} requires PREFIX USERDATA")
-            if args.command == "uninstall":
-                resolved_prefix = check_uninstall(*args.paths)
-                # The one path the caller may remove: resolved once, already verified.
-                print(resolved_prefix)
-            elif args.command == "documents-linked":
+            if args.command == "documents-linked":
                 # A query, not a failure: exit 1 without a message when unlinked.
                 return 0 if documents_linked(*args.paths) else 1
             else:

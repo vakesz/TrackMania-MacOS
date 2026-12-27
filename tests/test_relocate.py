@@ -290,7 +290,6 @@ class SavesAreNeverLostTests(Base):
                 self.assert_old_layout()
 
     def test_a_crash_at_any_step_resumes_to_the_new_layout(self):
-        original = relocate._move
         for failing in range(self.steps):
             with self.subTest(step=failing):
                 # Each round starts from the old layout again.
@@ -298,13 +297,7 @@ class SavesAreNeverLostTests(Base):
                     self.legacy.userdata(LEGACY_IDS[0]).exists(),
                     "the previous round left no old layout",
                 )
-                dies = failing_at(original, failing + 1, Crash())
-                with (
-                    mock.patch.object(relocate, "_move", dies),
-                    mock.patch.object(relocate, "_rollback", side_effect=Crash()),
-                ):
-                    with self.assertRaises(Crash):
-                        self.migrate()
+                self.crash_at(failing + 1)
                 self.assertTrue((self.legacy.data / relocate.JOURNAL).is_file())
                 self.assert_saves_intact()
                 self.assertEqual(relocate.status(self.home)["state"], "pending")
@@ -324,21 +317,7 @@ class SavesAreNeverLostTests(Base):
         self.assert_new_layout()
 
     def test_a_resume_that_fails_again_keeps_its_record(self):
-        original = relocate._move
-        calls = []
-
-        def dies(move, created):
-            calls.append(move)
-            if len(calls) == 2:
-                raise Crash()
-            return original(move, created)
-
-        with (
-            mock.patch.object(relocate, "_move", dies),
-            mock.patch.object(relocate, "_rollback", side_effect=Crash()),
-        ):
-            with self.assertRaises(Crash):
-                self.migrate()
+        self.crash_at(2)
         with mock.patch.object(relocate, "_move", side_effect=OSError(5, "again")):
             with self.assertRaisesRegex(OSError, "stopped again"):
                 self.migrate()
@@ -349,21 +328,7 @@ class SavesAreNeverLostTests(Base):
         self.assert_new_layout()
 
     def test_a_resume_never_acts_on_a_folder_it_did_not_record(self):
-        original = relocate._move
-        calls = []
-
-        def dies(move, created):
-            calls.append(move)
-            if len(calls) == 3:
-                raise Crash()
-            return original(move, created)
-
-        with (
-            mock.patch.object(relocate, "_move", dies),
-            mock.patch.object(relocate, "_rollback", side_effect=Crash()),
-        ):
-            with self.assertRaises(Crash):
-                self.migrate()
+        self.crash_at(3)
         # Someone replaces a moved saves folder with another folder of the same name.
         journal = json.loads((self.legacy.data / relocate.JOURNAL).read_text())
         moved = next(item for item in journal["moves"][:2] if item["kind"] == "saves")
@@ -523,13 +488,7 @@ class SavesAreNeverLostTests(Base):
 
     def reset(self):
         """Back to a fresh old layout for the next subtest."""
-        import shutil
-
-        for child in list(self.home.iterdir()):
-            if child.is_dir() and not child.is_symlink():
-                shutil.rmtree(child)
-            else:
-                child.unlink()
+        self.clear_home()
         self.install_everything()
         self.before = {
             title_id: fingerprint(path) for title_id, path in self.legacy.save_trees().items()
@@ -597,20 +556,23 @@ class MigrationTests(Base):
         self.migrate()
         self.assertEqual((self.home / "Games/TMNF/notes.txt").read_text(), "mine")
         self.assertTrue((self.home / "Games/other").is_dir())
-        self.assertTrue(any("notes" in m or "Games/TMNF" in m for m in self.messages))
+        self.assertTrue(
+            any(m.startswith("Kept") and "Games/TMNF" in m for m in self.messages), self.messages
+        )
 
     def test_uninstall_leftovers_move_where_uninstall_looks(self):
         self.legacy.install("tmnf")
         root = self.legacy.root("tmnf")
-        (root / ".UserData.tmnf-removing.0123abcd/TmForever").mkdir(parents=True)
-        (root / ".UserData.tmnf-removing.0123abcd/TmForever/save").write_text("keep")
-        (root / ".prefix.tmnf-removing.89abcdef").mkdir()
+        (root / ".UserData.trackmania-mac-removing.0123abcd/TmForever").mkdir(parents=True)
+        (root / ".UserData.trackmania-mac-removing.0123abcd/TmForever/save").write_text("keep")
+        (root / ".prefix.trackmania-mac-removing.89abcdef").mkdir()
         self.migrate()
         data = self.legacy.data
         self.assertEqual(
-            (data / "saves/.tmnf.tmnf-removing.0123abcd/TmForever/save").read_text(), "keep"
+            (data / "saves/.tmnf.trackmania-mac-removing.0123abcd/TmForever/save").read_text(),
+            "keep",
         )
-        self.assertTrue((data / "games/tmnf/.prefix.tmnf-removing.89abcdef").is_dir())
+        self.assertTrue((data / "games/tmnf/.prefix.trackmania-mac-removing.89abcdef").is_dir())
 
     def test_a_prefix_that_is_not_ours_stays_but_saves_move(self):
         self.legacy.install("tmnf")
@@ -1006,14 +968,14 @@ class RemapLinksTests(Base):
         (profile / "Documents").symlink_to("/old/UserData")
         (profile / "Desktop").symlink_to("/old/userdata/Desktop")
         (profile / "Music").mkdir()
-        (profile / ".Videos.tmnf-relink.0123abcd").symlink_to("/stale")
+        (profile / ".Videos.trackmania-mac-relink.0123abcd").symlink_to("/stale")
         changed = managed_paths.remap_links(prefix, [("/old/UserData", "/new/saves")])
         self.assertEqual(sorted(path.name for path in changed), ["Desktop", "Documents"])
         self.assertEqual(os.readlink(profile / "Documents"), "/new/saves")
         self.assertEqual(os.readlink(profile / "Desktop"), "/new/saves/Desktop")
         self.assertEqual(os.readlink(prefix / "dosdevices/d:"), "/Volumes/CD")
         self.assertTrue((profile / "Music").is_dir())
-        self.assertFalse(os.path.lexists(profile / ".Videos.tmnf-relink.0123abcd"))
+        self.assertFalse(os.path.lexists(profile / ".Videos.trackmania-mac-relink.0123abcd"))
 
 
 class SnapshotReadOnlyTests(Base):
@@ -1056,12 +1018,7 @@ class SnapshotReadOnlyTests(Base):
 
     def test_interrupted(self):
         self.legacy.install("tmnf")
-        with (
-            mock.patch.object(relocate, "_rollback", side_effect=Crash()),
-            mock.patch.object(relocate, "_move", side_effect=Crash()),
-        ):
-            with self.assertRaises(Crash):
-                self.migrate()
+        self.crash_at(1)
         self.assert_read_only("pending")
 
 
@@ -1121,14 +1078,7 @@ class ShellAutoMigrationTests(Base):
     def test_a_partly_done_move_says_the_apps_may_not_work(self):
         self.legacy.install("tmnf")
         self.legacy.install("tmu")
-        original = relocate._move
-        dies = failing_at(original, 3, Crash())
-        with (
-            mock.patch.object(relocate, "_move", dies),
-            mock.patch.object(relocate, "_rollback", side_effect=Crash()),
-        ):
-            with self.assertRaises(Crash):
-                relocate.migrate(home=self.home, report=lambda line: None)
+        self.crash_at(3)
         # A moved folder goes missing: the unfinished move is blocked.
         journal = json.loads((self.legacy.data / relocate.JOURNAL).read_text())
         moved = Path(journal["moves"][0]["target"])
@@ -1182,18 +1132,13 @@ class PathsTests(Base):
         self.assertEqual(paths.icon, data / "icons/tmu.icns")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 OLD_RELEASE = r"""
 set -eu
 home="$1" apps="$2"
 support="${home}/Library/Application Support/TMNF"
 launcher="${support}/launchers/tmnf"
-package="${3:-tmnf}" cli="${4:-tmnf}" dialect="${5:-TMNF_}"
-mkdir -p "${launcher}/config" "${launcher}/src/python/${package}/app" "${launcher}/src/shell/cli"
-touch "${launcher}/.tmnf-launcher" "${launcher}/src/python/${package}/app/launch.py" "${launcher}/src/shell/cli/${cli}"
+mkdir -p "${launcher}/config" "${launcher}/src/python/tmnf/app" "${launcher}/src/shell/cli"
+touch "${launcher}/.tmnf-launcher" "${launcher}/src/python/tmnf/app/launch.py" "${launcher}/src/shell/cli/tmnf"
 printf '0.4.3\n' >"${launcher}/VERSION"
 TRACKMANIA_MAC_TITLE=tmnf TRACKMANIA_MAC_ROOT="${home}/Games/TMNF" TRACKMANIA_MAC_PREFIX="${home}/Games/TMNF/prefix"
 TRACKMANIA_MAC_USERDATA="${home}/Games/TMNF/UserData" TRACKMANIA_MAC_SUPPORT="$support"
@@ -1202,7 +1147,7 @@ TRACKMANIA_MAC_APP="${apps}/TrackMania Nations Forever.app" TRACKMANIA_MAC_SETTI
 TRACKMANIA_MAC_WINDOW_SIZE=fullscreen TRACKMANIA_MAC_AUDIO=on TRACKMANIA_MAC_X87=on TRACKMANIA_MAC_RENDERER=d9vk
 for setting in TRACKMANIA_MAC_TITLE TRACKMANIA_MAC_ROOT TRACKMANIA_MAC_PREFIX TRACKMANIA_MAC_USERDATA TRACKMANIA_MAC_SUPPORT TRACKMANIA_MAC_RUNTIME TRACKMANIA_MAC_LAUNCHER \
   TRACKMANIA_MAC_APP TRACKMANIA_MAC_SETTINGS_APP TRACKMANIA_MAC_WINDOW_SIZE TRACKMANIA_MAC_AUDIO TRACKMANIA_MAC_X87 TRACKMANIA_MAC_RENDERER; do
-  name="${dialect}${setting#TRACKMANIA_MAC_}"
+  name="TMNF_${setting#TRACKMANIA_MAC_}"
   printf 'if test -z "${%s:-}"; then export %s=%q; fi\n' "$name" "$name" "${!setting}"
 done >"${launcher}/config/installation.sh"
 for pair in "TrackMania Nations Forever.app:play:local.tmnf.game" "TrackMania Settings.app:configure:local.tmnf.settings"; do
@@ -1216,8 +1161,8 @@ for pair in "TrackMania Nations Forever.app:play:local.tmnf.game" "TrackMania Se
   {
     printf '#!/bin/bash\n'
     printf 'python_bin=%q\n' "${launcher}/python/bin/python3"
-    printf 'PYTHONPATH=%q "$python_bin" -m %s.app.launch %q %q %q\n' "${launcher}/src/python" "$package" \
-      "${launcher}/src/shell/cli/${cli}" "$action" "${home}/Library/Logs/TMNF/${action}.log"
+    printf 'PYTHONPATH=%q "$python_bin" -m %s.app.launch %q %q %q\n' "${launcher}/src/python" tmnf \
+      "${launcher}/src/shell/cli/tmnf" "$action" "${home}/Library/Logs/TMNF/${action}.log"
   } >"${contents}/MacOS/TMNF"
   chmod +x "${contents}/MacOS/TMNF"
 done
@@ -1227,9 +1172,6 @@ done
 class ShellRelinkTests(Base):
     """trackmania-mac migrate points apps and a launcher from an earlier release at the new folders."""
 
-    # The Python package, CLI and setting prefix an installed launcher carries:
-    # v0.4.x's by default.
-    LAYOUT = ("tmnf", "tmnf", "TMNF_")
     # The locale the earlier release wrote its settings in (C quotes non-ASCII as $'...').
     OLD_LOCALE: str | None = None
 
@@ -1241,7 +1183,7 @@ class ShellRelinkTests(Base):
         self.legacy.shared()
         environment = dict(os.environ, LC_ALL=self.OLD_LOCALE) if self.OLD_LOCALE else None
         subprocess.run(
-            ["/bin/bash", "-c", OLD_RELEASE, "_", str(self.home), str(self.apps), *self.LAYOUT],
+            ["/bin/bash", "-c", OLD_RELEASE, "_", str(self.home), str(self.apps)],
             check=True,
             env=environment,
         )
@@ -1267,7 +1209,7 @@ class ShellRelinkTests(Base):
     def recorded(self):
         config = self.legacy.data / "launchers/tmnf/config/installation.sh"
         script = '. "$1"; for n in "${@:2}"; do printf "%s=%s\\n" "$n" "${!n-}"; done'
-        names = [self.LAYOUT[2] + name for name in self.SETTINGS]
+        names = ["TMNF_" + name for name in self.SETTINGS]
         result = subprocess.run(
             ["/usr/bin/env", "-i", "/bin/bash", "-c", script, "_", str(config), *names],
             capture_output=True,
@@ -1283,58 +1225,47 @@ class ShellRelinkTests(Base):
         self.assertEqual(
             self.recorded(),
             {
-                self.LAYOUT[2] + "ROOT": str(data / "games/tmnf"),
-                self.LAYOUT[2] + "PREFIX": str(data / "games/tmnf/prefix"),
-                self.LAYOUT[2] + "USERDATA": str(data / "saves/tmnf"),
-                self.LAYOUT[2] + "SUPPORT": str(data),
-                self.LAYOUT[2] + "RUNTIME": str(data / "runtime/0.4.3"),
-                self.LAYOUT[2] + "LAUNCHER": str(data / "launchers/tmnf"),
-                self.LAYOUT[2] + "APP": str(self.apps / "TrackMania Nations Forever.app"),
-                self.LAYOUT[2] + "WINDOW_SIZE": "fullscreen",
-                self.LAYOUT[2] + "CACHE": str(data / "cache"),
+                "TMNF_ROOT": str(data / "games/tmnf"),
+                "TMNF_PREFIX": str(data / "games/tmnf/prefix"),
+                "TMNF_USERDATA": str(data / "saves/tmnf"),
+                "TMNF_SUPPORT": str(data),
+                "TMNF_RUNTIME": str(data / "runtime/0.4.3"),
+                "TMNF_LAUNCHER": str(data / "launchers/tmnf"),
+                "TMNF_APP": str(self.apps / "TrackMania Nations Forever.app"),
+                "TMNF_WINDOW_SIZE": "fullscreen",
+                "TMNF_CACHE": str(data / "cache"),
             },
         )
         # The Settings app of the earlier release is removed: the hub opens the launcher now.
         self.assertFalse(os.path.lexists(self.apps / "TrackMania Settings.app"))
-        for name, log in (("TrackMania Nations Forever.app", "play.log"),):
-            contents = self.apps / name / "Contents"
-            # The executable is renamed and the plist names it; the old one is gone.
-            wrapper = (contents / "MacOS" / markers.WRAPPER_EXECUTABLE).read_text()
-            self.assertFalse(os.path.lexists(contents / "MacOS" / legacy.WRAPPER_EXECUTABLE))
-            self.assertIn(
-                f"<string>{markers.WRAPPER_EXECUTABLE}</string>",
-                (contents / "Info.plist").read_text(),
-            )
-            self.assertIn(quoted(str(data / "launchers/tmnf/python/bin/python3")), wrapper)
-            self.assertIn(quoted(str(data / "logs" / log)), wrapper)
-            self.assertNotIn("Application Support", wrapper)
-            self.assertNotIn("Library/Logs", wrapper)
-            self.assertEqual((contents / "Resources/AppIcon.icns").read_text(), "icon")
-            package, cli, _dialect = self.LAYOUT
-            # The launcher keeps its own code until Update: its own module and CLI.
-            self.assertIn(f"-m {package}.app.launch ", wrapper)
-            self.assertIn(quoted(str(data / "launchers/tmnf/src/shell/cli" / cli)), wrapper)
-            self.assertIn("<string>0.4.3</string>", (contents / "Info.plist").read_text())
-            # Converted at the relink: this release's bundle identifier and marker only.
-            wanted = TITLES["tmnf"].bundle_id_game
-            self.assertIn(f"<string>{wanted}</string>", (contents / "Info.plist").read_text())
-            self.assertTrue((contents / markers.APP).is_file())
-            self.assertFalse(os.path.lexists(contents / legacy.MARKERS["APP"]))
+        contents = self.apps / "TrackMania Nations Forever.app/Contents"
+        # The executable is renamed and the plist names it; the old one is gone.
+        wrapper = (contents / "MacOS" / markers.WRAPPER_EXECUTABLE).read_text()
+        self.assertFalse(os.path.lexists(contents / "MacOS" / legacy.WRAPPER_EXECUTABLE))
+        self.assertIn(
+            f"<string>{markers.WRAPPER_EXECUTABLE}</string>",
+            (contents / "Info.plist").read_text(),
+        )
+        self.assertIn(quoted(str(data / "launchers/tmnf/python/bin/python3")), wrapper)
+        self.assertIn(quoted(str(data / "logs/play.log")), wrapper)
+        self.assertNotIn("Application Support", wrapper)
+        self.assertNotIn("Library/Logs", wrapper)
+        self.assertEqual((contents / "Resources/AppIcon.icns").read_text(), "icon")
+        # The launcher keeps its own code until Update: its own module and CLI.
+        self.assertIn("-m tmnf.app.launch ", wrapper)
+        self.assertIn(quoted(str(data / "launchers/tmnf/src/shell/cli/tmnf")), wrapper)
+        self.assertIn("<string>0.4.3</string>", (contents / "Info.plist").read_text())
+        # Converted at the relink: this release's bundle identifier and marker only.
+        wanted = TITLES["tmnf"].bundle_id_game
+        self.assertIn(f"<string>{wanted}</string>", (contents / "Info.plist").read_text())
+        self.assertTrue((contents / markers.APP).is_file())
+        self.assertFalse(os.path.lexists(contents / legacy.MARKERS["APP"]))
         # A second run has nothing left to do.
         self.assertEqual(relocate.status(self.home)["state"], "none")
 
     def test_an_interrupted_marker_conversion_leaves_the_app_ours(self):
         # The relink stops right after writing the new marker, before removing the old.
-        fake = self.home / "fake-bin"
-        fake.mkdir()
-        (fake / "rm").write_text(
-            '#!/bin/bash\nfor a in "$@"; do case "$a" in */{}) exit 1 ;; esac; done\n'
-            'exec /bin/rm "$@"\n'.format(legacy.MARKERS["APP"])
-        )
-        (fake / "rm").chmod(0o755)
-        result = self.run_migrate(path=f"{fake}:/usr/bin:/bin")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        contents = self.apps / "TrackMania Nations Forever.app/Contents"
+        contents = self.interrupted("rm", legacy.MARKERS["APP"])
         self.assertTrue((contents / markers.APP).is_file())
         self.assertTrue((contents / legacy.MARKERS["APP"]).is_file())
         app = self.apps / "TrackMania Nations Forever.app"
@@ -1402,25 +1333,6 @@ class ShellRelinkTests(Base):
         self.assertEqual(wrapper.read_text(), "#!/bin/bash\npython_bin=/elsewhere/python3\n")
         self.assertIn("uses another launcher", result.stderr)
 
-
-class RelinkVariant:
-    """Mixin for ShellRelinkTests variants: only what depends on the home spelling or the launcher layout runs again.
-
-    A variant inherits every ShellRelinkTests case; this mixin comes first. The ones set to None below do
-    not read the home folder's spelling, the old locale or the LAYOUT: a launcher
-    that points elsewhere, the two interrupted-relink orders and the marker
-    conversion behave the same in every variant, so the base class covers them.
-    What stays is the recorded config (quoted by the old locale, named by the
-    layout) and the renamed wrappers (paths with spaces and non-ASCII names).
-    """
-
-    test_a_wrapper_using_another_launcher_is_left_alone = None  # type: ignore[assignment]
-    test_an_interrupted_marker_conversion_leaves_the_app_ours = None  # type: ignore[assignment]
-    test_stopped_before_the_plist_is_replaced_the_old_executable_still_runs = None  # type: ignore[assignment]
-    test_stopped_before_the_old_executable_is_removed_the_new_one_runs = None  # type: ignore[assignment]
-
-
-class InjectedSettingsTests(RelinkVariant, ShellRelinkTests):
     def test_a_setting_line_carrying_a_command_is_never_run(self):
         config = self.legacy.support / "launchers/tmnf/config/installation.sh"
         marker = self.home / "injected"
@@ -1435,8 +1347,16 @@ class InjectedSettingsTests(RelinkVariant, ShellRelinkTests):
         self.assertEqual(moved.read_text(), before)
         self.assertIn("not in the expected form", result.stderr)
 
-    test_launcher_config_and_wrappers_follow_the_move = None  # type: ignore[assignment]
-    test_renamed_wrappers_are_relinked_at_their_names = None  # type: ignore[assignment]
+
+class RelinkVariant:
+    """Mixin for ShellRelinkTests variants; it comes first. The cases set to None do not
+    depend on the home folder's spelling or the old locale."""
+
+    test_a_wrapper_using_another_launcher_is_left_alone = None  # type: ignore[assignment]
+    test_an_interrupted_marker_conversion_leaves_the_app_ours = None  # type: ignore[assignment]
+    test_stopped_before_the_plist_is_replaced_the_old_executable_still_runs = None  # type: ignore[assignment]
+    test_stopped_before_the_old_executable_is_removed_the_new_one_runs = None  # type: ignore[assignment]
+    test_a_setting_line_carrying_a_command_is_never_run = None  # type: ignore[assignment]
 
 
 class NonAsciiHomeRelinkTests(RelinkVariant, ShellRelinkTests):
@@ -1444,12 +1364,6 @@ class NonAsciiHomeRelinkTests(RelinkVariant, ShellRelinkTests):
 
     HOME_NAME = "zo\u00eb caf\u00e9"
     OLD_LOCALE = "C"
-
-
-class NewLayoutRelinkTests(RelinkVariant, ShellRelinkTests):
-    """A launcher that already carries this release's package and CLI."""
-
-    LAYOUT = ("trackmania_mac", CLI.name, "TRACKMANIA_MAC_")
 
 
 class Upstream:
@@ -1788,10 +1702,7 @@ class PortTests(Base):
                 self.reset()
 
     def reset(self):
-        import shutil
-
-        for child in list(self.home.iterdir()):
-            shutil.rmtree(child)
+        self.clear_home()
         self.port.install()
         self.prefix_identity = relocate._identity(self.port.prefix)
 

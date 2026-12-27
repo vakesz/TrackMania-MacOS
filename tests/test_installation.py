@@ -347,14 +347,13 @@ elif args and Path(args[0]).name == 'trackmania-mac-session.exe':
         self.assertFalse((self.prefix / ".trackmania-mac-prefix").exists())
         self.assertFalse(self.log.exists())
 
-    def test_marker_requires_known_identity_or_legacy_layout(self):
+    def test_marker_requires_known_identity(self):
         self.prefix.mkdir(parents=True)
         marker = self.prefix / ".trackmania-mac-prefix"
         marker.write_text("")
+        (self.prefix / "system.reg").touch()
         with self.assertRaises(ValueError):
             check_prefix(str(self.prefix))
-        (self.prefix / "system.reg").touch()
-        check_prefix(str(self.prefix))
         marker.write_text("another-game:1\n")
         with self.assertRaises(ValueError):
             check_prefix(str(self.prefix))
@@ -1476,14 +1475,6 @@ install_directx_runtime"""
         with self.assertRaisesRegex(ValueError, "back up your saves manually"):
             check_uninstall(self.prefix, self.home / "userdata")
         self.assertEqual(keep.read_text(), "keep")
-        (self.prefix / "user.reg").rmdir()
-        self.write_user_reg(shell='"C:\\\\Saves')
-        result = self.shell(
-            'PYTHONPATH=src/python python3 -m trackmania_mac.guard.managed_paths uninstall "$TRACKMANIA_MAC_PREFIX" "$HOME/userdata"'
-        )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("back up your saves manually", result.stderr)
-        self.assertEqual(result.stdout, "")
 
     def test_save_checks_fail_closed_for_broken_and_cyclic_links(self):
         documents = self.documents_fixture()
@@ -1733,19 +1724,14 @@ raise SystemExit(int(os.environ.get('BOOT_EXIT', '0')))
         self.assertFalse((self.home / "userdata").exists())
         self.assertEqual((documents / "replay").read_text(), "keep")
 
-    def test_uninstall_cli_requires_owned_disjoint_paths(self):
+    def test_uninstall_requires_owned_disjoint_paths(self):
         self.prefix.mkdir(parents=True)
         with self.assertRaises(ValueError):
             check_uninstall(self.prefix, self.home / "userdata")
         (self.prefix / ".trackmania-mac-prefix").write_text("tmnf:1\n")
         with self.assertRaises(ValueError):
             check_uninstall(self.prefix, self.prefix / "userdata")
-        result = self.shell(
-            'PYTHONPATH=src/python python3 -m trackmania_mac.guard.managed_paths uninstall "$TRACKMANIA_MAC_PREFIX" "$HOME/userdata"'
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), str(self.prefix))
-        self.assertEqual(result.stderr, "")
+        self.assertEqual(check_uninstall(self.prefix, self.home / "userdata"), self.prefix)
 
     def test_nonempty_documents_preflight_does_not_change_other_profiles(self):
         empty = self.documents_fixture("first")

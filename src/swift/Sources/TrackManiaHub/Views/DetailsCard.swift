@@ -5,8 +5,8 @@ struct DetailsCard: View {
     @ObservedObject var model: HubViewModel
 
     var body: some View {
-        let location = title.installLocationPath
-        let exists = location.map { FileManager.default.fileExists(atPath: $0) } ?? false
+        let found = title.finderPath()
+        let location = found ?? title.installLocationPath
         HubSection("Details") {
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: HubSpacing.medium,
                  verticalSpacing: HubSpacing.xSmall) {
@@ -22,8 +22,8 @@ struct DetailsCard: View {
                         HStack {
                             Text((location as NSString).abbreviatingWithTildeInPath)
                                 .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
-                            if exists {
-                                Button("Show in Finder") { model.reveal(path: location) }
+                            if let found {
+                                Button("Show in Finder") { model.reveal(path: found) }
                                     .buttonStyle(.link)
                             }
                         }

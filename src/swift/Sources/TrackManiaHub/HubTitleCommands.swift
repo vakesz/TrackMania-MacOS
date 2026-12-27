@@ -133,7 +133,7 @@ extension HubViewModel {
     }
 
     func menu(for title: HubTitle) -> TitleMenu {
-        title.menu(locationExists: title.installLocationPath.map { FileManager.default.fileExists(atPath: $0) } ?? false)
+        title.menu(locationExists: title.finderPath() != nil)
     }
 
     /// Whether a command can run now. Every surface uses this, so they agree.
@@ -161,7 +161,7 @@ extension HubViewModel {
     }
 
     func isEnabled(_ command: TitleCommand, for title: HubTitle) -> Bool {
-        Self.isEnabled(command, for: title, busy: runningAction != nil || migrating || snapshot?.migration?.waiting == true,
+        Self.isEnabled(command, for: title, busy: isBusy,
                        pendingOpens: pendingOpens, logsAvailable: canOpenLogs)
     }
 
@@ -183,7 +183,7 @@ extension HubViewModel {
         case .openLauncher, .registerKey:
             openLauncher(for: title)
         case .showInFinder:
-            if let path = title.installLocationPath { reveal(path: path) }
+            if let path = title.finderPath() { reveal(path: path) }
         case .openLogsFolder:
             openLogsFolder()
         case .renameApps:

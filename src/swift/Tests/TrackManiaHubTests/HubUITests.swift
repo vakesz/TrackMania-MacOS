@@ -96,6 +96,19 @@ final class HubUITests: XCTestCase {
         XCTAssertEqual(title.installLocationPath, "/g")
     }
 
+    func testFinderPathFallsBackToPrefix() {
+        let title = HubTitle(id: "x", name: "X", locations: HubLocations(root: "/r", prefix: "/p", gameDir: "/g"))
+        XCTAssertEqual(title.finderPath { _ in true }, "/g")
+        XCTAssertEqual(title.finderPath { $0 != "/g" }, "/p")
+        XCTAssertNil(title.finderPath { _ in false })
+    }
+
+    func testRowLabelSaysNeedsAttentionOnce() {
+        let row = TitleListRow(title: HubTitle(id: "x", name: "X", status: .supported, error: "bad"),
+                               showsSupportChip: false)
+        XCTAssertEqual(row.accessibilityLabel, "X, Needs attention")
+    }
+
     func testOldBackendLeavesNewFieldsAbsent() throws {
         let snapshot = try HubBackend.decodeSnapshot(Data(#"{"schema":3,"titles":[{"id":"x","name":"X"}]}"#.utf8))
         let title = try XCTUnwrap(snapshot.titles.first)

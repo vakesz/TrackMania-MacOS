@@ -783,6 +783,11 @@ extension HubTitle {
     var installLocationPath: String? {
         locations?.gameDir ?? locations?.prefix ?? locations?.root
     }
+
+    /// The first reported location that exists, for Show in Finder.
+    func finderPath(exists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) -> String? {
+        [locations?.gameDir, locations?.prefix, locations?.root].compactMap(\.self).first(where: exists)
+    }
 }
 
 struct SidebarSections {

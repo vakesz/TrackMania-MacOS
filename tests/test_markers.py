@@ -65,6 +65,15 @@ class PrefixMarkerTests(unittest.TestCase):
             managed_paths.adopt_prefix_markers(self.prefix, title=TITLE.id)
         self.assertFalse(state._prefix_ready(TITLE, self.prefix).ready)
 
+    def test_a_changed_component_choice_wins_over_the_earlier_name(self):
+        (self.prefix / legacy.MARKERS["OPENAL"]).write_text("soft\n")
+        managed_paths.adopt_prefix_markers(self.prefix, title=TITLE.id)
+        # As openal.sh and directx.sh do: only this release's name is written.
+        for key, text in (("OPENAL", "creative\n"), ("DIRECTX", "new digest\n")):
+            (self.prefix / getattr(markers, key)).write_text(text)
+            self.assertEqual(managed_paths.adopt_prefix_markers(self.prefix, title=TITLE.id), [])
+            self.assertEqual(managed_paths.read_marker(self.prefix, key), text)
+
     def test_a_symlink_under_either_name_is_refused(self):
         for name in (markers.PREFIX, legacy.MARKERS["PREFIX"]):
             with self.subTest(name=name):

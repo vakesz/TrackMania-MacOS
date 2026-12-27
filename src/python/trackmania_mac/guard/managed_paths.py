@@ -142,12 +142,17 @@ def _marker_names(key):
     return getattr(markers, key), legacy.MARKERS[key]
 
 
+# Markers that record an applied component, not whose folder it is. Only this
+# release's name is written when the choice changes, so it wins over the earlier one.
+VALUE_MARKERS = ("DIRECTX", "OPENAL")
+
+
 def read_marker(folder, key):
     """Text of marker KEY in FOLDER, under this release's name or an earlier one.
 
     None when neither exists. A symlink or non-file under either name, or both
-    names holding different text, raise ValueError: whose folder it is would
-    then be uncertain, so nothing may treat it as ours.
+    names of an ownership marker holding different text, raise ValueError: whose
+    folder it is would then be uncertain, so nothing may treat it as ours.
     """
     texts = []
     for name in _marker_names(key):
@@ -158,7 +163,7 @@ def read_marker(folder, key):
             texts.append(path.read_text())
         elif os.path.lexists(path):
             raise ValueError(f"Marker {path} is not a file")
-    if len(texts) == 2 and texts[0].strip() != texts[1].strip():
+    if key not in VALUE_MARKERS and len(texts) == 2 and texts[0].strip() != texts[1].strip():
         raise ValueError(
             "The markers {} and {} in {} disagree; whose folder it is is uncertain".format(
                 *_marker_names(key), folder
@@ -171,19 +176,13 @@ def marker_present(folder, key):
     return any(os.path.lexists(Path(folder) / name) for name in _marker_names(key))
 
 
-def adopt_marker(folder, key):
-    """Give FOLDER this release's marker KEY when only an earlier release's exists.
+def write_marker(folder, key, text):
+    """Write this release's marker KEY into FOLDER, whole or not at all.
 
-    The new file is written beside it and renamed into place without replacing
-    anything; the earlier one stays, so the folder is ours at every instant. A
-    run stopped halfway leaves the earlier marker and a temporary file, and the
-    next run finishes. Returns True when it wrote the new marker.
+    The file is written beside it and renamed into place without replacing
+    anything. Returns False when the marker exists already.
     """
-    folder = Path(folder)
     new = folder / _marker_names(key)[0]
-    text = read_marker(folder, key)
-    if text is None or os.path.lexists(new):
-        return False
     temporary = folder / ".{}.{}".format(new.name.lstrip("."), os.urandom(4).hex())
     with open(temporary, "x", encoding="utf-8") as stream:
         stream.write(text)
@@ -195,6 +194,20 @@ def adopt_marker(folder, key):
         temporary.unlink()
         return False
     return True
+
+
+def adopt_marker(folder, key):
+    """Give FOLDER this release's marker KEY when only an earlier release's exists.
+
+    The earlier one stays, so the folder is ours at every instant. A run stopped
+    halfway leaves the earlier marker and a temporary file, and the next run
+    finishes. Returns True when it wrote the new marker.
+    """
+    folder = Path(folder)
+    text = read_marker(folder, key)
+    if text is None or os.path.lexists(folder / _marker_names(key)[0]):
+        return False
+    return write_marker(folder, key, text)
 
 
 # Prefix markers an earlier release's launcher reads: adopted, never removed.

@@ -839,10 +839,6 @@ class LayeredInstall(unittest.TestCase):
         self.assertNotIn("verify", [step.split(" ", 1)[0] for step in steps])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class FinishPending(unittest.TestCase):
     def test_a_missing_executable_is_not_pending_and_asks_nothing(self):
         with tempfile.TemporaryDirectory(prefix="trackmania-mac-pending-") as home:
@@ -895,3 +891,7 @@ class UpdateStages(unittest.TestCase):
         result = self.run_update(pending=False)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.splitlines()[-1], "install reinstall=1")
+
+
+if __name__ == "__main__":
+    unittest.main()

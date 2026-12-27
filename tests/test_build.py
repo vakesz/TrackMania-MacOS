@@ -1721,7 +1721,7 @@ class BuildShellTests(unittest.TestCase):
                 self.assertNotIn("forbidden bootstrap", result.stderr)
                 self.assertTrue(self.complete.exists())
 
-    def test_session_bootstrap_only_requires_python_and_mingw(self):
+    def test_helper_bootstrap_only_requires_python_and_mingw(self):
         (self.bin / "uname").write_text(
             '#!/bin/bash\ncase "$1" in -s) echo Darwin;; -m) echo arm64;; esac\n'
         )
@@ -1734,7 +1734,12 @@ class BuildShellTests(unittest.TestCase):
             '  *) echo "unexpected dependency: $*" >&2; exit 91;;\n'
             "esac\n"
         )
-        for args in (("--only", "session"), ("--only=session",)):
+        for args in (
+            ("--only", "session"),
+            ("--only=session",),
+            ("--only", "connect-idle"),
+            ("--only=connect-idle",),
+        ):
             with self.subTest(args=args):
                 result = self.run_wrapper(*args)
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -1751,7 +1756,7 @@ class BuildShellTests(unittest.TestCase):
                 "--prefix",
                 "--prefix python@3.14",
             ]
-            * 2,
+            * 4,
         )
 
     def test_bootstrap_failure_does_not_mutate_completion_outside_lock(self):

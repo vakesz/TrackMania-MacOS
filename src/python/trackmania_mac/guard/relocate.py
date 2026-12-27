@@ -1093,11 +1093,8 @@ def _finish_port(
 ) -> None:
     """After a port's prefix moved: carry its saves over, then delete what its project left.
 
-    Only what that project writes is deleted, and a folder only when every top-level
-    name in it is one the project puts there: runtime/<version> (with bin/wine) and
-    runtime/<version>.partial hold only its runtime's names, launcher and
-    launcher.partial only its launcher's (config/ only its dxvk.conf), and the
-    cache's source-v<version> only its repository's. ~/Games itself is never removed.
+    A folder is deleted only when every top-level name in it is one that project
+    writes (legacy.PORT_*); anything else is kept and reported, and ~/Games always stays.
 
     Best effort: each step that fails is reported and the next one still runs.
     Every step can run again, for a move resumed after a crash.
@@ -1321,7 +1318,6 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("pending", help="exit 0 when files of an earlier release are left, 3 if not")
-    sub.add_parser("status", help="print the hub's migration object as JSON")
     sub.add_parser("advice", help="what the CLI says when the move did not finish")
     run = sub.add_parser("run", help="move everything; RELINK runs once per title")
     run.add_argument("relink", nargs=argparse.REMAINDER)
@@ -1329,9 +1325,6 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "pending":
             return 0 if status()["state"] != "none" else NOTHING_TO_MOVE
-        if args.command == "status":
-            print(json.dumps(status(), sort_keys=True))
-            return 0
         if args.command == "advice":
             print(advice(status()))
             return 0

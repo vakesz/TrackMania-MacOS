@@ -13,7 +13,7 @@ from trackmania_mac.guard import operation_guard as guard
 from trackmania_mac.hub import registry
 from trackmania_mac.install import version as project_version
 from hang_guard import SUBPROCESS_TIMEOUT
-from helpers import wait_for
+from helpers import make_app, wait_for
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -142,17 +142,6 @@ class AppInstallTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(self.snapshot(), self.before)
 
-    def earlier_settings_app(self, identifier="local.trackmania-mac.settings", marker=True):
-        """The Settings app an earlier release installed beside the Game app."""
-        contents = self.settings / "Contents"
-        (contents / "MacOS").mkdir(parents=True)
-        (contents / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": identifier}))
-        (contents / "MacOS/TrackManiaMac").write_text("#!/bin/bash\n")
-        (contents / "MacOS/TrackManiaMac").chmod(0o755)
-        if marker:
-            (contents / ".trackmania-mac-app").touch()
-        return self.settings
-
     def test_only_the_game_app_is_installed(self):
         self.assertEqual(sorted(path.name for path in self.app.parent.iterdir()), ["Game.app"])
         config = (self.launcher / "config/installation.sh").read_text()
@@ -165,7 +154,7 @@ class AppInstallTests(unittest.TestCase):
         # Both the identifier of the last release and the one before the rename.
         for identifier in nations["tmnf"].legacy_bundle_ids_settings:
             with self.subTest(identifier=identifier):
-                self.earlier_settings_app(identifier)
+                make_app(self.settings, identifier)
                 result = self.run_app()
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertFalse(os.path.lexists(self.settings))
@@ -178,7 +167,7 @@ class AppInstallTests(unittest.TestCase):
             ("local.trackmania-mac.settings", False),
         ):
             with self.subTest(identifier=identifier, marker=marker):
-                self.earlier_settings_app(identifier, marker)
+                make_app(self.settings, identifier, marker)
                 result = self.run_app()
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertTrue(self.settings.is_dir())
@@ -543,22 +532,11 @@ class AppRenameTests(unittest.TestCase):
                 return line[len(prefix) : -len("; fi")]
         return None
 
-    def earlier_settings_app(self):
-        """The Settings app an earlier release installed, still at the registry name."""
-        contents = self.settings / "Contents"
-        (contents / "MacOS").mkdir(parents=True)
-        (contents / "Info.plist").write_bytes(
-            plistlib.dumps({"CFBundleIdentifier": "local.trackmania-mac.tmu.settings"})
-        )
-        (contents / "MacOS/TrackManiaMac").write_text("#!/bin/bash\n")
-        (contents / "MacOS/TrackManiaMac").chmod(0o755)
-        (contents / ".trackmania-mac-app").touch()
-
     def test_rename_keeps_the_bundle_survives_a_reinstall_and_uninstalls(self):
         inode = os.stat(self.game).st_ino
         (self.game / "keep").write_text("game")
         # The Settings app of an earlier release goes first; it would keep its old name.
-        self.earlier_settings_app()
+        make_app(self.settings, "local.trackmania-mac.tmu.settings")
         result = self.cli("rename-apps", "TMU")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Renamed the app to TMU.", result.stdout)

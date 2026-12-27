@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import argparse
 import os
-import secrets
 import shlex
 import sys
 import typing
@@ -28,6 +27,7 @@ from pathlib import Path
 from trackmania_mac.app import names
 from trackmania_mac.hub import paths as hub_paths
 from trackmania_mac.hub import registry
+from trackmania_mac.install import pe_flags
 
 from . import managed_paths
 from . import uninstall
@@ -36,13 +36,6 @@ from . import uninstall
 class Result(typing.NamedTuple):
     game: Path
     changed: bool
-
-
-def _same(left: Path, right: Path) -> bool:
-    try:
-        return os.path.samefile(left, right)
-    except OSError:
-        return False
 
 
 def _taken(title: registry.Title, titles: typing.Sequence[registry.Title]) -> dict[str, str]:
@@ -61,7 +54,7 @@ def _move(source: Path, target: Path) -> None:
     """Rename SOURCE to TARGET without ever replacing anything; a target that is
     SOURCE itself (a change of case on APFS) is the one exception."""
     if os.path.lexists(target):
-        if not _same(source, target):
+        if not uninstall._same(source, target):
             raise FileExistsError(f"{target} already exists")
         os.rename(source, target)
     else:
@@ -78,20 +71,7 @@ def _write_name(root: Path, base: str | None) -> None:
             pass
         return
     root.mkdir(parents=True, exist_ok=True)
-    temporary = root / f".{names.FILE}.{secrets.token_hex(4)}"
-    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
-    try:
-        with os.fdopen(descriptor, "wb") as stream:
-            stream.write((base + "\n").encode("utf-8"))
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, path)
-    except BaseException:
-        try:
-            os.unlink(temporary)
-        except OSError:
-            pass
-        raise
+    pe_flags.replace(path, (base + "\n").encode("utf-8"), 0o644)
 
 
 def rename(root: str, game_app: str, name: str | None) -> Result:
@@ -117,9 +97,8 @@ def rename(root: str, game_app: str, name: str | None) -> Result:
     other = _taken(title, titles).get(names.key(target.name))
     if other is not None:
         raise ValueError(f"{other} uses the name {target.name}. Choose another name.")
-    if game.name != target.name and os.path.lexists(target) and not _same(game, target):
+    if game.name != target.name and os.path.lexists(target) and not uninstall._same(game, target):
         raise ValueError(f"{target} already exists. Choose another name.")
-    managed_paths.check_layout([str(target)], apps=True)
 
     current = names.effective(title, root_path)
     recorded = current.base if current.custom else None

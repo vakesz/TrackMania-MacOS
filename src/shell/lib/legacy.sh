@@ -48,6 +48,5 @@ readonly LEGACY_APP_MARKER=.tmnf-app
 readonly LEGACY_FIRST_APP_MARKER=.mactmnf-app
 readonly LEGACY_FIRST_WRAPPER_EXECUTABLE=MacTMNF
 readonly LEGACY_LAUNCHER_MARKER=.tmnf-launcher
-readonly LEGACY_LAUNCHER_APP_ID=local.tmnf.launcher
 # The app wrappers' executable (CFBundleExecutable) before this release.
 readonly LEGACY_WRAPPER_EXECUTABLE=TMNF

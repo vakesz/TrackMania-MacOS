@@ -14,8 +14,7 @@ readonly APP_MARKER=.trackmania-mac-app
 readonly WRAPPER_EXECUTABLE=TrackManiaMac
 # Settings an installed launcher records in config/installation.sh, in order.
 readonly LAUNCHER_SETTINGS=(TRACKMANIA_MAC_TITLE TRACKMANIA_MAC_ROOT TRACKMANIA_MAC_PREFIX TRACKMANIA_MAC_USERDATA TRACKMANIA_MAC_SUPPORT TRACKMANIA_MAC_RUNTIME
-  TRACKMANIA_MAC_LAUNCHER TRACKMANIA_MAC_APP TRACKMANIA_MAC_WINDOW_SIZE TRACKMANIA_MAC_AUDIO TRACKMANIA_MAC_X87 TRACKMANIA_MAC_RENDERER
-  TRACKMANIA_MAC_RESOLUTION TRACKMANIA_MAC_FRAME_RATE)
+  TRACKMANIA_MAC_LAUNCHER TRACKMANIA_MAC_APP "${TRACKMANIA_MAC_LAUNCH_SETTINGS[@]}")
 
 # publish_file TEMP DEST — atomic rename of a file staged next to DEST.
 publish_file() {
@@ -48,11 +47,7 @@ check_app_target() {
   done
   if test -e "$path" && ! has_marker "$contents" "$APP_MARKER" "$LEGACY_APP_MARKER" \
     && test ! -f "${contents}/${LEGACY_FIRST_APP_MARKER}"; then
-    # Recognize the previous TMNF launcher when upgrading.
-    if ! test -f "${contents}/Info.plist" || ! /usr/libexec/PlistBuddy \
-      -c 'Print CFBundleIdentifier' "${contents}/Info.plist" 2>/dev/null | grep -Fxq "$LEGACY_LAUNCHER_APP_ID"; then
-      die "An unrelated app already exists: $path"
-    fi
+    die "An unrelated app already exists: $path"
   fi
 }
 
@@ -82,8 +77,6 @@ write_app() {
   # Info.plist naming it, then the old executable goes. Stopped anywhere, the plist
   # names an executable that exists.
   tmp="$(mktemp "${contents}/MacOS/.${WRAPPER_EXECUTABLE}.XXXXXX")" || die "Cannot stage the app executable."
-  # tmnf keeps play.log/configure.log; other titles get their own so a second title's app
-  # neither waits on the first's log lock nor mixes output with it.
   local log_name
   log_name="$(title_log_name "$TRACKMANIA_MAC_TITLE" "$action")"
   # shellcheck disable=SC2016 # Generate shell variables for the app's later invocation.
@@ -159,7 +152,7 @@ keep_launcher_python() {
   test ! -x "${staging}/python/bin/python3" || return 0
   test -d "${live}/python" && test ! -L "${live}/python" && test -x "${live}/python/bin/python3" || return 0
   has_marker "$live" "$LAUNCHER_MARKER" "$LEGACY_LAUNCHER_MARKER" || return 0
-  if ! "${live}/python/bin/python3" -c 'import sys; sys.exit(sys.version_info < (3, 12))' >/dev/null 2>&1; then
+  if ! python_meets_minimum "${live}/python/bin/python3"; then
     warn "The launcher's bundled Python is older than 3.12, so it is not kept."
     return 0
   fi
@@ -230,29 +223,12 @@ install_app() {
     if test -e "$TRACKMANIA_MAC_LAUNCHER"; then
       has_marker "$TRACKMANIA_MAC_LAUNCHER" "$LAUNCHER_MARKER" "$LEGACY_LAUNCHER_MARKER" \
         || die "Refusing to replace an unmanaged launcher directory."
-      # Swap atomically: the old launcher stays roll-backable until the new
-      # one is fully in place, so a failed move never leaves the machine
-      # without an installed launcher.
-      sweep_stale "$(dirname "$TRACKMANIA_MAC_LAUNCHER")" '.launcher-previous.*'
-      previous="$(mktemp -d "$(dirname "$TRACKMANIA_MAC_LAUNCHER")/.launcher-previous.XXXXXX")"
-      mv "$TRACKMANIA_MAC_LAUNCHER" "$previous/launcher"
     fi
-    if ! mv "$staging" "$TRACKMANIA_MAC_LAUNCHER"; then
-      if test -n "${previous:-}" && test -d "$previous/launcher"; then
-        mv "$previous/launcher" "$TRACKMANIA_MAC_LAUNCHER"
-        rm -rf -- "$previous"
-        die "Cannot install the launcher support directory."
-      fi
-      rm -rf -- "$TRACKMANIA_MAC_LAUNCHER"
-      die "Cannot install the launcher support directory."
-    fi
-    rm -rf -- "${previous:-/nonexistent}"
+    swap_dir "$staging" "$TRACKMANIA_MAC_LAUNCHER" .launcher-previous "Cannot install the launcher support directory."
   )
   game_name="$(basename "$TRACKMANIA_MAC_APP" .app)"
   # The bundle identifier lives in the title registry (via trackmania_mac_load_title).
   game_id="$TRACKMANIA_MAC_TITLE_BUNDLE_ID_GAME"
-  test -n "$game_id" \
-    || die "Title $TRACKMANIA_MAC_TITLE has no bundle identifier in ${TRACKMANIA_MAC_TITLES_DIR}/${TRACKMANIA_MAC_TITLE}.json"
   app_icon="$(resolve_app_icon)"
   # The temporary icon goes when the subshell ends, even if write_app dies.
   (
@@ -459,56 +435,30 @@ update_launcher_config() {
   publish_file "$tmp" "$file"
 }
 
-# relink_launcher_config FILE — rewrite the recorded paths that moved. Every line
-# must be blank, a comment, or a setting exactly as install_app writes it, with a
-# value that is one %q word; the value is decoded, never run. Anything else and
-# the launcher is left alone for a reinstall (status 1).
+# relink_launcher_config FILE — rewrite the recorded paths that moved. A file
+# launcher_config_settings does not accept, or one that names no title, is left
+# alone for a reinstall (status 1).
 relink_launcher_config() {
-  local file="$1" line name value mapped kind key extra tmp changed=0 dialect=""
-  local recorded=" "
+  local file="$1" settings dialect name value mapped kind key
+  local -a changes=()
   test -f "$file" && test ! -L "$file" || return 0
-  tmp="$(mktemp "$(dirname "$file")/.installation.XXXXXX")" || die "Cannot stage $file"
-  # shellcheck disable=SC2094 # $tmp is a new file beside $file, published afterwards.
-  while IFS= read -r line || test -n "$line"; do
-    case "$line" in
-      ''|'#'*)
-        printf '%s\n' "$line"
-        continue
-        ;;
-    esac
-    if ! [[ "$line" =~ $LAUNCHER_SETTING_LINE ]] || test "${BASH_REMATCH[1]}" != "${BASH_REMATCH[2]}" \
-      || ! value="$(shell_word_value "${BASH_REMATCH[3]}")"; then
-      rm -f "$tmp"
-      warn "Leaving the launcher in $(dirname "$(dirname "$file")") unchanged: its settings are not in the expected form. Reinstall the apps from the hub."
-      return 1
-    fi
-    name="${BASH_REMATCH[1]}"
-    recorded="${recorded}${name} "
-    case "$name" in *_TITLE) dialect="${name%TITLE}" ;; esac
-    mapped="$(relocated_path "$value")"
-    if test "$mapped" != "$value"; then
-      changed=1
-      # shellcheck disable=SC2016 # This text executes later, in the installed launcher.
-      printf 'if test -z "${%s:-}"; then export %s=%q; fi\n' "$name" "$name" "$mapped"
-    else
-      printf '%s\n' "$line"
-    fi
-  done <"$file" >"$tmp"
-  # Settings the launcher must gain, named in its own release's dialect.
-  while IFS=$'\t' read -r kind key extra; do
-    test "$kind" = set && test -n "$dialect" || continue
-    [[ "$key" =~ ^[A-Z0-9_]+$ ]] || continue
-    case "$recorded" in *" ${dialect}${key} "*) continue ;; esac
-    changed=1
-    # shellcheck disable=SC2016 # This text executes later, in the installed launcher.
-    printf 'if test -z "${%s:-}"; then export %s=%q; fi\n' "${dialect}${key}" "${dialect}${key}" "$extra" >>"$tmp"
-  done <<<"$TRACKMANIA_MAC_RELOCATION_MAP"
-  if test "$changed" = 1; then
-    publish_file "$tmp" "$file"
-    say "Updated $file"
-  else
-    rm -f "$tmp"
+  if ! settings="$(launcher_config_settings "$file")" || ! dialect="$(launcher_config_dialect "$settings")"; then
+    warn "Leaving the launcher in $(dirname "$(dirname "$file")") unchanged: its settings are not in the expected form. Reinstall the apps from the hub."
+    return 1
   fi
+  while IFS=$'\t' read -r name value; do
+    mapped="$(relocated_path "$value")"
+    test "$mapped" = "$value" || changes+=("${name#"$dialect"}" "$mapped")
+  done <<<"$settings"
+  # Settings the launcher must gain.
+  while IFS=$'\t' read -r kind key value; do
+    test "$kind" = set && [[ "$key" =~ ^[A-Z0-9_]+$ ]] || continue
+    case $'\n'"$settings" in *$'\n'"${dialect}${key}"$'\t'*) continue ;; esac
+    changes+=("$key" "$value")
+  done <<<"$TRACKMANIA_MAC_RELOCATION_MAP"
+  test "${#changes[@]}" -gt 0 || return 0
+  update_launcher_config "$file" "${changes[@]}" || return 1
+  say "Updated $file"
 }
 
 # launcher_version DIR — the release an installed launcher came from.
@@ -611,8 +561,7 @@ relink_apps() {
   trackmania_mac_python -m trackmania_mac.guard.operation_guard app-lock-held - || die "Invalid app operation lock."
   # Whatever state the launcher is in: the hub opens the game's launcher now.
   retire_settings_app
-  test -d "$TRACKMANIA_MAC_LAUNCHER" && test ! -L "$TRACKMANIA_MAC_LAUNCHER" \
-    && has_marker "$TRACKMANIA_MAC_LAUNCHER" "$LAUNCHER_MARKER" "$LEGACY_LAUNCHER_MARKER" || return 0
+  managed_launcher_present || return 0
   relink_launcher_config "${TRACKMANIA_MAC_LAUNCHER}/config/installation.sh" || return 0
   if ! entry_points="$(launcher_entry_points "$TRACKMANIA_MAC_LAUNCHER")"; then
     warn "The $TRACKMANIA_MAC_TITLE_NAME apps are from a release too old to update in place; reinstall them from the hub."
@@ -656,26 +605,22 @@ parse_launcher_defaults() {
   test "${#LAUNCHER_DEFAULTS[@]}" -gt 0 || die "Choose at least one of --window-size, --audio, --x87, --resolution and --frame-rate."
 }
 
-# launcher_defaults ARGS — the defaults command, holding the prefix lock (so a
-# running game blocks it) and the app lock install_app takes.
-launcher_defaults() {
-  local config="${TRACKMANIA_MAC_LAUNCHER}/config/installation.sh" index label
-  if test "${TRACKMANIA_MAC_APP_OPERATION_FD+x}" != x; then
-    trackmania_mac_python -m trackmania_mac.guard.operation_guard app-run "$TRACKMANIA_MAC_PREFIX" \
-      /bin/bash "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/cli/trackmania-mac" defaults "$@"
-    return $?
-  fi
-  trackmania_mac_python -m trackmania_mac.guard.operation_guard app-held "$TRACKMANIA_MAC_PREFIX" \
-    || die "Invalid app operation lock."
-  parse_launcher_defaults "$@"
-  validate_launch_options
-  if test -L "$TRACKMANIA_MAC_LAUNCHER" || ! test -d "$TRACKMANIA_MAC_LAUNCHER" \
-    || ! has_marker "$TRACKMANIA_MAC_LAUNCHER" "$LAUNCHER_MARKER" "$LEGACY_LAUNCHER_MARKER" \
-    || ! test -f "$config"; then
+# require_installed_launcher CONFIG — die unless the title's launcher is
+# installed with its settings file CONFIG.
+require_installed_launcher() {
+  if ! managed_launcher_present || test ! -f "$1"; then
     die "The $TRACKMANIA_MAC_TITLE_NAME apps are not installed. Install them from the hub first."
   fi
   test ! -L "${TRACKMANIA_MAC_LAUNCHER}/config" \
     || die "The launcher settings folder is a symlink: ${TRACKMANIA_MAC_LAUNCHER}/config"
+}
+
+# launcher_defaults ARGS — the defaults command, holding the prefix lock (so a
+# running game blocks it) and the app lock install_app takes.
+launcher_defaults() {
+  local config="${TRACKMANIA_MAC_LAUNCHER}/config/installation.sh" index label
+  hold_app_operation defaults "$@"
+  require_installed_launcher "$config"
   update_launcher_config "$config" "${LAUNCHER_DEFAULTS[@]}" \
     || die "The $TRACKMANIA_MAC_TITLE_NAME launch settings are not in the expected form. Reinstall the apps from the hub."
   for ((index = 0; index < ${#LAUNCHER_DEFAULTS[@]}; index += 2)); do
@@ -718,21 +663,8 @@ parse_rename_apps() {
 rename_apps() {
   local config="${TRACKMANIA_MAC_LAUNCHER}/config/installation.sh" entry_points module cli result
   local _trackmania_mac_renamed_app="" _trackmania_mac_renamed=""
-  if test "${TRACKMANIA_MAC_APP_OPERATION_FD+x}" != x; then
-    trackmania_mac_python -m trackmania_mac.guard.operation_guard app-run "$TRACKMANIA_MAC_PREFIX" \
-      /bin/bash "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/cli/trackmania-mac" rename-apps "$@"
-    return $?
-  fi
-  trackmania_mac_python -m trackmania_mac.guard.operation_guard app-held "$TRACKMANIA_MAC_PREFIX" \
-    || die "Invalid app operation lock."
-  parse_rename_apps "$@"
-  if test -L "$TRACKMANIA_MAC_LAUNCHER" || ! test -d "$TRACKMANIA_MAC_LAUNCHER" \
-    || ! has_marker "$TRACKMANIA_MAC_LAUNCHER" "$LAUNCHER_MARKER" "$LEGACY_LAUNCHER_MARKER" \
-    || ! test -f "$config"; then
-    die "The $TRACKMANIA_MAC_TITLE_NAME apps are not installed. Install them from the hub first."
-  fi
-  test ! -L "${TRACKMANIA_MAC_LAUNCHER}/config" \
-    || die "The launcher settings folder is a symlink: ${TRACKMANIA_MAC_LAUNCHER}/config"
+  hold_app_operation rename-apps "$@"
+  require_installed_launcher "$config"
   launcher_config_settings "$config" >/dev/null \
     || die "The $TRACKMANIA_MAC_TITLE_NAME launch settings are not in the expected form. Reinstall the apps from the hub."
   entry_points="$(launcher_entry_points "$TRACKMANIA_MAC_LAUNCHER")" \

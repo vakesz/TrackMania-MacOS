@@ -96,6 +96,24 @@ die() {
   exit 1
 }
 
+# swap_dir NEW TARGET ASIDE MESSAGE — put NEW in place of TARGET. The old folder
+# moves aside first, into a sibling ASIDE.XXXXXX, and is restored if NEW cannot
+# be moved in (die MESSAGE), so a failure never loses it.
+swap_dir() {
+  local new="$1" target="$2" aside="$3" message="$4" parent old=""
+  parent="$(dirname "$target")"
+  sweep_stale "$parent" "${aside}.*"
+  if test -e "$target"; then
+    old="$(mktemp -d "${parent}/${aside}.XXXXXX")" || die "$message"
+    mv "$target" "$old/previous" || die "$message"
+  fi
+  if ! mv "$new" "$target"; then
+    test -z "$old" || { mv "$old/previous" "$target" && rm -rf -- "$old"; }
+    die "$message"
+  fi
+  test -z "$old" || rm -rf -- "$old"
+}
+
 # Remove abandoned staging leftovers: direct children of DIR named GLOB, of TYPE
 # (d by default, f for files), owned by this user, not symlinks, and idle for
 # more than MINUTES (an hour by default). Never fails the caller.
@@ -906,6 +924,18 @@ hold_prefix_operation() {
   fi
   trackmania_mac_python -m trackmania_mac.guard.operation_guard held "$TRACKMANIA_MAC_PREFIX" \
     || die "Invalid inherited installation lock."
+}
+
+# hold_app_operation COMMAND [ARGS...] — run the CLI's COMMAND again under the
+# app lock and exit with its status, or validate the inherited lock.
+hold_app_operation() {
+  if test "${TRACKMANIA_MAC_APP_OPERATION_FD+x}" != x; then
+    trackmania_mac_python -m trackmania_mac.guard.operation_guard app-run "$TRACKMANIA_MAC_PREFIX" \
+      /bin/bash "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/cli/trackmania-mac" "$@" || exit "$?"
+    exit 0
+  fi
+  trackmania_mac_python -m trackmania_mac.guard.operation_guard app-held "$TRACKMANIA_MAC_PREFIX" \
+    || die "Invalid app operation lock."
 }
 
 without_operation_lock() (

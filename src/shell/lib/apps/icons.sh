@@ -11,10 +11,6 @@ icon_tool() (
     case "$TRACKMANIA_MAC_APP_OPERATION_FD" in ''|*[!0-9]*) : ;; *) eval "exec ${TRACKMANIA_MAC_APP_OPERATION_FD}>&-" ;; esac
     unset TRACKMANIA_MAC_APP_OPERATION_FD
   fi
-  if test "${TRACKMANIA_MAC_OPERATION_FD+x}" = x; then
-    case "$TRACKMANIA_MAC_OPERATION_FD" in ''|*[!0-9]*) : ;; *) eval "exec ${TRACKMANIA_MAC_OPERATION_FD}>&-" ;; esac
-    unset TRACKMANIA_MAC_OPERATION_FD
-  fi
   without_operation_lock trackmania_mac_python -m trackmania_mac.app.icon "$@"
 )
 

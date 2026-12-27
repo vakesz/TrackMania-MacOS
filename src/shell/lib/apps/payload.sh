@@ -10,7 +10,6 @@
 record_build_revision() {
   local project="$1" file="$2" revision state
 
-  rm -f -- "$file"
   if test -e "${project}/.git"; then
     revision="$(git -C "$project" rev-parse HEAD 2>/dev/null)" || return 0
     state=clean
@@ -29,13 +28,10 @@ stage_launcher_payload() {
   cp "${project}/src/python/trackmania_mac/"*.py "${destination}/src/python/trackmania_mac/"
   for module in app guard hub install session; do
     mkdir -p "${destination}/src/python/trackmania_mac/${module}"
-    cp "${project}/src/python/trackmania_mac/${module}/__init__.py" \
-      "${project}/src/python/trackmania_mac/${module}/"*.py \
+    cp "${project}/src/python/trackmania_mac/${module}/"*.py \
       "${destination}/src/python/trackmania_mac/${module}/"
   done
-  # Bytecode is never copied: the launcher must run installed sources as-is. It
-  # only gets bytecode compiled from the copy (compile_payload_sources).
-  find "${destination}/src" \( -name '__pycache__' -o -name '*.pyc' \) -prune -exec rm -rf {} +
+  # Bytecode is not copied; it is compiled from the copy (compile_payload_sources).
   cp "${project}/config/dxvk.conf" "${project}/config/pins.json" "${project}/config/game-settings.json" \
     "${destination}/config/"
   mkdir -p "${destination}/config/titles"
@@ -56,12 +52,10 @@ stage_launcher_payload() {
   record_build_revision "$project" "${destination}/config/build-revision"
   # The runtime checksum pin (written by package-app.sh) travels with every
   # staging of the payload, including the app wrappers' installed copies.
-  rm -f -- "${destination}/config/runtime-pin"
   if test -f "${project}/config/runtime-pin" && test ! -L "${project}/config/runtime-pin"; then
     cp "${project}/config/runtime-pin" "${destination}/config/runtime-pin"
   fi
   # The release asset digests are the fallback trust root for the runtime download.
-  rm -f -- "${destination}/config/release-assets.sha256"
   if test -f "${project}/config/release-assets.sha256" && test ! -L "${project}/config/release-assets.sha256"; then
     cp "${project}/config/release-assets.sha256" "${destination}/config/release-assets.sha256"
   fi

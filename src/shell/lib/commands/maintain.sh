@@ -249,13 +249,7 @@ uninstall_game() {
     esac
   done
   # The app wrappers are removed under the same app lock install_app writes them with.
-  if test "${TRACKMANIA_MAC_APP_OPERATION_FD+x}" != x; then
-    trackmania_mac_python -m trackmania_mac.guard.operation_guard app-run "$TRACKMANIA_MAC_PREFIX" \
-      /bin/bash "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/cli/trackmania-mac" uninstall "$@"
-    return $?
-  fi
-  trackmania_mac_python -m trackmania_mac.guard.operation_guard app-held "$TRACKMANIA_MAC_PREFIX" \
-    || die "Invalid app operation lock."
+  hold_app_operation uninstall "$@"
   validate_managed_layout || die "Unsafe installation layout; userdata must be outside the prefix."
   locations=("$TRACKMANIA_MAC_PREFIX" "$TRACKMANIA_MAC_USERDATA" "$TRACKMANIA_MAC_APP" "$TRACKMANIA_MAC_LAUNCHER" \
     "$TRACKMANIA_MAC_SUPPORT" "$TRACKMANIA_MAC_CACHE")

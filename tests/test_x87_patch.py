@@ -711,26 +711,45 @@ class X87PatchTests(unittest.TestCase):
                     timeout=300,
                 )
                 self.compare_error_term_in_guest(work, build / "bin/x87sidecar")
+                self.signals_in_error_term(work, build / "bin/x87sidecar")
 
-    def compare_error_term_in_guest(self, work, sidecar):
-        """The random cases of x87-precision.c print the same with the switch on and off."""
-        program = work / "x87-precision"
+    MODES = (
+        {},
+        {"X87_PC24_RUNS": "0"},
+        {"X87_DISABLE_X87_IR": "1"},
+        {"X87_DISABLE_X87_IR": "1", "X87_DISABLE_ALL_FUSIONS": "1"},
+        {"X87_FPR_POOL_LIMIT": "5"},
+    )
+
+    def guest_program(self, work, name):
+        program = work / name
         subprocess.run(
             ["clang", "-arch", "x86_64", "-O2", "-Wall", "-Wextra", "-Werror"]
             # The handshake lets --cooperative hook the program, as Wine does for games.
             + ["-I", str(work / "rosetta_loader/src"), str(work / "tests/coop_handshake.c")]
-            + [str(ROOT / "tests/x87-precision.c"), "-o", str(program)],
+            + [str(ROOT / f"tests/{name}.c"), "-o", str(program)],
             check=True,
         )
         clean = {k: v for k, v in os.environ.items() if not k.startswith("X87_")}
         clean.update(X87_ENABLE_FMA_CONTRACT="0", X87_FAST_ROUND="0")
-        for mode in (
-            {},
-            {"X87_PC24_RUNS": "0"},
-            {"X87_DISABLE_X87_IR": "1"},
-            {"X87_DISABLE_X87_IR": "1", "X87_DISABLE_ALL_FUSIONS": "1"},
-            {"X87_FPR_POOL_LIMIT": "5"},
-        ):
+        return program, clean
+
+    def signals_in_error_term(self, work, sidecar):
+        """A signal inside the error-term path neither aborts the program nor changes a result."""
+        program, clean = self.guest_program(work, "x87-signal-storm")
+        for mode in self.MODES:
+            with self.subTest(mode=mode):
+                subprocess.run(
+                    [str(sidecar), "--cooperative", str(program)],
+                    env={**clean, **mode},
+                    check=True,
+                    timeout=SUBPROCESS_TIMEOUT,
+                )
+
+    def compare_error_term_in_guest(self, work, sidecar):
+        """The random cases of x87-precision.c print the same with the switch on and off."""
+        program, clean = self.guest_program(work, "x87-precision")
+        for mode in self.MODES:
             with self.subTest(mode=mode):
                 # The translator logs to the same output, also in the middle of a line.
                 outputs = [

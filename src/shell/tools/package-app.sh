@@ -71,12 +71,13 @@ bundled_python_root() {
 }
 
 stage_bundled_python() {
-  local launcher root
+  local launcher root version
   launcher="$1"
   root="$(bundled_python_root)"
+  version="$("${root}/bin/python3" -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
   ditto "$root" "${launcher}/python"
-  prune_bundled_python "${launcher}/python"
-  compile_bundled_stdlib "${launcher}/python"
+  prune_bundled_python "${launcher}/python" "$version"
+  compile_bundled_stdlib "${launcher}/python" "$version"
   test -x "${launcher}/python/bin/python3" \
     || die "Bundled Python was not staged into the hub."
   PYTHONDONTWRITEBYTECODE=1 "${launcher}/python/bin/python3" \
@@ -90,8 +91,7 @@ prune_bundled_python() {
   # Tk/IDLE, developer metadata, or the build machine's bytecode (see
   # compile_bundled_stdlib). The launcher sets PYTHONDONTWRITEBYTECODE, so a
   # hub action cannot later alter the app seal.
-  local root="$1" version stdlib leftover
-  version="${BUNDLED_PYTHON_VERSION%.*}"
+  local root="$1" version="$2" stdlib leftover
   stdlib="${root}/lib/python${version}"
   test -d "$stdlib" || die "Bundled Python standard library is missing: $stdlib"
 
@@ -118,11 +118,11 @@ prune_bundled_python() {
 # sources (unchecked-hash), because the seal covers both. The project's own
 # modules get the same treatment (compile_payload_sources).
 compile_bundled_stdlib() {
-  local root="$1"
+  local root="$1" version="$2"
   # A PYTHONPYCACHEPREFIX in the environment would send the files elsewhere.
   env -u PYTHONPYCACHEPREFIX "${root}/bin/python3" -m compileall -q \
     --invalidation-mode unchecked-hash -s "$root" -p python \
-    "${root}/lib/python${BUNDLED_PYTHON_VERSION%.*}" \
+    "${root}/lib/python${version}" \
     || die "Cannot compile the bundled Python standard library."
 }
 

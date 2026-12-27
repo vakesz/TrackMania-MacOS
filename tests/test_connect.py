@@ -375,18 +375,13 @@ class SoftwareCompositingTests(unittest.TestCase):
         )
         self.assertEqual(list(self.state.parent.iterdir()), [self.state])
 
-    def test_malformed_json_is_replaced_with_a_warning(self):
+    def test_malformed_or_deeply_nested_json_is_replaced_with_a_warning(self):
         self.state.parent.mkdir(parents=True)
-        self.state.write_text("{oops")
-        self.assertTrue(self.run_edit())
-        self.assertEqual(
-            json.loads(self.state.read_text()), {"hardware_acceleration_mode": {"enabled": False}}
-        )
-        self.assertEqual(len(self.lines), 1)
-
-    def test_deeply_nested_json_is_malformed_not_a_crash(self):
-        self.state.parent.mkdir(parents=True)
-        for text in ("[" * 200_000 + "]" * 200_000, '{"a": ' * 200_000 + "1" + "}" * 200_000):
+        for text in (
+            "{oops",
+            "[" * 200_000 + "]" * 200_000,
+            '{"a": ' * 200_000 + "1" + "}" * 200_000,
+        ):
             self.state.write_text(text)
             self.lines.clear()
             with self.subTest(text=text[:4]):

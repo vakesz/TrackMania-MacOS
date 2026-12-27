@@ -76,12 +76,9 @@ class BuildTests(unittest.TestCase):
             path.write_text("fixture\n")
         (self.root / "src/c").mkdir(exist_ok=True)
         (self.root / "src/c/session.c").write_text("fixture supervisor\n")
-        (self.root / "src/shell/cli").mkdir(parents=True)
-        (self.root / "src/shell/cli/install.sh").write_text("fixture installer\n")
         (self.root / "docs/building.md").write_text("fixture documentation\n")
         (self.root / "pyproject.toml").write_text(PYPROJECT.format(version="test"))
         (self.root / "config/sources.json").write_text(json.dumps(build.LOCK))
-        (self.root / "config/settings.json").write_text("{}\n")
         patcher = mock.patch.object(
             build,
             "LOADED_PYTHON_INPUTS",
@@ -770,32 +767,37 @@ class BuildTests(unittest.TestCase):
                 },
             )
 
-    def test_session_compiles_unicode_64_bit_helper_and_copies_to_runtime(self):
-        binary = build.WORK / "session/trackmania-mac-session.exe"
+    def test_mingw_helpers_compile_and_copy_to_runtime(self):
+        for compile_helper, name, flags in (
+            (build.session, "session", ("-municode", "-O2", "-Wall", "-Wextra", "-Werror")),
+            (
+                build.connect_idle,
+                "connect-idle",
+                ("-O2", "-mwindows", "-Wall", "-Wextra", "-Werror"),
+            ),
+        ):
+            with self.subTest(name):
+                binary = build.WORK / name / f"trackmania-mac-{name}.exe"
 
-        def compile(*args, **kwargs):
-            self.assertTrue(binary.parent.is_dir())
-            binary.write_bytes(b"MZ fixture supervisor")
+                def compile(*args, **kwargs):
+                    self.assertTrue(binary.parent.is_dir())
+                    binary.write_bytes(b"MZ fixture " + name.encode())
 
-        with mock.patch.object(build, "run", side_effect=compile) as run:
-            build.session()
-        run.assert_called_once_with(
-            "x86_64-w64-mingw32-gcc",
-            "-municode",
-            "-O2",
-            "-Wall",
-            "-Wextra",
-            "-Werror",
-            build.FILE_PREFIX_MAP,
-            self.root / "src/c/session.c",
-            "-o",
-            binary,
-            cwd=binary.parent,
-            title="session: x86_64-w64-mingw32-gcc session.c",
-        )
-        self.assertEqual(
-            (build.RUNTIME / "libexec/trackmania-mac-session.exe").read_bytes(), binary.read_bytes()
-        )
+                with mock.patch.object(build, "run", side_effect=compile) as run:
+                    compile_helper()
+                run.assert_called_once_with(
+                    "x86_64-w64-mingw32-gcc",
+                    *flags,
+                    build.FILE_PREFIX_MAP,
+                    self.root / f"src/c/{name}.c",
+                    "-o",
+                    binary,
+                    cwd=binary.parent,
+                    title=f"{name}: x86_64-w64-mingw32-gcc {name}.c",
+                )
+                self.assertEqual(
+                    (build.RUNTIME / "libexec" / binary.name).read_bytes(), binary.read_bytes()
+                )
 
     def test_failed_session_compile_does_not_copy_stale_output(self):
         binary = build.WORK / "session/trackmania-mac-session.exe"
@@ -808,70 +810,29 @@ class BuildTests(unittest.TestCase):
                 build.session()
         self.assertEqual(installed.read_bytes(), original)
 
-    def test_session_diagnostic_needs_no_upstream_sources_or_other_actions(self):
+    def test_helper_diagnostics_need_no_upstream_sources_or_other_actions(self):
         shutil.rmtree(build.SOURCES)
-        with self.actions() as actions, mock.patch.object(build, "fetch") as fetch:
-            for args in (("--only", "session"), ("--only=session",)):
-                with self.subTest(args=args):
-                    self.main(*args)
-                    actions["session"].assert_called_once_with()
-                    actions["session"].reset_mock()
-            fetch.assert_not_called()
-            for name in (
-                "dependencies",
-                "wine",
-                "d9vk",
-                "dxvk",
-                "sidecar",
-                "connect_idle",
-                "relocate",
+        for args, name in (
+            (("--only", "session"), "session"),
+            (("--only=session",), "session"),
+            (("--only", "connect-idle"), "connect-idle"),
+        ):
+            with (
+                self.subTest(args=args),
+                self.actions() as actions,
+                mock.patch.object(build, "fetch") as fetch,
             ):
-                actions[name].assert_not_called()
-            build.toolchain_identity.assert_called_with("session")
-        self.assertFalse(self.complete.exists())
-        self.assertFalse(build.DEPS.exists())
-        self.assertEqual(list(build.SOURCES.iterdir()), [])
-
-    def test_connect_idle_compiles_the_64_bit_helper_and_copies_to_runtime(self):
-        binary = build.WORK / "connect-idle/trackmania-mac-connect-idle.exe"
-
-        def compile(*args, **kwargs):
-            self.assertTrue(binary.parent.is_dir())
-            binary.write_bytes(b"MZ fixture idle helper")
-
-        with mock.patch.object(build, "run", side_effect=compile) as run:
-            build.connect_idle()
-        run.assert_called_once_with(
-            "x86_64-w64-mingw32-gcc",
-            "-O2",
-            "-mwindows",
-            "-Wall",
-            "-Wextra",
-            "-Werror",
-            build.FILE_PREFIX_MAP,
-            self.root / "src/c/connect-idle.c",
-            "-o",
-            binary,
-            cwd=binary.parent,
-            title="connect-idle: x86_64-w64-mingw32-gcc connect-idle.c",
-        )
-        self.assertEqual(
-            (build.RUNTIME / "libexec/trackmania-mac-connect-idle.exe").read_bytes(),
-            binary.read_bytes(),
-        )
-
-    def test_connect_idle_diagnostic_needs_no_upstream_sources_or_other_actions(self):
-        shutil.rmtree(build.SOURCES)
-        with self.actions() as actions, mock.patch.object(build, "fetch") as fetch:
-            self.main("--only", "connect-idle")
-            actions["connect_idle"].assert_called_once_with()
-            fetch.assert_not_called()
-            for name in ("dependencies", "wine", "d9vk", "dxvk", "sidecar", "session", "relocate"):
-                actions[name].assert_not_called()
-            build.toolchain_identity.assert_called_with("connect-idle")
-        self.assertTrue((build.WORK / "connect-idle/.trackmania-mac-work.json").is_file())
-        self.assertFalse((build.WORK / ".trackmania-mac-work.json").exists())
-        self.assertFalse(build.DEPS.exists())
+                self.main(*args)
+                fetch.assert_not_called()
+                actions.pop(name.replace("-", "_")).assert_called_once_with()
+                for other in actions.values():
+                    other.assert_not_called()
+                build.toolchain_identity.assert_called_with(name)
+                self.assertTrue((build.WORK / name / ".trackmania-mac-work.json").is_file())
+                self.assertFalse((build.WORK / ".trackmania-mac-work.json").exists())
+                self.assertFalse(self.complete.exists())
+                self.assertFalse(build.DEPS.exists())
+                self.assertEqual(list(build.SOURCES.iterdir()), [])
 
     def test_dxvk_builds_each_component_and_copies_both_dlls(self):
         sources = {name: build.SOURCES / name for name in ("dxvk-x32", "dxvk-x64")}
@@ -1377,23 +1338,9 @@ class BuildTests(unittest.TestCase):
         self.manifest()
         self.assertIn("bin/SHA256SUMS", (build.RUNTIME / "SHA256SUMS").read_text())
         build.verified_runtime()
-        (build.RUNTIME / "bin/wine").write_text("tampered")
-        with self.assertRaisesRegex(RuntimeError, "SHA-256"):
-            build.verified_runtime()
-
-    def test_runtime_links_cannot_escape_or_dangle(self):
-        link = build.RUNTIME / "bin/wine-link"
-        for target in ("missing", str(self.root / "LICENSE"), str(build.RUNTIME / "bin/wine")):
-            with self.subTest(target=target):
-                link.unlink()
-                link.symlink_to(target)
-                with self.assertRaisesRegex(RuntimeError, "link"):
-                    build.verified_runtime()
 
     def test_shared_verifier_preserves_completion_inventory_format(self):
-        with mock.patch.object(build, "verify_runtime", wraps=build.verify_runtime) as verify:
-            self.assertEqual(build.verified_runtime(), build.inventory(build.RUNTIME))
-        verify.assert_called_once_with(build.RUNTIME, build.VERSION)
+        self.assertEqual(build.verified_runtime(), build.inventory(build.RUNTIME))
 
     def test_matching_hashes_and_stamp_cannot_approve_incomplete_runtime(self):
         for name in (

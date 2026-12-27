@@ -784,15 +784,6 @@ elif args and Path(args[0]).name == 'trackmania-mac-session.exe':
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue((userdata / "TmForever/Config/Default.SystemConfig.Gbx").is_file())
 
-    def test_seed_system_config_refuses_an_empty_user_subdir(self):
-        result = self.shell(
-            self.seed_command('TRACKMANIA_MAC_TITLE_USER_SUBDIR=""; seed_system_config'),
-            TRACKMANIA_MAC_USERDATA=str(self.home / "userdata"),
-        )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("user_subdir", result.stderr)
-        self.assertFalse((self.home / "userdata").exists())
-
     def test_initialized_prefix_linked_to_userdata_is_seeded_on_repair(self):
         userdata = self.home / "userdata"
         userdata.mkdir()

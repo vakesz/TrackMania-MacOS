@@ -152,11 +152,11 @@ class ImportFlowTests(unittest.TestCase):
         "verify_installed_game() { step verify-game; }; "
         'game_exe_finish_pending() { test -f "$HOME/nx-pending"; }; '
         "sync_game_save_links() { if title_has game-saves; then step save-links; fi; }; "
-        'run_wine() { step setup "$1"; mkdir -p "$(dirname "$GAME_EXE")"; touch "$GAME_EXE"; }; '
+        # Only a silent run carries flags, its last one /DIR.
+        'run_wine() { if test "$#" -gt 1; then step silent "${1##*/}" "${!#}"; return; fi; '
+        'step setup "$1"; mkdir -p "$(dirname "$GAME_EXE")"; touch "$GAME_EXE"; }; '
         "stop_prefix_processes() { step stop; }; "
-        'run_released_installer() { step silent "${1##*/}" "$TRACKMANIA_MAC_INNO_DIR"; '
-        "TRACKMANIA_MAC_INSTALLER_PID=0; }; "
-        'wait_inno_setup() { step wait "$3"; }; '
+        'wait_inno_setup() { wait "$1" || true; step wait "$3"; }; '
         "ensure_title_icon() { :; }; "
     )
 
@@ -178,7 +178,7 @@ class ImportFlowTests(unittest.TestCase):
             source.touch()
             result = self.run_import("tm-sunrise-extreme", source, home, self.UPDATE_STUBS)
             self.assertEqual(result.returncode, 0, result.stderr)
-            folder = "C:\\Program Files (x86)\\TrackMania Sunrise"
+            folder = "/DIR=C:\\Program Files (x86)\\TrackMania Sunrise"
             self.assertEqual(
                 self.steps(home),
                 [
@@ -240,7 +240,7 @@ class ImportFlowTests(unittest.TestCase):
             result = self.run_import("tm-sunrise-extreme", source, home, self.UPDATE_STUBS)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn(
-                "silent TmSunriseExtreme_150_to_151.exe C:\\Program Files (x86)\\TrackMania Sunrise",
+                "silent TmSunriseExtreme_150_to_151.exe /DIR=C:\\Program Files (x86)\\TrackMania Sunrise",
                 self.steps(home),
             )
 
@@ -330,7 +330,7 @@ class ImportFlowTests(unittest.TestCase):
                 [step for step in steps if step.startswith("silent")],
                 [
                     "silent TmSunriseExtreme_150_to_151.exe "
-                    "C:\\Program Files (x86)\\TrackMania Sunrise"
+                    "/DIR=C:\\Program Files (x86)\\TrackMania Sunrise"
                 ],
             )
             self.assertEqual(steps[-4:], ["overlay", "nx", "verify-game", "save-links"])
@@ -583,10 +583,10 @@ class ImportFlowTests(unittest.TestCase):
 
     INNO_STUBS = (
         'step() { printf "%s\\n" "$*" >>"$HOME/steps"; }; '
-        'run_wine() { step run-wine "$1"; }; '
-        'run_interactive_installer() { step interactive "${1##*/}" "$TRACKMANIA_MAC_INNO_DIR"; '
-        'mkdir -p "$(dirname "$GAME_EXE")"; touch "$GAME_EXE"; TRACKMANIA_MAC_INSTALLER_PID=0; }; '
-        'wait_inno_setup() { step wait "${2##*/}" "$4"; }; '
+        'run_wine() { if test "$#" = 1; then step run-wine "$1"; return; fi; '
+        'step setup "${1##*/}" "$2" "${!#}"; '
+        'mkdir -p "$(dirname "$GAME_EXE")"; touch "$GAME_EXE"; }; '
+        'wait_inno_setup() { wait "$1"; step wait "${2##*/}" "$4"; }; '
         "stop_prefix_processes() { step stop; }; "
         "ensure_title_icon() { :; }; "
     )
@@ -602,7 +602,7 @@ class ImportFlowTests(unittest.TestCase):
             self.assertEqual(
                 self.steps(home),
                 [
-                    "interactive Setup.exe C:\\Program Files (x86)\\TrackMania",
+                    "setup Setup.exe /SP- /DIR=C:\\Program Files (x86)\\TrackMania",
                     "wait trackmania-mac-install.log 3600",
                     "stop",
                 ],

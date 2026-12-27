@@ -167,8 +167,7 @@ keep_launcher_python() {
 # the hub opens the game's launcher instead (`hub run TITLE launcher`). Anything
 # else at that path is kept with a warning. Call it holding the app lock.
 retire_settings_app() {
-  TRACKMANIA_MAC_TITLE="$TRACKMANIA_MAC_TITLE" TRACKMANIA_MAC_TITLES_DIR="$TRACKMANIA_MAC_TITLES_DIR" \
-    trackmania_mac_python -m trackmania_mac.guard.uninstall retire-settings-app --root "$TRACKMANIA_MAC_ROOT" \
+  trackmania_mac_python -m trackmania_mac.guard.uninstall retire-settings-app --root "$TRACKMANIA_MAC_ROOT" \
     "$TRACKMANIA_MAC_APP" \
     || warn "Could not remove the Settings app of an earlier release; remove it from Applications yourself."
 }
@@ -671,8 +670,7 @@ rename_apps() {
     || die "The $TRACKMANIA_MAC_TITLE_NAME apps are from a release too old to rename; reinstall them from the hub."
   IFS=$'\t' read -r module cli <<<"$entry_points"
   retire_settings_app
-  result="$(TRACKMANIA_MAC_TITLE="$TRACKMANIA_MAC_TITLE" TRACKMANIA_MAC_TITLES_DIR="$TRACKMANIA_MAC_TITLES_DIR" \
-    trackmania_mac_python -m trackmania_mac.guard.app_rename rename "$TRACKMANIA_MAC_ROOT" \
+  result="$(trackmania_mac_python -m trackmania_mac.guard.app_rename rename "$TRACKMANIA_MAC_ROOT" \
     "$TRACKMANIA_MAC_APP" "$RENAME_APPS_ARGUMENT")" \
     || exit 1
   # The guard prints shell-quoted assignments of these two names only.

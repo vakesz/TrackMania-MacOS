@@ -428,15 +428,13 @@ class TitleRegistryTests(unittest.TestCase):
         stubs = (
             "download_pinned_installer() { :; }; "
             'unpack_inner_inno() { printf "/stub/setup.exe\\n"; }; '
-            "run_wine() { :; }; "
-            'run_released_installer() { printf "%s\\n" "$TRACKMANIA_MAC_INNO_DIR"; TRACKMANIA_MAC_INSTALLER_PID=0; }; '
-            'run_interactive_installer() { printf "%s\\n" "$TRACKMANIA_MAC_INNO_DIR"; TRACKMANIA_MAC_INSTALLER_PID=0; mkdir -p "${GAME_EXE%/*}"; : >"$GAME_EXE"; }; '
+            'run_wine() { printf "%s\\n" "$@" | grep "^/DIR="; mkdir -p "${GAME_EXE%/*}"; : >"$GAME_EXE"; }; '
             "download_title_extras() { :; }; stop_prefix_processes() { :; }; apply_overlay() { :; }; apply_nx_compat() { :; }; "
             "apply_game_exe_patch() { :; }; "
             'write_patched_setup() { printf "/stub/patched.exe\\n"; }; '
             "seed_game_system_config() { :; }; "
             "verify_file() { :; }; "
-            "wait_inno_setup() { :; }; verify_installed_game() { :; }; say() { :; }; "
+            'wait_inno_setup() { wait "$1"; }; verify_installed_game() { :; }; say() { :; }; '
         )
         for path in sorted(TITLES.glob("*.json")):
             data = json.loads(path.read_text())
@@ -468,7 +466,7 @@ class TitleRegistryTests(unittest.TestCase):
                 runs = 1 + len(data.get("updates", []))
                 self.assertEqual(
                     result.stdout.splitlines(),
-                    ["C:\\Program Files (x86)\\" + data["game_dir_name"]] * runs,
+                    ["/DIR=C:\\Program Files (x86)\\" + data["game_dir_name"]] * runs,
                 )
 
     def run_eswc_install(self, home, write_patched_setup):

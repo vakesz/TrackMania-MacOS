@@ -423,7 +423,7 @@ class InnoStaging(unittest.TestCase):
             + wait_stub
             + " verify_installed_game() { :; }; say() { :; }; "
             + ""
-            + 'install_pinned_inno_game online-retail; echo "after install"'
+            + 'install_pinned_inno_game; echo "after install"'
         )
         result = subprocess.run(
             ["/bin/bash", "-euc", script],
@@ -579,7 +579,7 @@ class InteractiveSetup(unittest.TestCase):
         script = (
             ". src/shell/lib/common.sh; . src/shell/lib/install/game.sh; "
             'run_wine() { printf "%s\\n" "$@"; }; '
-            'TRACKMANIA_MAC_INNO_DIR="C:\\Games\\Here" run_interactive_installer /x/setup.exe Test; '
+            "run_interactive_installer /x/setup.exe Test; "
             'wait "$TRACKMANIA_MAC_INSTALLER_PID"'
         )
         result = subprocess.run(
@@ -600,7 +600,7 @@ class InteractiveSetup(unittest.TestCase):
                 "/SP-",
                 "/NORESTART",
                 "/LOG=C:\\trackmania-mac-install.log",
-                "/DIR=C:\\Games\\Here",
+                "/DIR=C:\\Program Files (x86)\\TmNationsESWC",
             ],
         )
 
@@ -624,7 +624,7 @@ class LayeredInstall(unittest.TestCase):
             'download_verified() { step download "${2##*/}" "$3" "$4"; }; '
             'write_patched_setup() { step patch-setup "${1##*/}"; mkdir -p "$2"; printf "%s\\n" "$2/${1##*/}"; }; '
             'remove_inno_staging() { step remove-copy "${1##*/}"; rm -rf "$1"; }; '
-            'run_interactive_installer() { step interactive "$(basename "${1%/*}")/${1##*/}" "$TRACKMANIA_MAC_INNO_DIR"; '
+            'run_interactive_installer() { step interactive "$(basename "${1%/*}")/${1##*/}"; '
             'TRACKMANIA_MAC_INSTALLER_PID=0; mkdir -p "${GAME_EXE%/*}"; : >"$GAME_EXE"; }; '
             'run_released_installer() { step silent "${1##*/}"; TRACKMANIA_MAC_INSTALLER_PID=0; }; '
             'wait_inno_setup() { step wait "$3" "${4:-default}"; }; '
@@ -662,8 +662,7 @@ class LayeredInstall(unittest.TestCase):
                 "download Win10Patch.tar.gz "
                 "b2ec4f34a0fc1009175792f9f2e3130bdf242379235a1ad4c50019117ebb7460 67468269",
                 "patch-setup TmNationsESWC_Setup.exe",
-                "interactive TmNationsESWC_Setup.inner/TmNationsESWC_Setup.exe "
-                "C:\\Program Files (x86)\\TmNationsESWC",
+                "interactive TmNationsESWC_Setup.inner/TmNationsESWC_Setup.exe",
                 "wait TrackMania Nations ESWC 3600",
                 "stop",
                 "remove-copy TmNationsESWC_Setup.inner",

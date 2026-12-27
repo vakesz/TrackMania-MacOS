@@ -8,7 +8,6 @@
 seed_system_config() {
   local config_dir
   title_has system-config || return 0
-  test -n "$TRACKMANIA_MAC_TITLE_USER_SUBDIR" || die "The title registry has no user_subdir."
   config_dir="${TRACKMANIA_MAC_USERDATA}/${TRACKMANIA_MAC_TITLE_USER_SUBDIR}/Config"
   mkdir -p "$config_dir"
   if test ! -e "${config_dir}/Default.SystemConfig.Gbx" \

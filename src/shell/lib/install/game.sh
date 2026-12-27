@@ -2,22 +2,9 @@
 # Official TrackMania game installers. Sourced by install.sh after common.sh.
 #
 # Two shapes exist:
-#  - Direct Inno Setup installers (TMNF, ESWC): downloaded, then run with an
-#    explicit /DIR. Silently, unless the registry marks the setup interactive
-#    (source_interactive): then the user clicks through its wizard. A setup
-#    with source_patch runs from a modified copy next to the download
-#    (trackmania_mac.install.setup_patch), removed when the setup ends. Pinned
-#    official updates may follow, run silently, and then an overlay archive
-#    unpacked over the game folder (trackmania_mac.install.overlay), and
-#    the NX_COMPAT flag set on the registry's nx_compat files
-#    (trackmania_mac.install.pe_flags), the game executable patched
-#    (trackmania_mac.install.exe_patch), then the registry's default settings
-#    file written into the game folder when none exists
-#    (trackmania_mac.install.system_config); apply_title_layers runs these
-#    steps, and import runs them after a retail setup too. Each finished update is recorded in
-#    drive_c/trackmania-mac-updates.done and not run again, because an official
-#    updater refuses to run twice; an install that only lacks the NX_COMPAT
-#    flag or the patch gets just the steps after the overlay.
+#  - Direct Inno Setup installers (TMNF, ESWC): run silently, or clicked through
+#    when the registry marks the setup interactive (source_interactive). The
+#    title's later steps follow in apply_title_layers, which import uses too.
 #  - 7z-SFX wrappers around Inno Setup (TMU Forever, ManiaPlanet trial): the
 #    outer .exe only unpacks an inner Inno Setup launcher plus its data blob,
 #    and the SFX config does not forward switches to the inner setup. The two
@@ -70,17 +57,17 @@ _kill_prefix_server() {
   without_operation_lock env WINEPREFIX="$TRACKMANIA_MAC_PREFIX" "$server_bin" -k || true
 }
 
-# wait_prefix_idle [SECONDS] — wait for the prefix's Wine server to exit after
+# wait_prefix_idle — wait for the prefix's Wine server to exit after
 # the last Wine command, so an operation started right after this one (the hub's
-# import after platform setup) does not find Wine still active. After SECONDS
-# (default 60) the prefix's Wine processes are stopped instead.
+# import after platform setup) does not find Wine still active. After 60
+# seconds the prefix's Wine processes are stopped instead.
 wait_prefix_idle() {
-  local seconds="${1:-60}" server_bin pid ticks=0
+  local server_bin pid ticks=0
   server_bin="$(wineserver_binary "$(wine_binary)")" || die "Cannot locate wineserver."
   without_operation_lock env WINEPREFIX="$TRACKMANIA_MAC_PREFIX" "$server_bin" -w &
   pid=$!
   while kill -0 "$pid" 2>/dev/null; do
-    if test "$ticks" -ge $((seconds * 10)); then
+    if test "$ticks" -ge 600; then
       stop_prefix_processes
       break
     fi
@@ -149,31 +136,24 @@ wait_inno_setup() {
 
 # run_released_installer PATH LABEL — start one silent Inno Setup run in the
 # background and remember the watcher PID in TRACKMANIA_MAC_INSTALLER_PID.
-# TRACKMANIA_MAC_INNO_DIR optionally pins the Windows install directory for wrappers
-# whose default directory is computed at runtime.
+# /DIR makes the title install where GAME_DIR points, whatever the installer's
+# own default folder is.
 run_released_installer() {
   local installer="$1" label="$2" flags=()
   flags=(/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-)
-  flags+=('/LOG=C:\trackmania-mac-install.log')
-  if test -n "${TRACKMANIA_MAC_INNO_DIR:-}"; then
-    flags+=("/DIR=$TRACKMANIA_MAC_INNO_DIR")
-  fi
+  flags+=('/LOG=C:\trackmania-mac-install.log' "/DIR=C:\\Program Files (x86)\\${TRACKMANIA_MAC_TITLE_GAME_DIR_NAME}")
   say "Installing $label"
-  run_wine "$installer" "${flags[@]}" "${@:3}" &
-  # The Wine invocation runs inside a backgrounded function; the PID watches
-  # the whole pipeline, exactly like the installer process did before.
+  run_wine "$installer" "${flags[@]}" &
+  # The PID is the backgrounded function's subshell, not the installer's.
   TRACKMANIA_MAC_INSTALLER_PID=$!
 }
 
 # run_interactive_installer PATH LABEL — start an Inno Setup the user clicks
 # through, in the background, like run_released_installer: no silent switches,
-# the same log, and /DIR from TRACKMANIA_MAC_INNO_DIR as the suggested folder.
+# the same log, and /DIR as the suggested folder.
 run_interactive_installer() {
   local installer="$1" label="$2" flags=()
-  flags=(/SP- /NORESTART '/LOG=C:\trackmania-mac-install.log')
-  if test -n "${TRACKMANIA_MAC_INNO_DIR:-}"; then
-    flags+=("/DIR=$TRACKMANIA_MAC_INNO_DIR")
-  fi
+  flags=(/SP- /NORESTART '/LOG=C:\trackmania-mac-install.log' "/DIR=C:\\Program Files (x86)\\${TRACKMANIA_MAC_TITLE_GAME_DIR_NAME}")
   say "The $label setup opens in its own window. Click through its pages and keep the suggested folder. The remaining files are installed after setup closes."
   run_wine "$installer" "${flags[@]}" &
   TRACKMANIA_MAC_INSTALLER_PID=$!
@@ -183,14 +163,8 @@ run_interactive_installer() {
 # modified copy of the pinned setup into STAGING, a fresh *.inner folder that
 # remove_inno_staging deletes, and print its path. The download is only read.
 write_patched_setup() {
-  local installer="$1" staging="$2" copy
-  copy="${staging}/${installer##*/}"
-  rm -rf -- "$staging"
-  mkdir -p "$staging" || die "Cannot stage the modified setup."
-  TRACKMANIA_MAC_TITLE="$TRACKMANIA_MAC_TITLE" TRACKMANIA_MAC_TITLES_DIR="$TRACKMANIA_MAC_TITLES_DIR" \
-    trackmania_mac_python -m trackmania_mac.install.setup_patch apply "$installer" "$copy" \
+  prepare_retail_setup "$1" "$2" \
     || die "Could not prepare the $TRACKMANIA_MAC_TITLE_NAME setup. Run install again to download it again."
-  printf '%s\n' "$copy"
 }
 
 # prepare_retail_setup SETUP STAGING — the source-patch component of a
@@ -203,8 +177,7 @@ prepare_retail_setup() {
   copy="${staging}/${setup##*/}"
   rm -rf -- "$staging"
   mkdir -p "$staging" || return 1
-  message="$(TRACKMANIA_MAC_TITLE="$TRACKMANIA_MAC_TITLE" TRACKMANIA_MAC_TITLES_DIR="$TRACKMANIA_MAC_TITLES_DIR" \
-    trackmania_mac_python -m trackmania_mac.install.setup_patch apply "$setup" "$copy" 2>&1)" || status=$?
+  message="$(trackmania_mac_python -m trackmania_mac.install.setup_patch apply "$setup" "$copy" 2>&1)" || status=$?
   case "$status" in
     0) printf '%s\n' "$copy" ;;
     3) ;;
@@ -288,8 +261,7 @@ download_title_extras() {
 track_pack_wanted() {
   test "${TRACKMANIA_MAC_TRACK_PACK:-off}" = on || return 1
   title_has track-pack || return 1
-  ! TRACKMANIA_MAC_TITLE="$TRACKMANIA_MAC_TITLE" TRACKMANIA_MAC_TITLES_DIR="$TRACKMANIA_MAC_TITLES_DIR" \
-    trackmania_mac_python -m trackmania_mac.install.track_pack installed "$TRACKMANIA_MAC_USERDATA"
+  ! trackmania_mac_python -m trackmania_mac.install.track_pack installed "$TRACKMANIA_MAC_USERDATA"
 }
 
 # download_track_pack — fetch and verify the title's pinned track pack.
@@ -303,8 +275,7 @@ download_track_pack() {
 # game folder links to. Run after sync_game_save_links; never overwrites a file.
 apply_track_pack() {
   say "Adding the community tracks"
-  TRACKMANIA_MAC_TITLE="$TRACKMANIA_MAC_TITLE" TRACKMANIA_MAC_TITLES_DIR="$TRACKMANIA_MAC_TITLES_DIR" \
-    trackmania_mac_python -m trackmania_mac.install.track_pack apply \
+  trackmania_mac_python -m trackmania_mac.install.track_pack apply \
     "$(_cache_download_path "$TRACKMANIA_MAC_TITLE" "$TRACKMANIA_MAC_TITLE_TRACK_PACK_FILE")" \
     "$GAME_DIR" "$TRACKMANIA_MAC_USERDATA"
 }
@@ -339,8 +310,7 @@ apply_official_updates() {
     verify_file "$path" "$sha" \
       || die "The downloaded $label no longer matches its pinned checksum. Run install again to download it again."
     rm -f "$installer_log"
-    TRACKMANIA_MAC_INNO_DIR="C:\\Program Files (x86)\\${TRACKMANIA_MAC_TITLE_GAME_DIR_NAME}" \
-      run_released_installer "$path" "$label"
+    run_released_installer "$path" "$label"
     wait_inno_setup "$TRACKMANIA_MAC_INSTALLER_PID" "$installer_log" "$label"
     printf '%s\n' "$sha" >>"$done_log"
   done
@@ -387,8 +357,7 @@ apply_nx_compat() {
 # with the registry's game_exe_patch (trackmania_mac.install.exe_patch).
 apply_game_exe_patch() {
   say "Patching the $TRACKMANIA_MAC_TITLE_NAME game executable"
-  TRACKMANIA_MAC_TITLE="$TRACKMANIA_MAC_TITLE" TRACKMANIA_MAC_TITLES_DIR="$TRACKMANIA_MAC_TITLES_DIR" \
-    trackmania_mac_python -m trackmania_mac.install.exe_patch apply "$GAME_DIR" \
+  trackmania_mac_python -m trackmania_mac.install.exe_patch apply "$GAME_DIR" \
     || die "Could not patch the $TRACKMANIA_MAC_TITLE_NAME game executable."
 }
 
@@ -398,8 +367,7 @@ apply_game_exe_patch() {
 # with its own defaults.
 seed_game_system_config() {
   title_has game-system-config || return 0
-  TRACKMANIA_MAC_TITLE="$TRACKMANIA_MAC_TITLE" TRACKMANIA_MAC_TITLES_DIR="$TRACKMANIA_MAC_TITLES_DIR" \
-    trackmania_mac_python -m trackmania_mac.install.system_config seed "$GAME_DIR" \
+  trackmania_mac_python -m trackmania_mac.install.system_config seed "$GAME_DIR" \
     "${TRACKMANIA_MAC_PROJECT_DIR}/config/game-settings.json" \
     || warn "Could not write the default settings for $TRACKMANIA_MAC_TITLE_NAME; the game starts with its own."
 }
@@ -451,19 +419,15 @@ reset_install_records() {
 run_base_setup() {
   local installer_log="${TRACKMANIA_MAC_PREFIX}/drive_c/trackmania-mac-install.log"
   reset_install_records
-  # Pin /DIR so the title installs where GAME_DIR points, whatever the
-  # installer's own default directory is.
   if test "$2" = interactive; then
-    TRACKMANIA_MAC_INNO_DIR="C:\\Program Files (x86)\\${TRACKMANIA_MAC_TITLE_GAME_DIR_NAME}" \
-      run_interactive_installer "$1" "$TRACKMANIA_MAC_TITLE_NAME"
+    run_interactive_installer "$1" "$TRACKMANIA_MAC_TITLE_NAME"
     # A person drives this setup, so it gets longer than a silent one.
     wait_inno_setup "$TRACKMANIA_MAC_INSTALLER_PID" "$installer_log" "$TRACKMANIA_MAC_TITLE_NAME" \
       "${TRACKMANIA_MAC_SETUP_WIZARD_TIMEOUT:-3600}"
     # Stops anything started from the setup's last page, should it offer one.
     stop_prefix_processes
   else
-    TRACKMANIA_MAC_INNO_DIR="C:\\Program Files (x86)\\${TRACKMANIA_MAC_TITLE_GAME_DIR_NAME}" \
-      run_released_installer "$1" "$TRACKMANIA_MAC_TITLE_NAME"
+    run_released_installer "$1" "$TRACKMANIA_MAC_TITLE_NAME"
     wait_inno_setup "$TRACKMANIA_MAC_INSTALLER_PID" "$installer_log" "$TRACKMANIA_MAC_TITLE_NAME"
   fi
 }
@@ -487,7 +451,7 @@ install_game() {
 
   case "$kind" in
     online) ;;
-    online-retail|online-trial) install_pinned_inno_game "$kind" ; return ;;
+    online-retail|online-trial) install_pinned_inno_game; return ;;
     *) die "Title $title_id has no automatic game installer (kind: $kind); use the hub import flow." ;;
   esac
 
@@ -499,11 +463,8 @@ install_game() {
     if verify_file "$GAME_EXE" "$TRACKMANIA_MAC_TITLE_GAME_EXE_SHA256"; then
       say "$TRACKMANIA_MAC_TITLE_SHORT_NAME $TRACKMANIA_MAC_TITLE_GAME_VERSION is already installed at $GAME_DIR"
     elif game_exe_finish_pending; then
-      # The executable is the pinned build without the NX_COMPAT flag or the
-      # patch (an install from before those steps, or one that stopped between
-      # them), so the steps after the overlay finish it. The flag step runs
-      # either way: it may have stopped after the executable but before the
-      # other files, and it leaves files that have the flag as they are.
+      # An install from before the steps after the overlay existed, or one
+      # that stopped between them.
       say "Finishing the $TRACKMANIA_MAC_TITLE_SHORT_NAME $TRACKMANIA_MAC_TITLE_GAME_VERSION installation at $GAME_DIR"
       finish_after_overlay
       say "Installed $TRACKMANIA_MAC_TITLE_SHORT_NAME $TRACKMANIA_MAC_TITLE_GAME_VERSION at $GAME_DIR"
@@ -547,7 +508,7 @@ install_game() {
 }
 
 install_pinned_inno_game() {
-  local kind="$1" title_id="$TRACKMANIA_MAC_TITLE"
+  local title_id="$TRACKMANIA_MAC_TITLE"
   local title_name installer_path installer_log inner cleanup
 
   title_name="$TRACKMANIA_MAC_TITLE_NAME"
@@ -563,16 +524,13 @@ install_pinned_inno_game() {
   installer_path="$(_cache_installer_path "$title_id")"
   inner="$(unpack_inner_inno "$installer_path")"
   rm -f "$installer_log"
-  # Inside double quotes "\$" is a literal dollar sign, so the separator
-  # before the expansion must be an escaped backslash.
   # The subshell's EXIT trap removes the unpacked installer when die exits it; the trap
   # does not outlive the subshell.
   printf -v cleanup 'remove_inno_staging %q' "$(dirname "$inner")"
   (
     # shellcheck disable=SC2064
     trap "$cleanup" EXIT
-    TRACKMANIA_MAC_INNO_DIR="C:\\Program Files (x86)\\${TRACKMANIA_MAC_TITLE_GAME_DIR_NAME}" \
-      run_released_installer "$inner" "$title_name"
+    run_released_installer "$inner" "$title_name"
     wait_inno_setup "$TRACKMANIA_MAC_INSTALLER_PID" "$installer_log" "$title_name"
   ) || exit "$?"
   verify_installed_game "$GAME_EXE" "" "$title_name"

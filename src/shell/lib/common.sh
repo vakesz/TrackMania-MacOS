@@ -52,20 +52,10 @@ readonly TRACKMANIA_MAC_CLI_NAME=trackmania-mac
 # the folders of earlier releases (see migrate_legacy_install). A custom
 # TRACKMANIA_MAC_SUPPORT or TRACKMANIA_MAC_CACHE does not count: the move leaves those folders alone
 # but still has to move the title's prefix and saves before anything uses them.
-readonly TRACKMANIA_MAC_LOCATION_SETTINGS=(TRACKMANIA_MAC_ROOT TRACKMANIA_MAC_PREFIX TRACKMANIA_MAC_USERDATA)
-TRACKMANIA_MAC_EXPLICIT_PATHS=""
-for _trackmania_mac_name in "${TRACKMANIA_MAC_LOCATION_SETTINGS[@]}"; do
-  if test -n "${!_trackmania_mac_name+x}"; then TRACKMANIA_MAC_EXPLICIT_PATHS=1; fi
-done
-unset _trackmania_mac_name
-readonly TRACKMANIA_MAC_EXPLICIT_PATHS
+readonly TRACKMANIA_MAC_EXPLICIT_PATHS="${TRACKMANIA_MAC_ROOT+1}${TRACKMANIA_MAC_PREFIX+1}${TRACKMANIA_MAC_USERDATA+1}"
 # The Game app path given the same way. It turns off the title's app-name file
 # (trackmania_mac.app.names) and so renaming the app (rename-apps).
-TRACKMANIA_MAC_EXPLICIT_APPS=""
-if test -n "${TRACKMANIA_MAC_APP+x}"; then
-  TRACKMANIA_MAC_EXPLICIT_APPS=1
-fi
-readonly TRACKMANIA_MAC_EXPLICIT_APPS
+readonly TRACKMANIA_MAC_EXPLICIT_APPS="${TRACKMANIA_MAC_APP+1}"
 # Launch options an installed launcher records (install_app). One given by the
 # environment (or this launcher's own config) is the user's choice; for the others
 # install_app keeps what the launcher it replaces recorded, so reinstalling the
@@ -217,6 +207,8 @@ trackmania_mac_python() {
 }
 
 : "${TRACKMANIA_MAC_TITLE:=tmnf}"
+# The Python modules read the title from the environment.
+export TRACKMANIA_MAC_TITLE
 # shellcheck source=src/shell/lib/titles.sh
 . "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/lib/titles.sh"
 
@@ -227,24 +219,13 @@ case "${1:-}" in
     # Help must print without a usable Python. The Python hub backend contains
     # broken registry files per title and computes its paths from the registry
     # itself; a strict shell-side gate here would break that containment. So no
-    # Python is started here, and the title and pin fields are only defined
-    # (empty) to keep the guarded defaults below from tripping `set -u`.
-    TRACKMANIA_MAC_TITLE_LEGACY_PREFIX_SUBDIR=""
-    TRACKMANIA_MAC_TITLE_GAME_DIR_NAME=""
-    TRACKMANIA_MAC_TITLE_GAME_EXE=""
-    TRACKMANIA_MAC_TITLE_LAUNCHER_EXE=""
-    TRACKMANIA_MAC_TITLE_USER_SUBDIR=""
-    TRACKMANIA_MAC_TITLE_APP_NAME=""
-    DIRECTX_VERSION="" DIRECTX_URL="" DIRECTX_SHA256=""
-    TMLOADER_URL="" TMLOADER_BUNDLE_VERSION="" TMLOADER_SHA256="" TMLOADER_EXE_SHA256=""
-    TMCOMP_VERSION="" TMCOMP_URL="" TMCOMP_SHA256="" TMCOMP_DLL_SHA256=""
-    COREMOD_VERSION="" COREMOD_URL="" COREMOD_SHA256="" COREMOD_DLL_SHA256=""
-    TMFOREVER_VERSION="" TMFOREVER_URL="" TMFOREVER_SHA256="" TMFOREVER_EXE_SHA256=""
-    TMLOADER_PRODUCTS="" TMCOMP_ARCHIVE_NAME="" TMCOMP_DIR_REL=""
-    COREMOD_ARCHIVE_NAME="" COREMOD_DIR_REL="" TMFOREVER_ARCHIVE_NAME="" TMFOREVER_DIR_REL=""
-    TMLOADER_PREFIX_DIR="" TMLOADER_EXE_REL="" TMCOMP_DLL_REL="" TMLOADER_GAME_EXE_REL=""
+    # Python is started here, and the title and pin fields that the rest of
+    # this file expands are only defined (empty), for `set -u`.
+    TRACKMANIA_MAC_TITLE_APP_NAME="" TRACKMANIA_MAC_TITLE_GAME_DIR_NAME=""
+    TRACKMANIA_MAC_TITLE_GAME_EXE="" TRACKMANIA_MAC_TITLE_LAUNCHER_EXE=""
+    TMLOADER_BUNDLE_VERSION="" OPENAL_SOFT_VERSION="" TMLOADER_PREFIX_DIR=""
+    TMLOADER_EXE_REL="" TMCOMP_DLL_REL="" TMLOADER_GAME_EXE_REL=""
     TMLOADER_COREMOD_DLL_REL="" TMLOADER_SETTINGS_REL="" TMLOADER_PROFILE_REL=""
-    OPENAL_SOFT_VERSION="" OPENAL_SOFT_URL="" OPENAL_SOFT_SHA256="" OPENAL_SOFT_DLL_SHA256=""
     ;;
   *)
     trackmania_mac_title_is_known "$TRACKMANIA_MAC_TITLE" \
@@ -252,7 +233,6 @@ case "${1:-}" in
     check_python
     trackmania_mac_load_title "$TRACKMANIA_MAC_TITLE" \
       || die "Invalid title registry entry: ${TRACKMANIA_MAC_TITLES_DIR}/${TRACKMANIA_MAC_TITLE}.json"
-    : "${TRACKMANIA_MAC_ROOT:=${TRACKMANIA_MAC_DATA_DIR}/games/${TRACKMANIA_MAC_TITLE}}"
     # The runtime's Wine fast paths (patches/wine 0013, 0016-0018) are tuned for
     # titles with the wine-fast-paths component; every other title runs with them
     # switched off. A value already in the environment wins.
@@ -262,6 +242,7 @@ case "${1:-}" in
     fi
     ;;
 esac
+: "${TRACKMANIA_MAC_ROOT:=${TRACKMANIA_MAC_DATA_DIR}/games/${TRACKMANIA_MAC_TITLE}}"
 
 # Wine-owned Direct3D 9 shader compilers that installation restores over the
 # native DXSETUP copies and Play forces to builtin. tests/test_installation.py
@@ -291,8 +272,7 @@ fi
 _trackmania_mac_app_file=""
 if test -z "$TRACKMANIA_MAC_EXPLICIT_APPS" && test -n "$TRACKMANIA_MAC_TITLE_APP_NAME" \
   && { test -e "${TRACKMANIA_MAC_ROOT}/app-name" || test -L "${TRACKMANIA_MAC_ROOT}/app-name"; }; then
-  _trackmania_mac_app_names="$(TRACKMANIA_MAC_TITLE="$TRACKMANIA_MAC_TITLE" TRACKMANIA_MAC_TITLES_DIR="$TRACKMANIA_MAC_TITLES_DIR" \
-    trackmania_mac_python -m trackmania_mac.app.names export "$TRACKMANIA_MAC_ROOT")" \
+  _trackmania_mac_app_names="$(trackmania_mac_python -m trackmania_mac.app.names export "$TRACKMANIA_MAC_ROOT")" \
     || die "Cannot read the app names in ${TRACKMANIA_MAC_ROOT}/app-name"
   eval "$_trackmania_mac_app_names"
   unset _trackmania_mac_app_names
@@ -321,9 +301,6 @@ unset _trackmania_mac_app_file
 # x87sidecar hooks Rosetta builds from macOS 15.4 on. Wine starts it in
 # cooperative mode, which runs the game unhooked on any other Rosetta.
 TRACKMANIA_MAC_X87_UNSUPPORTED_HINT="x87sidecar does not support this Rosetta, so the game runs on stock Rosetta and is slower. x87 acceleration needs macOS 15.4 or later; set TRACKMANIA_MAC_X87=off to skip it."
-# Title-agnostic fallback: the hub commands never consume TRACKMANIA_MAC_ROOT themselves,
-# and title-aware commands set their own per-title default above.
-: "${TRACKMANIA_MAC_ROOT:=${TRACKMANIA_MAC_DATA_DIR}/games/${TRACKMANIA_MAC_TITLE}}"
 : "${TRACKMANIA_MAC_PREFIX:=${TRACKMANIA_MAC_ROOT}/prefix}"
 # Game's OpenAL implementation, applied by make install: soft or creative. The
 # last applied choice stays until TRACKMANIA_MAC_OPENAL selects another one.
@@ -382,15 +359,7 @@ readonly GAME_OPENAL_COPYING="${GAME_DIR}/OpenAL32.COPYING.txt"
 # on large archives; shasum remains the fallback when no Python is usable here.
 # -I is not an option: it would drop the PYTHONPATH that locates the package.
 sha256_file() {
-  local digest
-  if python_is_usable; then
-    if digest="$(PYTHONPATH="$TRACKMANIA_MAC_PYTHONPATH" "$TRACKMANIA_MAC_PYTHON" -m trackmania_mac.install.hashing sha256 "$1" 2>/dev/null)" \
-      && [[ "$digest" =~ ^[0-9a-f]{64}$ ]]; then
-      printf '%s\n' "$digest"
-      return 0
-    fi
-  fi
-  shasum -a 256 "$1" | awk '{print $1}'
+  sha256_files "$1"
 }
 
 # One lowercase digest per line for each PATH, from a single Python start. If that
@@ -583,8 +552,7 @@ game_exe_finish_pending() {
   local stage
   title_has nx-compat || title_has game-exe-patch || return 1
   test -f "$GAME_EXE" || return 1
-  stage="$(TRACKMANIA_MAC_TITLE="$TRACKMANIA_MAC_TITLE" TRACKMANIA_MAC_TITLES_DIR="$TRACKMANIA_MAC_TITLES_DIR" \
-    trackmania_mac_python -m trackmania_mac.install.exe_patch stage "$GAME_DIR")" || return 1
+  stage="$(trackmania_mac_python -m trackmania_mac.install.exe_patch stage "$GAME_DIR")" || return 1
   test "$stage" = nx || test "$stage" = patch
 }
 
@@ -594,8 +562,7 @@ game_exe_finish_pending() {
 # owns every rule and prints a warning for each folder it leaves as it is.
 # `link` moves files, so its callers hold the prefix operation lock.
 game_save_links() {
-  TRACKMANIA_MAC_TITLE="$TRACKMANIA_MAC_TITLE" TRACKMANIA_MAC_TITLES_DIR="$TRACKMANIA_MAC_TITLES_DIR" \
-    trackmania_mac_python -m trackmania_mac.install.game_saves "$1" "$GAME_DIR" "$TRACKMANIA_MAC_USERDATA"
+  trackmania_mac_python -m trackmania_mac.install.game_saves "$1" "$GAME_DIR" "$TRACKMANIA_MAC_USERDATA"
 }
 
 # sync_game_save_links — link the title's game-folder saves before anything
@@ -819,8 +786,6 @@ wineserver_binary() {
 
   if test -x "$sibling"; then
     printf '%s\n' "$sibling"
-  elif test -x "$(CDPATH='' cd -- "$(dirname -- "$wine_bin")/.." && pwd)/server/wineserver"; then
-    printf '%s\n' "$(CDPATH='' cd -- "$(dirname -- "$wine_bin")/.." && pwd)/server/wineserver"
   else
     return 1
   fi

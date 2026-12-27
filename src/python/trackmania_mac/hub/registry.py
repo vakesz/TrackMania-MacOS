@@ -63,6 +63,8 @@ _LAYER_INSTALLERS = {
     "nx_compat": UPDATE_INSTALLERS + (ARCHIVE_INSTALLER,),
     "game_system_config": UPDATE_INSTALLERS + (ARCHIVE_INSTALLER,),
 }
+# tmf-classic: 32-bit programs only, so DirectX setup leaves out its 64-bit half
+# (install/directx.sh). Turbo and Trackmania (2020) are 64-bit.
 ENGINES = frozenset({"tmf-classic", "maniaplanet", "turbo", "ubiservices"})
 # supported: developed and checked against. provisional: installs, not yet
 # qualified under Wine. unsupported: listed, not expected to run yet.

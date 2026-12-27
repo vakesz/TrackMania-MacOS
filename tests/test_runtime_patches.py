@@ -62,13 +62,23 @@ class OffSwitchTests(unittest.TestCase):
                 self.assertIn(switch, header)
                 self.assertIn(f'"{switch}"', body)
 
+    def test_the_shared_font_order_is_on_for_every_title(self):
+        # Its header says why the old behaviour is preserved; the switch is for comparing.
+        switch = "WINE_FONTS_FROM_DESCRIPTORS"
+        (patch,) = (PATCHES / "wine").glob("0020-*.patch")
+        header, _, body = patch.read_text().partition("\ndiff --git ")
+        self.assertIn("The old behaviour is preserved", header)
+        self.assertIn(switch, header)
+        self.assertIn(f'"{switch}"', body)
+        self.assertNotIn(switch, (ROOT / "src/shell/lib/common.sh").read_text())
+
 
 MINGW = {arch: shutil.which(f"{arch}-w64-mingw32-gcc") for arch in ("i686", "x86_64")}
 
 
 @unittest.skipUnless(all(MINGW.values()), "needs mingw-w64 (i686 and x86_64)")
 class ProbeCompileTests(unittest.TestCase):
-    """smoke-connect.sh builds these with -Werror; catch a broken probe before a smoke run."""
+    """The smoke probes build these with -Werror; catch a broken probe before a smoke run."""
 
     def compile(self, arch: str, flags: tuple[str, ...], source: str, *extra: str) -> None:
         with tempfile.TemporaryDirectory() as folder:
@@ -93,6 +103,9 @@ class ProbeCompileTests(unittest.TestCase):
             ("i686", "tests/message-wait.c", ()),
             ("x86_64", "tests/message-wait.c", ()),
             ("x86_64", "tests/vulkan-batch-draw.c", ("-ld3d11",)),
+            ("x86_64", "tests/font-faces.c", ("-lgdi32",)),
+            ("i686", "tests/display-devices.c", ("-lopengl32", "-lgdi32")),
+            ("x86_64", "tests/display-devices.c", ("-lopengl32", "-lgdi32")),
             ("i686", "tests/dxgi-adapter.c", ("-municode", "-ldxgi", "-ldxguid")),
         ):
             with self.subTest(arch=arch, source=source):

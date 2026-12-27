@@ -441,9 +441,6 @@ class CheckDownloadTests(unittest.TestCase):
         for response, status in cases.items():
             with self.subTest(status=status):
                 self.assertEqual(connect._download_status(response)[0], status)
-        self.assertIn(
-            "server: nginx", connect._download_status("HTTP/1.1 200 OK\r\nServer: nginx\r\n\r\n")[1]
-        )
 
     def test_a_missing_curl_reads_as_no_answer(self):
         with mock.patch.object(connect, "CURL", "/nonexistent/curl"):

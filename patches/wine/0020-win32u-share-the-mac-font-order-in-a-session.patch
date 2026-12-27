@@ -1,0 +1,346 @@
+Subject: win32u: Ask Core Text for the order of the macOS fonts once per session.
+
+Every process that loads fonts asked Core Text for a sorted collection of all font
+descriptors, only to learn the files. Core Text asks its font service about each font to
+sort them, which takes 0.15 to 0.3 s of CPU time with about 900 fonts, and a new session
+with one program does it in about five processes.
+
+The first process still does exactly that. It stores the order in which it loads the files
+in a volatile registry key, Software\Wine\Fonts\Mac Fonts, which ends with the session. The
+other processes load the same files in the same order.
+
+The old behaviour is preserved, so this is on for every title. The order that is stored is
+the one the unchanged code produced, including Core Text's choice between duplicate fonts.
+It is only used when everything it depends on is the same, byte for byte: the list from
+CTFontManagerCopyAvailableFontURLs() (every font's file and PostScript name), the device,
+inode, size and times of every file, and the user's locale and languages. That is checked
+again before storing, in case the fonts changed while Core Text sorted them. Wine still
+reads every font file itself, so nothing but the order is shared.
+
+If the stored order is missing, stale (a font or language changed) or damaged (another type
+or length, other list data, an index out of range), the process asks Core Text as before and
+stores the order again. Another Wine session cannot supply it: each prefix has its own
+registry, and the volatile key is never saved to disk. The indexes have no checksum, so a
+program in the prefix that rewrote them with other valid ones would change the order; a crash
+cannot, because wineserver sets the value in one step.
+
+WINE_FONTS_FROM_DESCRIPTORS (any value) in the environment always asks Core Text.
+smoke-fonts.sh uses it to compare the two.
+
+diff --git a/dlls/win32u/font.c b/dlls/win32u/font.c
+index 97936e9..6a67b0a 100644
+--- a/dlls/win32u/font.c
++++ b/dlls/win32u/font.c
+@@ -46,7 +46,7 @@
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(font);
+ 
+-static HKEY wine_fonts_key;
++HKEY wine_fonts_key;
+ static HKEY wine_fonts_cache_key;
+ HKEY hkcu_key;
+ 
+diff --git a/dlls/win32u/freetype.c b/dlls/win32u/freetype.c
+index ce89912..040a0c7 100644
+--- a/dlls/win32u/freetype.c
++++ b/dlls/win32u/freetype.c
+@@ -1357,25 +1357,228 @@ done:
+ 
+ #elif defined(__APPLE__)
+ 
+-static void load_mac_font_callback(const void *value, void *context)
++static char *get_mac_font_path(CFURLRef url)
+ {
+-    CFURLRef url = value;
+     CFStringRef pathStr;
+     CFIndex len;
+     char* path;
+ 
+     pathStr = CFURLCopyFileSystemPath(url, kCFURLPOSIXPathStyle);
+-    if (!pathStr) return;
++    if (!pathStr) return NULL;
+ 
+     len = CFStringGetMaximumSizeOfFileSystemRepresentation(pathStr);
+     path = malloc( len );
+-    if (path && CFStringGetFileSystemRepresentation(pathStr, path, len))
++    if (path && !CFStringGetFileSystemRepresentation(pathStr, path, len))
+     {
+-        TRACE("font file %s\n", path);
+-        AddFontToList(NULL, path, NULL, 0, ADDFONT_EXTERNAL_FONT);
++        free( path );
++        path = NULL;
+     }
+-    free( path );
+     CFRelease(pathStr);
++    return path;
++}
++
++static void load_mac_font(const char *path)
++{
++    TRACE("font file %s\n", path);
++    AddFontToList(NULL, path, NULL, 0, ADDFONT_EXTERNAL_FONT);
++}
++
++static void load_mac_font_callback(const void *value, void *context)
++{
++    char *path = get_mac_font_path(value);
++
++    if (path) load_mac_font(path);
++    free( path );
++}
++
++/* Core Text needs 0.15 to 0.3 s to sort the font descriptors in load_mac_fonts(), so the first
++ * process of a session stores the order in which it loads the files, together with everything
++ * that Core Text's answer depends on. The key is volatile, so it ends with the session. */
++
++struct mac_font_list
++{
++    char *data;     /* the urls, the state of their files and the languages, to compare */
++    size_t len;
++    size_t size;
++    char **paths;   /* path of the file of each url */
++    UINT count;
++    UINT *order;    /* indexes in paths, in the order in which they are loaded */
++    UINT files;
++    BOOL failed;
++};
++
++static const WCHAR mac_fontsW[] = {'M','a','c',' ','F','o','n','t','s'};
++static const WCHAR filesW[] = {'F','i','l','e','s',0};
++
++static void add_mac_font_data(struct mac_font_list *list, const void *data, size_t len)
++{
++    if (list->failed) return;
++    if (len > list->size - list->len)
++    {
++        size_t size = max(list->size * 2, list->len + len);
++        char *new_data = realloc(list->data, size);
++
++        if (!new_data)
++        {
++            list->failed = TRUE;
++            return;
++        }
++        list->data = new_data;
++        list->size = size;
++    }
++    memcpy(list->data + list->len, data, len);
++    list->len += len;
++}
++
++static void add_mac_font_string(struct mac_font_list *list, CFStringRef str)
++{
++    CFIndex size = CFStringGetMaximumSizeForEncoding(CFStringGetLength(str), kCFStringEncodingUTF8) + 1;
++    char *buffer = malloc(size);
++
++    if (buffer && CFStringGetCString(str, buffer, size, kCFStringEncodingUTF8))
++        add_mac_font_data(list, buffer, strlen(buffer) + 1);
++    else
++        list->failed = TRUE;
++    free(buffer);
++}
++
++static void free_mac_font_list(struct mac_font_list *list)
++{
++    UINT i;
++
++    for (i = 0; i < list->count; i++) free(list->paths[i]);
++    free(list->paths);
++    free(list->order);
++    free(list->data);
++}
++
++static BOOL get_mac_font_list(struct mac_font_list *list)
++{
++    CFArrayRef urls, languages;
++    CFLocaleRef locale;
++    CFIndex i, count;
++
++    memset(list, 0, sizeof(*list));
++    if (!(urls = CTFontManagerCopyAvailableFontURLs())) return FALSE;
++    count = CFArrayGetCount(urls);
++    if (!(list->paths = calloc(count + 1, sizeof(*list->paths))) ||
++        !(list->order = calloc(count + 1, sizeof(*list->order)))) list->failed = TRUE;
++
++    for (i = 0; i < count && !list->failed; i++)
++    {
++        CFURLRef url = CFArrayGetValueAtIndex(urls, i);
++        struct stat st;
++        INT64 state[8] = {0};
++
++        if (!(list->paths[i] = get_mac_font_path(url)))
++        {
++            list->failed = TRUE;
++            break;
++        }
++        list->count++;
++        if (!stat(list->paths[i], &st))
++        {
++            state[0] = 1;
++            state[1] = st.st_dev;
++            state[2] = st.st_ino;
++            state[3] = st.st_size;
++            state[4] = st.st_mtimespec.tv_sec;
++            state[5] = st.st_mtimespec.tv_nsec;
++            state[6] = st.st_ctimespec.tv_sec;
++            state[7] = st.st_ctimespec.tv_nsec;
++        }
++        add_mac_font_string(list, CFURLGetString(url));
++        add_mac_font_data(list, state, sizeof(state));
++    }
++    CFRelease(urls);
++
++    /* the names that Core Text sorts by are localized */
++    if ((locale = CFLocaleCopyCurrent()))
++    {
++        add_mac_font_string(list, CFLocaleGetIdentifier(locale));
++        CFRelease(locale);
++    }
++    if ((languages = CFLocaleCopyPreferredLanguages()))
++    {
++        for (i = 0; i < CFArrayGetCount(languages); i++)
++            add_mac_font_string(list, CFArrayGetValueAtIndex(languages, i));
++        CFRelease(languages);
++    }
++
++    if (!list->failed && list->count) return TRUE;
++    free_mac_font_list(list);
++    return FALSE;
++}
++
++static BOOL load_stored_mac_fonts(const struct mac_font_list *list)
++{
++    ULONG len, size = FIELD_OFFSET(KEY_VALUE_PARTIAL_INFORMATION, Data[list->len + list->count * sizeof(UINT)]);
++    KEY_VALUE_PARTIAL_INFORMATION *info = NULL;
++    UINT i, files, index;
++    BOOL ret = FALSE;
++    HKEY hkey;
++
++    if (!(hkey = reg_open_key( wine_fonts_key, mac_fontsW, sizeof(mac_fontsW) ))) return FALSE;
++    if (!(info = malloc( size ))) goto done;
++    len = query_reg_value( hkey, filesW, info, size );
++    if (len <= list->len || (len - list->len) % sizeof(UINT) || info->Type != REG_BINARY) goto done;
++    if (memcmp( info->Data, list->data, list->len )) goto done;
++
++    files = (len - list->len) / sizeof(UINT);
++    for (i = 0; i < files; i++)
++    {
++        memcpy( &index, info->Data + list->len + i * sizeof(index), sizeof(index) );
++        if (index >= list->count) goto done;
++    }
++    for (i = 0; i < files; i++)
++    {
++        memcpy( &index, info->Data + list->len + i * sizeof(index), sizeof(index) );
++        load_mac_font( list->paths[index] );
++    }
++    ret = TRUE;
++
++done:
++    free( info );
++    NtClose( hkey );
++    return ret;
++}
++
++static void add_mac_font_order(const void *value, void *context)
++{
++    struct mac_font_list *list = context;
++    char *path;
++    UINT i;
++
++    if (list->failed) return;
++    path = get_mac_font_path(value);
++    for (i = 0; path && i < list->count; i++) if (!strcmp(path, list->paths[i])) break;
++    if (path && i < list->count && list->files < list->count) list->order[list->files++] = i;
++    else list->failed = TRUE;
++    free( path );
++}
++
++static void store_mac_fonts(struct mac_font_list *list, CFSetRef urls)
++{
++    struct mac_font_list now;
++    BOOL same;
++    HKEY hkey;
++
++    CFSetApplyFunction(urls, add_mac_font_order, list);
++    if (list->failed || !list->files) return;
++
++    /* the fonts may have changed while Core Text sorted them */
++    if (!get_mac_font_list(&now)) return;
++    same = now.len == list->len && !memcmp(now.data, list->data, now.len);
++    free_mac_font_list(&now);
++    if (!same) return;
++
++    add_mac_font_data(list, list->order, list->files * sizeof(*list->order));
++    if (list->failed) return;
++    if ((hkey = reg_create_key( wine_fonts_key, mac_fontsW, sizeof(mac_fontsW), REG_OPTION_VOLATILE, NULL )))
++    {
++        set_reg_value( hkey, filesW, REG_BINARY, list->data, list->len );
++        NtClose( hkey );
++    }
+ }
+ 
+ static void load_mac_fonts(void)
+@@ -1387,6 +1590,11 @@ static void load_mac_fonts(void)
+     CFArrayRef descs;
+     CFMutableSetRef urls;
+     CFIndex i;
++    struct mac_font_list list;
++    BOOL have_list;
++
++    have_list = !getenv("WINE_FONTS_FROM_DESCRIPTORS") && get_mac_font_list(&list);
++    if (have_list && load_stored_mac_fonts(&list)) goto done;
+ 
+     removeDupesKey = kCTFontCollectionRemoveDuplicatesOption;
+     removeDupesValue = kCFBooleanTrue;
+@@ -1397,7 +1605,7 @@ static void load_mac_fonts(void)
+     if (!col)
+     {
+         WARN("CTFontCollectionCreateFromAvailableFonts failed\n");
+-        return;
++        goto done;
+     }
+ 
+     descs = CTFontCollectionCreateMatchingFontDescriptors(col);
+@@ -1405,7 +1613,7 @@ static void load_mac_fonts(void)
+     if (!descs)
+     {
+         WARN("CTFontCollectionCreateMatchingFontDescriptors failed\n");
+-        return;
++        goto done;
+     }
+ 
+     urls = CFSetCreateMutable(NULL, 0, &kCFTypeSetCallBacks);
+@@ -1413,7 +1621,7 @@ static void load_mac_fonts(void)
+     {
+         WARN("CFSetCreateMutable failed\n");
+         CFRelease(descs);
+-        return;
++        goto done;
+     }
+ 
+     for (i = 0; i < CFArrayGetCount(descs); i++)
+@@ -1445,8 +1653,12 @@ static void load_mac_fonts(void)
+ 
+     CFRelease(descs);
+ 
++    if (have_list) store_mac_fonts(&list, urls);
+     CFSetApplyFunction(urls, load_mac_font_callback, NULL);
+     CFRelease(urls);
++
++done:
++    if (have_list) free_mac_font_list(&list);
+ }
+ 
+ #endif
+diff --git a/dlls/win32u/ntgdi_private.h b/dlls/win32u/ntgdi_private.h
+index 10ccb6e..635eb2d 100644
+--- a/dlls/win32u/ntgdi_private.h
++++ b/dlls/win32u/ntgdi_private.h
+@@ -350,6 +350,7 @@ extern int add_gdi_face( const WCHAR *family_name, const WCHAR *second_name,
+                          const struct bitmap_font_size *size );
+ extern UINT font_init(void);
+ extern const struct font_backend_funcs *init_freetype_lib(void);
++extern HKEY wine_fonts_key;
+ 
+ /* opentype.c */
+ 

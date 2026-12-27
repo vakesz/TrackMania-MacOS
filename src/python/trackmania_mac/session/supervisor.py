@@ -26,10 +26,13 @@ import time
 
 from trackmania_mac import markers
 from trackmania_mac.guard import operation_guard
+from trackmania_mac.guard.child_wait import ChildWait
 from trackmania_mac.guard.managed_paths import check_prefix, safe_path
 
 
 POLL_SECONDS = 0.05
+# How long the helper may take to end by itself after its final result.
+HELPER_EXIT_SECONDS = 0.25
 # Exit status of run after the helper stopped a --redirect process and the
 # prefix was shut down. Distinct from target status 0/1, errors (2), timeouts
 # (124) and signals (128+n).
@@ -566,6 +569,22 @@ class _Cleanup:
     deadline: "float | None" = None
 
 
+def _let_helper_end(helper_host, waiter, interrupted, cleanup_timeout):
+    """Wait a moment for the helper, which exits right after its final result.
+
+    Shutting the wineserver down while the helper is still leaving takes about
+    half a second longer. Best effort: a helper that stays is left to the cleanup,
+    which keeps nearly all of its time however short that is.
+    """
+    deadline = time.monotonic() + min(HELPER_EXIT_SECONDS, cleanup_timeout / 10)
+    while helper_host.poll() is None:
+        _check_interrupt(interrupted)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return
+        waiter.wait(remaining)
+
+
 def _supervise(
     helper_host,
     result_path,
@@ -576,6 +595,7 @@ def _supervise(
     cleanup_timeout,
     interrupted,
     cleanup,
+    waiter,
 ):
     """Follow the native result until the target exits or is redirected.
 
@@ -602,6 +622,7 @@ def _supervise(
                     label = "exception status" if code in EXCEPTION_STATUSES else "target status"
                     _log(f"{label} 0x{code:08x} ({code})")
                 deadline = cleanup.deadline = time.monotonic() + cleanup_timeout
+                _let_helper_end(helper_host, waiter, interrupted, cleanup_timeout)
                 _cleanup(server, env, deadline, interrupted)
                 # Prefix shutdown can change the host exit status. The
                 # native result, not that host status, identifies game exit.
@@ -630,7 +651,12 @@ def _supervise(
             raise ValueError(
                 f"Helper ended with status {host_status} without a final native result"
             )
-        time.sleep(POLL_SECONDS)
+        if running:
+            # The rest of the session: the result's folder, the helper's exit
+            # and a signal each end this wait at once.
+            waiter.wait()
+        else:
+            time.sleep(POLL_SECONDS)
 
 
 def run(
@@ -751,6 +777,7 @@ def run(
                 umask=0o077,
             )
             cleanup = _Cleanup()
+            waiter = ChildWait(helper_host.pid, directory)
             try:
                 return _supervise(
                     helper_host,
@@ -762,8 +789,10 @@ def run(
                     cleanup_timeout,
                     interrupted,
                     cleanup,
+                    waiter,
                 )
             finally:
+                waiter.close()
                 deadline = cleanup.deadline
         finally:
             if deadline is None:

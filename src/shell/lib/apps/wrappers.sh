@@ -162,7 +162,9 @@ keep_launcher_python() {
     warn "The launcher's bundled Python is older than 3.12, so it is not kept."
     return 0
   fi
-  cp -R "${live}/python" "${staging}/" || die "Cannot copy the launcher's bundled Python."
+  # A clone where possible, else a copy (see stage_launcher_payload).
+  { test "$(umask)" = 0022 && cp -cR "${live}/python" "${staging}/" 2>/dev/null; } \
+    || cp -R "${live}/python" "${staging}/" || die "Cannot copy the launcher's bundled Python."
   say "Keeping the launcher's bundled Python."
 }
 
@@ -210,8 +212,13 @@ install_app() {
     # replaces already has (copied; the live launcher is never moved for this)
     # when that is a real directory of Python 3.12 or newer.
     keep_launcher_python "$staging"
-    test -x "${staging}/python/bin/python3" \
-      || warn "This copy has no bundled Python, so the Game app it installs cannot start, nor can the hub open the game's launcher. Install the app from the TrackMania Mac hub app instead."
+    if test -x "${staging}/python/bin/python3"; then
+      # Only a slower start without it, so a failure does not stop the install.
+      compile_payload_sources "$staging" checked-hash \
+        || warn "Could not compile the launcher's Python modules; it starts a little slower."
+    else
+      warn "This copy has no bundled Python, so the Game app it installs cannot start, nor can the hub open the game's launcher. Install the app from the TrackMania Mac hub app instead."
+    fi
     # printf %q keeps spaces, apostrophes and shell metacharacters literal.
     for setting in "${LAUNCHER_SETTINGS[@]}"; do
       value="$(launch_setting_value "$setting" "$previous")"

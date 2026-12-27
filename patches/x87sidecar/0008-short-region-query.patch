@@ -1,0 +1,31 @@
+Subject: x87: Ask for the short region info when checking whether guest code is writable.
+
+For every x87 block Rosetta translates, the sidecar looks up the maximum
+protection of the block's mapping (X87_SMC_SPLIT). It asked
+mach_vm_region_recurse for the full submap info, for which the kernel counts
+the resident, shared and dirty pages of the whole mapping. In the shared cache
+one such lookup takes 4 to 7 ms, and with translations of macOS libraries
+disabled every Wine process looks up about 60 of them while it starts.
+
+The short info has the same max_protection and is_submap, and the call returns
+the same address, size and depth, without that count. The lookup only reads
+those, so its answers do not change. The other full query, in looksLikeCode,
+runs only for the sampling profiler and is left alone.
+
+diff --git a/rosetta_loader/src/sidecar.cpp b/rosetta_loader/src/sidecar.cpp
+index b8fe522..d512668 100644
+--- a/rosetta_loader/src/sidecar.cpp
++++ b/rosetta_loader/src/sidecar.cpp
+@@ -2137,8 +2137,10 @@ bool guestMaxProtection(mach_port_t task, uint64_t va, vm_prot_t& maxProt, uint6
+     for (;;) {
+         mach_vm_address_t address = va;
+         mach_vm_size_t size = 0;
+-        vm_region_submap_info_data_64_t info{};
+-        mach_msg_type_number_t count = VM_REGION_SUBMAP_INFO_COUNT_64;
++        // The short form: for the full one the kernel counts the pages of the
++        // whole mapping, which takes milliseconds in the shared cache.
++        vm_region_submap_short_info_data_64_t info{};
++        mach_msg_type_number_t count = VM_REGION_SUBMAP_SHORT_INFO_COUNT_64;
+         g_statVmSyscalls.fetch_add(1, std::memory_order_relaxed);
+         if (mach_vm_region_recurse(task, &address, &size, &depth,
+                                    reinterpret_cast<vm_region_recurse_info_t>(&info),

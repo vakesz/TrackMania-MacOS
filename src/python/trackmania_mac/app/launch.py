@@ -69,8 +69,6 @@ def _open_file(path):
 
 
 def run(launcher, action, log_path):
-    if action not in ("play", "configure"):
-        raise ValueError("Action must be play or configure")
     path = Path(log_path)
     if (
         not path.is_absolute()

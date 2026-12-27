@@ -20,6 +20,7 @@ import stat
 from pathlib import Path
 
 from trackmania_mac import legacy
+from trackmania_mac.session import dxvk_config
 
 CONFIG = Path("config") / "installation.sh"
 LINE = re.compile(r'if test -z "\$\{([A-Z0-9_]+):-\}"; then export ([A-Z0-9_]+)=(.+); fi')
@@ -42,9 +43,8 @@ LAUNCH_DEFAULTS = {
     "FRAME_RATE": "game",
 }
 RENDERERS = ("d9vk", "wined3d-vulkan", "wined3d-gl")
-# The display presets: install/display_config.py and session/dxvk_config.py apply them.
+# Applied by install/display_config.py.
 RESOLUTIONS = ("game", "native", "retina")
-FRAME_RATES = ("game", "display", "60", "unlimited")
 _WINDOW_SIZE = re.compile(r"([1-9][0-9]{0,4})x([1-9][0-9]{0,4})")
 
 
@@ -155,7 +155,7 @@ def valid_launch_option(key: str, value: str) -> bool:
     if key == "RESOLUTION":
         return value in RESOLUTIONS
     if key == "FRAME_RATE":
-        return value in FRAME_RATES
+        return value in dxvk_config.OPTIONS
     if key == "WINDOW_SIZE":
         if value == "fullscreen":
             return True

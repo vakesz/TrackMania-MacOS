@@ -5,12 +5,12 @@ import stat
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from unittest import mock
 
 from trackmania_mac.app import launch
 from hang_guard import SUBPROCESS_TIMEOUT
+from helpers import unrelated_sleeper, wait_for
 
 SCRIPT = Path(__file__).resolve().parents[1] / "src/python/trackmania_mac/app/launch.py"
 
@@ -79,15 +79,6 @@ class AppLaunch(unittest.TestCase):
         if process.poll() is None:
             process.kill()
         process.wait(timeout=SUBPROCESS_TIMEOUT)
-
-    def wait_file(self, path, process=None):
-        deadline = time.monotonic() + SUBPROCESS_TIMEOUT
-        while not path.exists():
-            if process is not None and process.poll() is not None:
-                self.fail("Launcher exited before fixture was ready")
-            if time.monotonic() > deadline:
-                self.fail("Timed out waiting for " + str(path))
-            time.sleep(0.01)
 
     def write_log(self, path, data):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -261,7 +252,7 @@ class AppLaunch(unittest.TestCase):
         )
         first = self.spawn()
         self.addCleanup(release.touch)
-        self.wait_file(ready, first)
+        wait_for(ready, process=first)
         lock = Path(str(self.log) + ".lock")
         inode, before = lock.stat().st_ino, self.log.read_bytes()
         self.marker.unlink()
@@ -280,8 +271,7 @@ class AppLaunch(unittest.TestCase):
         self.assertTrue(self.backup(1).exists())
 
     def test_wrapper_signals_forward_to_launcher_only_and_wait_for_cleanup(self):
-        unrelated = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-        self.addCleanup(self.stop, unrelated)
+        unrelated = unrelated_sleeper(self)
         for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             with self.subTest(signum=signum):
                 ready = self.root / ("ready-" + str(signum))
@@ -300,7 +290,7 @@ class AppLaunch(unittest.TestCase):
                     + "time.sleep(60)"
                 )
                 process = self.spawn()
-                self.wait_file(ready, process)
+                wait_for(ready, process=process)
                 process.send_signal(signum)
                 self.assertEqual(process.wait(timeout=SUBPROCESS_TIMEOUT), 128 + signum)
                 self.assertEqual(received.read_text(), str(int(signum)))
@@ -334,12 +324,12 @@ class AppLaunch(unittest.TestCase):
         )
         self.addCleanup(release.touch)
         self.assertEqual(self.cli().returncode, 124)
-        self.wait_file(ready)
+        wait_for(ready)
         self.stub()
         self.assertEqual(self.cli().returncode, 0)
         self.assertGreater(self.backup(1).stat().st_size, launch.ROTATE_BYTES)
         release.touch()
-        self.wait_file(done)
+        wait_for(done)
         self.assertIn(b"survived\n", self.backup(1).read_bytes())
         self.assertNotIn(b"survived\n", self.log.read_bytes())
 

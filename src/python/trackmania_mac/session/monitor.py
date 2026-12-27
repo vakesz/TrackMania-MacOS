@@ -32,7 +32,7 @@ ROOT = Path(__file__).resolve().parents[4]
 SOURCE = ROOT / "src/c/game-state.c"
 # MinGW flags for game-state.c; .github/workflows/check.yml builds it with the same ones.
 GAME_STATE_CFLAGS = ("-O2", "-Wall", "-Wextra", "-Werror")
-PROC_PIDLISTTHREADS, PROC_PIDTHREADINFO, PROC_PIDTBSDINFO = 6, 5, 3
+PROC_PIDLISTTHREADS, PROC_PIDTHREADINFO = 6, 5
 RESCAN_SECONDS = 5.0  # a ps scan costs ~50 ms of CPU; never run it more often than this
 
 
@@ -50,45 +50,6 @@ class ThreadInfo(ctypes.Structure):
         ("maxpriority", ctypes.c_int32),
         ("name", ctypes.c_char * 64),
     ]
-
-
-class BsdInfo(ctypes.Structure):
-    """struct proc_bsdinfo from <sys/proc_info.h>; only the start time is read."""
-
-    _fields_ = [
-        ("flags", ctypes.c_uint32),
-        ("status", ctypes.c_uint32),
-        ("xstatus", ctypes.c_uint32),
-        ("pid", ctypes.c_uint32),
-        ("ppid", ctypes.c_uint32),
-        ("uid", ctypes.c_uint32),
-        ("gid", ctypes.c_uint32),
-        ("ruid", ctypes.c_uint32),
-        ("rgid", ctypes.c_uint32),
-        ("svuid", ctypes.c_uint32),
-        ("svgid", ctypes.c_uint32),
-        ("rfu_1", ctypes.c_uint32),
-        ("comm", ctypes.c_char * 16),
-        ("name", ctypes.c_char * 32),
-        ("nfiles", ctypes.c_uint32),
-        ("pgid", ctypes.c_uint32),
-        ("pjobc", ctypes.c_uint32),
-        ("tdev", ctypes.c_uint32),
-        ("tpgid", ctypes.c_uint32),
-        ("nice", ctypes.c_int32),
-        ("start_sec", ctypes.c_uint64),
-        ("start_usec", ctypes.c_uint64),
-    ]
-
-
-def start_time(pid, libproc):
-    """(seconds, microseconds) the process started, or None; tells a reused pid from the game."""
-    if libproc is None:
-        return None
-    info = BsdInfo()
-    if libproc.proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, ctypes.byref(info), ctypes.sizeof(info)) <= 0:
-        return None
-    return info.start_sec, info.start_usec
 
 
 def emit(event, **fields):
@@ -134,26 +95,21 @@ def game_pid(exe_name):
 class GameTracker:
     """Follows the game process without scanning ps every tick.
 
-    The pid found by one scan is checked each tick with kill(pid, 0) and its
-    start time, which is cheap and catches both exit and pid reuse. ps runs only
-    while no game is known, and at most every RESCAN_SECONDS.
+    The pid found by one scan is checked each tick with kill(pid, 0), which is
+    cheap. ps runs only while no game is known, and at most every RESCAN_SECONDS.
     """
 
-    def __init__(self, exe_name, libproc=None, scan=game_pid, clock=time.monotonic):
-        self.exe_name, self.libproc, self.scan, self.clock = exe_name, libproc, scan, clock
-        self.pid = self.started = None
+    def __init__(self, exe_name, scan=game_pid, clock=time.monotonic):
+        self.exe_name, self.scan, self.clock = exe_name, scan, clock
+        self.pid = None
         self.last_scan = float("-inf")
 
     def poll(self):
-        if self.pid is not None and not (
-            alive(self.pid) and start_time(self.pid, self.libproc) == self.started
-        ):
-            self.pid = self.started = None
+        if self.pid is not None and not alive(self.pid):
+            self.pid = None
         if self.pid is None and self.clock() - self.last_scan >= RESCAN_SECONDS:
             self.last_scan = self.clock()
             self.pid = self.scan(self.exe_name)
-            if self.pid is not None:
-                self.started = start_time(self.pid, self.libproc)
         return self.pid
 
 
@@ -272,24 +228,18 @@ def main():
     parser.add_argument("--game-exe", required=True, help="the title's executable file name")
     parser.add_argument("--interval", type=float, default=5.0, help="seconds between CPU samples")
     args = parser.parse_args()
-    try:
-        os.nice(10)
-    except OSError:
-        pass
-    try:
-        libproc = ctypes.CDLL("/usr/lib/libproc.dylib")
-        libproc.proc_pidinfo.argtypes = [
-            ctypes.c_int,
-            ctypes.c_int,
-            ctypes.c_uint64,
-            ctypes.c_void_p,
-            ctypes.c_int,
-        ]
-    except OSError:
-        libproc = None
+    os.nice(10)
+    libproc = ctypes.CDLL("/usr/lib/libproc.dylib")
+    libproc.proc_pidinfo.argtypes = [
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_uint64,
+        ctypes.c_void_p,
+        ctypes.c_int,
+    ]
 
     helper = start_state_helper(args.cache, args.prefix, args.wine)
-    tracker, front = GameTracker(args.game_exe, libproc), FrontTracker()
+    tracker, front = GameTracker(args.game_exe), FrontTracker()
     focus = power = None
     last_power = last_sample = float("-inf")
     sampled = None  # the game process `previous` belongs to
@@ -314,7 +264,7 @@ def main():
                 if current_power != power:
                     power = current_power
                     emit("power", **current_power)
-            if game is not None and libproc is not None and now - last_sample >= args.interval:
+            if game is not None and now - last_sample >= args.interval:
                 last_sample = now
                 current = threads(game, libproc)
                 if previous and previous_time is not None:

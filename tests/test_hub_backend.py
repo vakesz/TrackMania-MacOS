@@ -21,15 +21,14 @@ from unittest import mock
 from trackmania_mac.hub import run as hub_run
 from trackmania_mac.hub import paths as hub_paths
 from trackmania_mac.hub import diagnostics, registry, snapshot, state
-from trackmania_mac.install import modloader, system_config
+from trackmania_mac.install import modloader
 from trackmania_mac.install import version as project_version
 from hang_guard import SUBPROCESS_TIMEOUT
+from helpers import FAKE_KEY, sunrise_config
 
 
 ROOT = Path(__file__).resolve().parents[1]
 CLI = ROOT / "src/shell/cli/trackmania-mac"
-# A synthetic key in the shape the Sunrise eXtreme launcher registers; never a real one.
-FAKE_SUNRISE_KEY = "TEST0-FAKE0-KEY00-00000"
 
 
 def write_launcher_python(home, title_id):
@@ -39,16 +38,6 @@ def write_launcher_python(home, title_id):
     python.write_text("#!/bin/sh\n")
     python.chmod(0o755)
     return python
-
-
-def sunrise_system_config(key):
-    """A text Default.SystemConfig.Gbx whose key chunk 0x0B005012 holds KEY."""
-    chunk = system_config._chunk
-    tokens = ["b005000", "0", "1", "0"]
-    tokens += chunk("b005012", ["", "", key, "False", "0"])
-    tokens += chunk("b005020", ["False"] + chunk("b013001", ["800", "600"]) + ["facade01"])
-    tokens += ["facade01", ""]
-    return system_config.TEXT_2006_HEADER + "\r\n".join(tokens).encode("ascii")
 
 
 FIXTURE = ROOT / "tests/fixtures/hub/snapshot.json"
@@ -369,18 +358,18 @@ class HubBackendTests(unittest.TestCase):
             (game / "TmSunrise.exe").touch()
             # The launcher writes the file on its first run.
             self.assertEqual(cd_key(), {"ready": False, "note": "CD key required"})
-            settings.write_bytes(sunrise_system_config(""))
+            settings.write_bytes(sunrise_config(""))
             self.assertEqual(cd_key(), {"ready": False, "note": "CD key required"})
-            settings.write_bytes(sunrise_system_config(FAKE_SUNRISE_KEY))
+            settings.write_bytes(sunrise_config())
             self.assertEqual(cd_key(), {"ready": True, "note": "CD key present"})
             # The snapshot reports only whether a key exists, never the key.
-            self.assertNotIn(FAKE_SUNRISE_KEY, snapshot_text())
+            self.assertNotIn(FAKE_KEY, snapshot_text())
             # A Nadeo.ini key does not count for this title, nor a symlinked file.
             settings.unlink()
             (game / "Nadeo.ini").write_text("[TmForever]\nInstallKey=K-1\n")
             self.assertEqual(cd_key(), {"ready": False, "note": "CD key required"})
             real = game / "real.Gbx"
-            real.write_bytes(sunrise_system_config(FAKE_SUNRISE_KEY))
+            real.write_bytes(sunrise_config())
             settings.symlink_to(real)
             self.assertEqual(cd_key(), {"ready": False, "note": "CD key required"})
 
@@ -405,11 +394,11 @@ class HubBackendTests(unittest.TestCase):
             (game / "TMORIGINAL.EXE").touch()
             self.assertEqual(cd_key(), {"ready": False, "note": "CD key required"})
             settings = game / "Default.SystemConfig.Gbx"
-            settings.write_bytes(sunrise_system_config(""))
+            settings.write_bytes(sunrise_config(""))
             self.assertEqual(cd_key(), {"ready": False, "note": "CD key required"})
-            settings.write_bytes(sunrise_system_config(FAKE_SUNRISE_KEY))
+            settings.write_bytes(sunrise_config())
             self.assertEqual(cd_key(), {"ready": True, "note": "CD key present"})
-            self.assertNotIn(FAKE_SUNRISE_KEY, snapshot_text())
+            self.assertNotIn(FAKE_KEY, snapshot_text())
 
     def test_cd_key_gate_accepts_a_key_registered_in_the_game_launcher(self):
         # The retail launcher's Register key stores the key in the player's
@@ -2352,7 +2341,7 @@ class HubBackendTests(unittest.TestCase):
         for folder, exe in ((sunrise, "TmSunrise.exe"), (united, "TmForever.exe")):
             folder.mkdir(parents=True)
             (folder / exe).touch()
-        (sunrise / "Default.SystemConfig.Gbx").write_bytes(sunrise_system_config(FAKE_SUNRISE_KEY))
+        (sunrise / "Default.SystemConfig.Gbx").write_bytes(sunrise_config())
         (united / "Nadeo.ini").write_text(f"[TmForever]\nInstallKey={nadeo_key}\n")
         config = home / "Library/TrackManiaMacOS/saves/tmu/TrackMania/Config"
         config.mkdir(parents=True)
@@ -2370,9 +2359,9 @@ class HubBackendTests(unittest.TestCase):
                     self.assertTrue(snapshot_json["state"]["cdKey"]["ready"])
                     for name in archive.namelist():
                         body = archive.read(name)
-                        for secret in (FAKE_SUNRISE_KEY.encode(), nadeo_key.encode(), pkey):
+                        for secret in (FAKE_KEY.encode(), nadeo_key.encode(), pkey):
                             self.assertNotIn(secret, body, name)
-                self.assertNotIn(FAKE_SUNRISE_KEY, urllib.parse.unquote(report.form_url))
+                self.assertNotIn(FAKE_KEY, urllib.parse.unquote(report.form_url))
 
     def test_diagnostics_form_url_fields(self):
         doctor = "ok: fine\nwarning: gpu slow\nerror: no wine\nResult: 1 problem\n\n(doctor exit status 1)\n"

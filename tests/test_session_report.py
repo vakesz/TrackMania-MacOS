@@ -315,7 +315,7 @@ class TrackerTests(unittest.TestCase):
 
     def stub_run(self, ps):
         def run(command, **_):
-            self.calls.append(list(command[:2] if command[0] == "lsappinfo" else command[:1]))
+            self.calls.append(list(command[:1]))
             if command[0] == "ps":
                 return mock.Mock(stdout=ps)
             if command[1] == "front":
@@ -323,20 +323,6 @@ class TrackerTests(unittest.TestCase):
             return mock.Mock(stdout="    pid = 4242 !cgsConnection\n")
 
         return mock.patch.object(monitor.subprocess, "run", side_effect=run)
-
-    def ticks(self, count, ps):
-        game = monitor.GameTracker("TmForever.exe", libproc=None, clock=lambda: self.now)
-        front = monitor.FrontTracker()
-        seen = []
-        with (
-            self.stub_run(ps),
-            mock.patch.object(monitor, "alive", side_effect=lambda _: self.alive),
-        ):
-            for tick in range(count):
-                self.now = float(tick)
-                pid = game.poll()
-                seen.append((pid, front.pid() if pid is not None else None))
-        return seen
 
     def test_game_pid_matches_only_the_given_exe(self):
         ps = "  100 /sbin/launchd\n 4242 Z:\\Games\\TmForever.exe\n 4343 C:\\MP\\ManiaPlanet.exe -x\n"
@@ -346,11 +332,18 @@ class TrackerTests(unittest.TestCase):
             self.assertIsNone(monitor.game_pid("Tm.orever.exe"))
 
     def test_a_running_game_and_the_front_app_are_followed(self):
-        seen = self.ticks(5, self.GAME_PS)
-        self.assertEqual(set(seen), {(4242, 4242)})
+        game = monitor.GameTracker("TmForever.exe", clock=lambda: self.now)
+        front = monitor.FrontTracker()
+        with (
+            self.stub_run(self.GAME_PS),
+            mock.patch.object(monitor, "alive", return_value=True),
+        ):
+            for tick in range(5):
+                self.now = float(tick)
+                self.assertEqual((game.poll(), front.pid()), (4242, 4242))
 
     def test_exited_game_is_noticed_at_once_and_rescan_is_throttled(self):
-        game = monitor.GameTracker("TmForever.exe", libproc=None, clock=lambda: self.now)
+        game = monitor.GameTracker("TmForever.exe", clock=lambda: self.now)
         with (
             self.stub_run(self.GAME_PS),
             mock.patch.object(monitor, "alive", side_effect=lambda _: self.alive),
@@ -362,18 +355,6 @@ class TrackerTests(unittest.TestCase):
             self.alive, self.now = True, 6.0
             self.assertEqual(game.poll(), 4242)
         self.assertEqual(self.calls.count(["ps"]), 2)
-
-    def test_reused_pid_is_not_mistaken_for_the_game(self):
-        starts = iter([(1, 0), (2, 0)])
-        game = monitor.GameTracker("TmForever.exe", libproc=object(), clock=lambda: self.now)
-        with (
-            self.stub_run(self.GAME_PS),
-            mock.patch.object(monitor, "alive", return_value=True),
-            mock.patch.object(monitor, "start_time", side_effect=lambda *_: next(starts)),
-        ):
-            self.assertEqual(game.poll(), 4242)  # scan records start (1, 0)
-            self.now = 1.0
-            self.assertIsNone(game.poll())  # same pid, new start time: dropped, scan throttled
 
 
 if __name__ == "__main__":

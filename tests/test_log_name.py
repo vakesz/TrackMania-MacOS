@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def shell_log_names(pairs, home):
-    """title_log_name for every (title, action) in one shell: a list of names."""
+    """title_log_name for every (title, action) in one shell."""
     environment = {
         key: value
         for key, value in os.environ.items()

@@ -17,6 +17,7 @@ from unittest import mock
 
 from trackmania_mac.hub import registry
 from trackmania_mac.install import system_config
+from helpers import FAKE_KEY, sunrise_config
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,8 +25,6 @@ NAME = "Default.SystemConfig.Gbx"
 SETTINGS = json.loads((ROOT / "config/game-settings.json").read_text())
 
 # The 252-byte seed (windowed 1280x960, 3 Frames synchro, PC3 quality chunk).
-# On a scratch copy of an installed prefix the game started with it and kept
-# the chunk as written; a fresh install with this seed has not been looked at.
 KNOWN_GOOD_1280X960 = (
     b"GBX\x06\x00TUUE"
     b"b005000\r\n0\r\n1\r\n0\r\n"
@@ -211,29 +210,6 @@ class SeedTests(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn("width must be an integer", stderr)
         self.assertEqual(os.listdir(self.game), [])
-
-
-# Synthetic stand-in for a registered key: the shape the launcher writes (23
-# characters), never a real key.
-FAKE_KEY = "TEST0-FAKE0-KEY00-00000"
-
-
-def sunrise_config(key: str = FAKE_KEY) -> bytes:
-    """A text GBX shaped like the one the Sunrise eXtreme launcher writes.
-
-    Chunk 0x0B005012 is ["", "", key, False, 0]: 16 bytes long when the key is
-    empty (before registration) and 39 with a 23-character key. A nested node
-    and chunks on both sides make the walk follow the lengths."""
-    chunk = system_config._chunk
-    tokens = ["b005000", "0", "1", "0"]
-    tokens += chunk("b005008", ["en"])
-    tokens += chunk("b005009", ["", "", "", "", "", ""])
-    tokens += chunk("b005012", ["", "", key, "False", "0"])
-    display = chunk("b013001", ["800", "600", "0", "1", "0", "0", "False", "True"])
-    tokens += chunk("b005020", ["False"] + display + ["facade01"])
-    tokens += chunk("b005031", ["False", "", "", "2350", "0", "False", "", "3", "False"])
-    tokens += ["facade01", ""]
-    return system_config.TEXT_2006_HEADER + "\r\n".join(tokens).encode("ascii")
 
 
 class InstallKeyTests(unittest.TestCase):

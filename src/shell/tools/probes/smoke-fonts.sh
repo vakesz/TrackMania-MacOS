@@ -1,6 +1,6 @@
 #!/bin/bash
-# Check that Wine picks the same face for every font family whether it lists the
-# macOS fonts by file (Wine 0020) or reads a descriptor for each font.
+# Check that Wine picks the same face for every font family whether it loads the
+# macOS fonts in the order stored for the session (Wine 0020) or asks Core Text.
 set -euo pipefail
 SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
 PROJECT_DIR="$(CDPATH='' cd -- "${SCRIPT_DIR}/../../../.." && pwd)"
@@ -24,8 +24,12 @@ list_faces() {
 }
 
 say "Testing the faces Wine picks from the macOS fonts"
-list_faces >"${probe_dir}/files"
-list_faces WINE_FONTS_FROM_DESCRIPTORS=1 >"${probe_dir}/descriptors"
-diff "${probe_dir}/descriptors" "${probe_dir}/files" \
-  || die "Wine picks other faces when it lists the macOS fonts by file."
-say "$(wc -l <"${probe_dir}/files" | tr -d ' ') font lookups give the same faces both ways"
+list_faces WINE_FONTS_FROM_DESCRIPTORS=1 >"${probe_dir}/core-text"
+list_faces >"${probe_dir}/first"
+env WINEPREFIX="$TRACKMANIA_MAC_PREFIX" WINEDEBUG=-all "$wine_bin" reg query \
+  'HKCU\Software\Wine\Fonts\Mac Fonts' /v Files >/dev/null || die "Wine did not store the order of the macOS fonts."
+list_faces >"${probe_dir}/stored"
+for run in first stored; do
+  diff "${probe_dir}/core-text" "${probe_dir}/${run}" || die "Wine picks other faces from the stored order ($run run)."
+done
+say "$(wc -l <"${probe_dir}/stored" | tr -d ' ') font lookups give the same faces both ways"

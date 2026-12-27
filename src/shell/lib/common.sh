@@ -234,13 +234,12 @@ case "${1:-}" in
     trackmania_mac_load_title "$TRACKMANIA_MAC_TITLE" \
       || die "Invalid title registry entry: ${TRACKMANIA_MAC_TITLES_DIR}/${TRACKMANIA_MAC_TITLE}.json"
     : "${TRACKMANIA_MAC_ROOT:=${TRACKMANIA_MAC_DATA_DIR}/games/${TRACKMANIA_MAC_TITLE}}"
-    # The runtime's Wine fast paths (patches/wine 0013, 0016-0018, 0020) are tuned for
+    # The runtime's Wine fast paths (patches/wine 0013, 0016-0018) are tuned for
     # titles with the wine-fast-paths component; every other title runs with them
     # switched off. A value already in the environment wins.
     if ! title_has wine-fast-paths; then
       export WINEVULKAN_NO_BATCH="${WINEVULKAN_NO_BATCH-1}" WINE_QPC_NO_TSC="${WINE_QPC_NO_TSC-1}" \
-        WINE_MSGWAIT_ASK_SERVER="${WINE_MSGWAIT_ASK_SERVER-1}" WINE_WOW64_FAR_JMP="${WINE_WOW64_FAR_JMP-1}" \
-        WINE_FONTS_FROM_DESCRIPTORS="${WINE_FONTS_FROM_DESCRIPTORS-1}"
+        WINE_MSGWAIT_ASK_SERVER="${WINE_MSGWAIT_ASK_SERVER-1}" WINE_WOW64_FAR_JMP="${WINE_WOW64_FAR_JMP-1}"
     fi
     ;;
 esac

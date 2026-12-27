@@ -55,13 +55,22 @@ class OffSwitchTests(unittest.TestCase):
             ("0016", "WINEVULKAN_NO_BATCH"),
             ("0017", "WINE_QPC_NO_TSC"),
             ("0018", "WINE_MSGWAIT_ASK_SERVER"),
-            ("0020", "WINE_FONTS_FROM_DESCRIPTORS"),
         ):
             with self.subTest(switch=switch):
                 (patch,) = (PATCHES / "wine").glob(f"{number}-*.patch")
                 header, _, body = patch.read_text().partition("\ndiff --git ")
                 self.assertIn(switch, header)
                 self.assertIn(f'"{switch}"', body)
+
+    def test_the_shared_font_order_is_on_for_every_title(self):
+        # Its header says why the old behaviour is preserved; the switch is for comparing.
+        switch = "WINE_FONTS_FROM_DESCRIPTORS"
+        (patch,) = (PATCHES / "wine").glob("0020-*.patch")
+        header, _, body = patch.read_text().partition("\ndiff --git ")
+        self.assertIn("The old behaviour is preserved", header)
+        self.assertIn(switch, header)
+        self.assertIn(f'"{switch}"', body)
+        self.assertNotIn(switch, (ROOT / "src/shell/lib/common.sh").read_text())
 
 
 MINGW = {arch: shutil.which(f"{arch}-w64-mingw32-gcc") for arch in ("i686", "x86_64")}

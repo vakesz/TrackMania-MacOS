@@ -28,7 +28,7 @@ order to the exact revisions in `config/sources.json`.
 | Wine 0017 | Read the performance counter from `rdtsc` plus a per-process offset | `tests/qpc-counter.c` passes both ways (`WINE_QPC_NO_TSC` off) |
 | Wine 0018 | Answer an immediate queue wait from shared memory instead of asking wineserver | `tests/message-wait.c` gives the same answers both ways (`WINE_MSGWAIT_ASK_SERVER` off) |
 | Wine 0019 | Start a program through an app bundle named for it, so the Dock shows that name instead of "wine" (see [Names in the Dock](#names-in-the-dock)) | 32-bit and 64-bit parent and child started through their bundles, and a bundle for a different loader ignored (`smoke-app-bundles.sh`) |
-| Wine 0020 | List macOS fonts by file instead of reading a descriptor for each font (see [Font list](#font-list)) | `tests/font-faces.c` picks the same faces both ways (`WINE_FONTS_FROM_DESCRIPTORS` on and off, `smoke-fonts.sh`) |
+| Wine 0020 | Ask Core Text for the order of the macOS fonts once per session instead of in every process (see [Font list](#font-list)); on for every title, because the order is the one the unchanged code produced | `tests/font-faces.c` picks the same faces in the first process, a later one and with `WINE_FONTS_FROM_DESCRIPTORS` set (`smoke-fonts.sh`) |
 | D9VK 0003 | Correct promoted volume-texture destination slice stride | Manual GPU volume red/green and packed-format readback probe; no automated test |
 | D9VK 0004 | Preserve the eye vector in `texm3x3vspec` | Manual GPU volume/cube reflection check; no automated test |
 | DXVK 0001 (dxvk-x32 and dxvk-x64) | Copy the whole adapter description instead of half of it | `tests/dxgi-adapter.c` checks the full name through the 32-bit DLLs |
@@ -79,20 +79,22 @@ Connect". Other programs keep the name "wine".
 
 ## Font list
 
-Applies to: `tm-2020`. Each Wine process that uses fonts lists the macOS fonts when it
-starts. Wine reads a Core Text descriptor for every font to learn its file, which takes
-0.15 to 0.3 seconds of CPU time with about 900 fonts. Wine 0020 asks Core Text for the
-files instead, which takes about 10 ms.
+Applies to: every title. Each Wine process that uses fonts lists the macOS fonts when it
+starts. Core Text sorts them, which takes 0.15 to 0.3 seconds of CPU time with about 900
+fonts. The order matters: when several files have the same family and style, or the same
+full name and version, Wine picks the first.
 
-When two installed fonts have the same PostScript name, Core Text drops one of them, and
-the file list does not say which. Wine then reads the descriptors as before, so a Mac with
-duplicate fonts gets the same fonts and no speedup.
+With Wine 0020 only the first process of a Wine session asks Core Text. It stores the order
+in a volatile registry key, `HKCU\Software\Wine\Fonts\Mac Fonts`, and later processes load
+the same files in the same order. They use it only if the list of fonts, the state of every
+font file and the user's languages are byte for byte the same. If the stored order is
+missing, stale or damaged, they ask Core Text as before and store the order again. The key
+is never saved to disk and each prefix has its own, so no session sees another's order.
 
-A few files can load in a different order. That can change the face Wine picks when a
-family has several files of the same style, such as the weights of SF Pro Text. So
-`lib/common.sh` sets the off-switch, `WINE_FONTS_FROM_DESCRIPTORS` (any value), for titles
-without the `wine_fast_paths` registry flag. `smoke-fonts.sh` checks that Wine picks the
-same face for every family both ways on your Mac.
+It has no switch in `lib/common.sh`, because the old behaviour is preserved: the stored
+order is the one the unchanged code produced. `WINE_FONTS_FROM_DESCRIPTORS` (any value) in
+the environment makes every process ask Core Text. `smoke-fonts.sh` checks that Wine picks
+the same faces both ways.
 
 ## Native ARM64 (not used yet)
 
@@ -972,8 +974,8 @@ Applies to: `tm-2020`, the one title that runs Ubisoft Connect and a 64-bit game
 through DXVK's d3d11 and dxgi. Older titles keep their D3D9 path. The patches
 below come from Trackmania2020-MacOS, rebased onto this runtime's pinned Wine.
 Each has an off-switch, except 0014 and 0015, which only change what Ubisoft
-Connect does. `lib/common.sh` sets these four switches and the one for the
-[font list](#font-list) (to 1) in the environment of every title without the `wine_fast_paths` registry flag, which is every
+Connect does. `lib/common.sh` sets the four switches (to 1) in the environment
+of every title without the `wine_fast_paths` registry flag, which is every
 title but this one, so those titles run as before. A switch is "set to any
 value", and a value you set yourself wins. The full build, `make smoke` (which
 now includes `smoke-connect.sh`) and a play check of each older title still

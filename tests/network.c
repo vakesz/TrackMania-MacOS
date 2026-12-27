@@ -262,10 +262,8 @@ done:
 
 int main(int argc, char **argv)
 {
-    WCHAR control[2048], url[2048], module_path[2048];
-    char module_utf8[6144];
-    HMODULE module;
-    DWORD expected, length, initial_flags = 0, final_flags = 0;
+    WCHAR control[2048], url[2048];
+    DWORD expected, initial_flags = 0, final_flags = 0;
     int pool = 0, no_subscription = 0, revocation = 0;
     int async = 0;
 
@@ -296,16 +294,6 @@ int main(int argc, char **argv)
     else goto usage;
     if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, argv[2], -1, control, 2048) ||
             !MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, argv[3], -1, url, 2048)) goto usage;
-    module = GetModuleHandleW(L"winhttp.dll");
-    length = module ? GetModuleFileNameW(module, module_path, 2048) : 0;
-    if (!length || length >= 2048 || !WideCharToMultiByte(CP_UTF8, 0, module_path, -1,
-            module_utf8, sizeof(module_utf8), NULL, NULL))
-    {
-        fputs("FAIL: cannot identify loaded winhttp module\n", stderr);
-        return 1;
-    }
-    printf("INFO: winhttp module=%s\n", module_utf8);
-    fflush(stdout);
     /* Never credit rejection when the same process cannot validate the test CA. */
     if (check_url(control, 0, 1, async, 0, 0))
     {

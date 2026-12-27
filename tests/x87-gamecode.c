@@ -1,13 +1,12 @@
 /* Call TrackMania's own Gm* math with deterministic inputs and hash the results.
  *
- * Usage: x87-gamecode.exe PATH\TmForever.exe CALLS [START [discover|dump]]
+ * Usage: x87-gamecode.exe PATH\TmForever.exe CALLS [START [dump]]
  * Maps the game executable without running it, then calls every function of the
  * generated table (trackmania_mac.probes.x87_physics_gate) from index START, CALLS times per x87
  * mode, and prints  HASH <function> <mode> <16 hex digits>. A crash prints
- * CRASH <index> and exits quietly. "discover" runs each function once and prints
- * BEGIN <index> first, so a hang names the function too. "dump" calls only
- * function START and prints its inputs and every changed output word instead of
- * hashes (trackmania_mac.probes.x87_physics_gate --explain). Ends with DONE.
+ * CRASH <index> and exits quietly. "dump" calls only function START and prints
+ * every changed word, before and after, instead of hashes
+ * (trackmania_mac.probes.x87_physics_gate --explain). Ends with DONE.
  */
 #include <stdio.h>
 #include <math.h>
@@ -98,7 +97,7 @@ static const struct { const char *name; unsigned short cw; } MODES[] = {
 int main(int argc, char **argv)
 {
     if (argc < 3) {
-        fprintf(stderr, "usage: x87-gamecode.exe TmForever.exe CALLS [START [discover|dump]]\n");
+        fprintf(stderr, "usage: x87-gamecode.exe TmForever.exe CALLS [START [dump]]\n");
         return 2;
     }
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -110,7 +109,6 @@ int main(int argc, char **argv)
     }
     const int calls = atoi(argv[2]);
     const int start = argc > 3 ? atoi(argv[3]) : 0;
-    const int discover = argc > 4 && strcmp(argv[4], "discover") == 0;
     /* dump: only function START; print every float word a call changed, as
      * "W mode call buffer word input output" (buffer -1 is the return value). */
     const int dump = argc > 4 && strcmp(argv[4], "dump") == 0;
@@ -122,14 +120,10 @@ int main(int argc, char **argv)
     for (int i = start; i < (dump ? start + 1 : FUNCTION_COUNT); i++) {
         const struct function *fn = &FUNCTIONS[i];
         current = i;
-        if (discover) {
-            printf("BEGIN %d\n", i);
-            fflush(stdout);
-        }
         for (unsigned m = 0; m < sizeof(MODES) / sizeof(MODES[0]); m++) {
             rng = 0x9e3779b97f4a7c15ULL ^ ((uint64_t)i << 20) ^ m;
             hash = 1469598103934665603ULL;
-            for (int k = 0; k < (discover ? 1 : calls); k++) {
+            for (int k = 0; k < calls; k++) {
                 for (int b = 0; b < fn->bufs; b++)
                     for (int w = 0; w < BUF_BYTES / 4; w++) ((float *)storage[b])[w] = sample();
                 c.f = sample();
@@ -138,10 +132,6 @@ int main(int argc, char **argv)
                 c.small = (unsigned)(next() % 3);
                 memset(c.ret, 0, sizeof(c.ret));
                 if (dump) memcpy(before, storage, sizeof(before));
-                if (dump) printf("F %s %d %08x\n", MODES[m].name, k, *(uint32_t *)&c.f);
-                for (int b = 0; dump && b < fn->bufs; b++)
-                    for (int w = 0; w < 12; w++)
-                        printf("I %s %d %d %d %08x\n", MODES[m].name, k, b, w, ((uint32_t *)storage[b])[w]);
                 set_cw(MODES[m].cw);
                 fn->call(&c);
                 set_cw(0x027f);
@@ -155,7 +145,7 @@ int main(int argc, char **argv)
                 for (int b = 0; b < fn->bufs; b++) mix_floats(storage[b], BUF_BYTES);
                 mix_floats(c.ret, sizeof(c.ret));
             }
-            if (!discover && !dump) printf("HASH %s %s %016llx\n", fn->name, MODES[m].name, (unsigned long long)hash);
+            if (!dump) printf("HASH %s %s %016llx\n", fn->name, MODES[m].name, (unsigned long long)hash);
         }
     }
     printf("DONE\n");

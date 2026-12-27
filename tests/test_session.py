@@ -1611,10 +1611,9 @@ class SettleDecisionTests(unittest.TestCase):
             check=True,
         )
 
-    # root_known, root_exited, live_targets, live_job, ambiguous, accounted,
+    # root_exited, live_targets, live_job, ambiguous, accounted,
     # job_query_ok, active, total, known_job
     SAFE = dict(
-        root_known=1,
         root_exited=1,
         live_targets=0,
         live_job=0,
@@ -1641,7 +1640,6 @@ class SettleDecisionTests(unittest.TestCase):
 
     def test_every_missing_condition_keeps_the_full_window(self):
         for change in (
-            {"root_known": 0},
             {"root_exited": 0},
             {"live_targets": 1},
             {"live_job": 1},
@@ -1873,7 +1871,7 @@ class InfrastructureRuleTests(unittest.TestCase):
         self.assertEqual(source.count("process_is_unrecognized("), 1)
         self.assertEqual(source.count("infrastructure_parent("), 1)
         self.assertEqual(source.count("p->service_verified = 1;"), 1)
-        self.assertIn('native_reference(&s, L"services.exe", &s.services)', source)
+        self.assertIn('native_reference(L"services.exe", &s.services)', source)
         candidate = source[source.index("p->service_candidate = ") :]
         candidate = candidate[: candidate.index(";")]
         for condition in ("!baseline", "!root", "!p->watched", "!in_job", "builtin_system_image("):

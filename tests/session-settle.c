@@ -7,22 +7,21 @@
 int main(int argc, char **argv)
 {
     SettleFacts facts = {0};
-    if (argc != 11)
+    if (argc != 10)
     {
-        fputs("usage: root_known root_exited live_targets live_job ambiguous accounted "
+        fputs("usage: root_exited live_targets live_job ambiguous accounted "
                 "job_query_ok active total known_job\n", stderr);
         return 2;
     }
-    facts.root_known = atoi(argv[1]);
-    facts.root_exited = atoi(argv[2]);
-    facts.live_targets = strtoul(argv[3], NULL, 10);
-    facts.live_job = strtoul(argv[4], NULL, 10);
-    facts.ambiguous = strtoul(argv[5], NULL, 10);
-    facts.accounted = atoi(argv[6]);
-    facts.job_query_ok = atoi(argv[7]);
-    facts.active_processes = strtoul(argv[8], NULL, 10);
-    facts.total_processes = strtoul(argv[9], NULL, 10);
-    facts.known_job = strtoul(argv[10], NULL, 10);
+    facts.root_exited = atoi(argv[1]);
+    facts.live_targets = strtoul(argv[2], NULL, 10);
+    facts.live_job = strtoul(argv[3], NULL, 10);
+    facts.ambiguous = strtoul(argv[4], NULL, 10);
+    facts.accounted = atoi(argv[5]);
+    facts.job_query_ok = atoi(argv[6]);
+    facts.active_processes = strtoul(argv[7], NULL, 10);
+    facts.total_processes = strtoul(argv[8], NULL, 10);
+    facts.known_job = strtoul(argv[9], NULL, 10);
     puts(settle_may_end_early(&facts) ? "early" : "wait");
     return 0;
 }

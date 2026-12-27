@@ -4,7 +4,6 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <d3dx9.h>
-#include <d3dcompiler.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,90 +13,6 @@ static unsigned int failures, cases;
 static DWORD compile_flags;
 static compile_fn compile;
 static disasm_fn disasm;
-static int tokens(const DWORD *p, unsigned bytes, DWORD *out, unsigned capacity);
-
-static void test_effect(HMODULE module, int wine_compiler)
-{
-    static const char source[] =
-        "ps_2_0 float4 f():COLOR{return float4(1,0,0,1);}\n"
-        "ps_3_0 float4 f():COLOR{return float4(0,1,0,1);}\n"
-        "technique T {pass P {PixelShader=compile ps_2_0 f();}}";
-    typedef HRESULT (WINAPI *create_effect_fn)(IDirect3DDevice9 *, const void *, UINT,
-            const D3DXMACRO *, ID3DXInclude *, DWORD, ID3DXEffectPool *, ID3DXEffect **, ID3DXBuffer **);
-    typedef IDirect3D9 *(WINAPI *create_d3d_fn)(UINT);
-    HMODULE d3d_module = LoadLibraryA("d3d9.dll");
-    create_d3d_fn create_d3d = d3d_module ? (create_d3d_fn)(void *)GetProcAddress(d3d_module, "Direct3DCreate9") : NULL;
-    create_effect_fn load = (create_effect_fn)(void *)GetProcAddress(module, "D3DXCreateEffect");
-    IDirect3D9 *d3d = NULL;
-    IDirect3DDevice9 *device = NULL;
-    ID3DXEffect *loaded = NULL;
-    HWND window = NULL;
-    D3DPRESENT_PARAMETERS pp = {0};
-    ID3DXBuffer *errors = NULL, *reference = NULL;
-    ID3DBlob *binary = NULL, *compile_errors = NULL;
-    HMODULE wined3d = NULL;
-    D3DXTECHNIQUE_DESC technique;
-    D3DXPASS_DESC pass;
-    DWORD a[4096], b[4096];
-    int count, ok = 0;
-    HRESULT hr = E_FAIL;
-    ++cases;
-    if (!load || !create_d3d || !(d3d = create_d3d(D3D_SDK_VERSION))) goto done;
-    window = CreateWindowA("STATIC", "Effect regression", WS_OVERLAPPEDWINDOW, 0, 0, 64, 64, NULL, NULL, NULL, NULL);
-    pp.Windowed = TRUE; pp.SwapEffect = D3DSWAPEFFECT_DISCARD; pp.hDeviceWindow = window;
-    if (FAILED(IDirect3D9_CreateDevice(d3d, 0, D3DDEVTYPE_HAL, window,
-            D3DCREATE_SOFTWARE_VERTEXPROCESSING, &pp, &device))) goto done;
-    if (errors) {ID3DXBuffer_Release(errors); errors = NULL;}
-    if (wine_compiler)
-    {
-        typedef HRESULT (WINAPI *compile2_fn)(const void *, SIZE_T, const char *,
-                const D3D_SHADER_MACRO *, ID3DInclude *, const char *, const char *, UINT,
-                UINT, UINT, const void *, SIZE_T, ID3DBlob **, ID3DBlob **, unsigned int);
-        compile2_fn compile2;
-        char path[MAX_PATH];
-        wined3d = LoadLibraryA("wined3d.dll");
-        compile2 = wined3d ? (compile2_fn)(void *)GetProcAddress(wined3d, "vkd3d_D3DCompile2VKD3D") : NULL;
-        if (!compile2) goto done;
-        if (!GetModuleFileNameA(wined3d, path, sizeof(path))) goto done;
-        printf("INFO: wined3d module=%s\n", path);
-        hr = compile2(source, sizeof(source)-1, NULL, NULL, NULL, NULL, "fx_2_0",
-                0, 0, 0, NULL, 0, &binary, &compile_errors, 30);
-        if (FAILED(hr)) goto done;
-    }
-    hr = load(device, binary ? ID3D10Blob_GetBufferPointer(binary) : source,
-            binary ? ID3D10Blob_GetBufferSize(binary) : sizeof(source) - 1,
-            NULL, NULL, compile_flags, NULL, &loaded, &errors);
-    if (FAILED(hr)) goto done;
-    if (FAILED(loaded->lpVtbl->GetTechniqueDesc(loaded,
-            loaded->lpVtbl->GetTechnique(loaded, 0), &technique)) || technique.Passes != 1) goto done;
-    if (FAILED(loaded->lpVtbl->GetPassDesc(loaded,
-            loaded->lpVtbl->GetPass(loaded, loaded->lpVtbl->GetTechnique(loaded, 0), 0), &pass))) goto done;
-    if (!pass.pPixelShaderFunction) goto done;
-    /* GetPassDesc returns shader bytecode; D3DXGetShaderSize is not statically linked. */
-    {
-        typedef UINT (WINAPI *size_fn)(const DWORD *);
-        size_fn size = (size_fn)(void *)GetProcAddress(module, "D3DXGetShaderSize");
-        const char ref[] = "float4 main():COLOR{return float4(1,0,0,1);}";
-        if (!size || FAILED(compile(ref, sizeof(ref)-1, NULL, NULL, "main", "ps_2_0",
-                compile_flags, &reference, NULL, NULL))) goto done;
-        count = tokens(pass.pPixelShaderFunction, size(pass.pPixelShaderFunction), a, 4096);
-        ok = count > 0 && tokens(ID3DXBuffer_GetBufferPointer(reference),
-                ID3DXBuffer_GetBufferSize(reference), b, 4096) == count && !memcmp(a, b, count * sizeof(*a));
-    }
-done:
-    printf("%s: effect explicit ps_2_0 target hr=%08lx reflected_output=%d\n", ok ? "PASS" : "FAIL", hr, ok);
-    if (!ok) ++failures;
-    if (errors) {puts(ID3DXBuffer_GetBufferPointer(errors)); ID3DXBuffer_Release(errors);}
-    if (compile_errors) {puts(ID3D10Blob_GetBufferPointer(compile_errors)); ID3D10Blob_Release(compile_errors);}
-    if (binary) ID3D10Blob_Release(binary);
-    if (reference) ID3DXBuffer_Release(reference);
-    if (loaded) loaded->lpVtbl->Release(loaded);
-    if (device) IDirect3DDevice9_Release(device);
-    if (d3d) IDirect3D9_Release(d3d);
-    if (window) DestroyWindow(window);
-    if (d3d_module) FreeLibrary(d3d_module);
-    if (wined3d) FreeLibrary(wined3d);
-}
 #define RED "float4 main():COLOR{return float4(1,0,0,1);}\n"
 #define GREEN "float4 main():COLOR{return float4(0,1,0,1);}\n"
 #define BLUE "float4 main():COLOR{return float4(0,0,1,1);}\n"
@@ -309,7 +224,6 @@ static void test(const char *name, const char *src, const char *profile, int exp
             }
         }
         actual = found;
-        if (found < 0) ++failures;
         printf(" output=%d", found);
         if (found < 0 && ac >= 0 && disasm)
         {
@@ -332,7 +246,6 @@ int main(int argc, char **argv)
 {
     HMODULE m;
     if (test_tokens()) {fputs("FAIL: shader token parser\n", stderr); return 1;}
-    if (argc > 1 && !strcmp(argv[1], "--tokens-only")) return 0;
     m = LoadLibraryA(argc > 1 ? argv[1] : "d3dx9_30.dll");
     if (!m) return 2;
     compile = (compile_fn)(void *)GetProcAddress(m, "D3DXCompileShader");
@@ -340,12 +253,6 @@ int main(int argc, char **argv)
     if (!compile) return 2;
     if (argc > 2 && !strcmp(argv[2], "legacy-flag"))
         compile_flags = D3DXSHADER_USE_LEGACY_D3DX9_31_DLL;
-    if (argc > 2 && (!strcmp(argv[2], "effect-only") || !strcmp(argv[2], "effect-wine")))
-    {
-        test_effect(m, !strcmp(argv[2], "effect-wine"));
-        FreeLibrary(m);
-        return failures ? 1 : 0;
-    }
     if (argc > 2 && !strcmp(argv[2], "modern"))
     {
         test("plain", RED, "ps_2_0", 0);

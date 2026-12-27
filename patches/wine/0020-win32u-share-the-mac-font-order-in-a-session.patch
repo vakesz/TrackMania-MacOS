@@ -250,7 +250,7 @@ index ce89912..040a0c7 100644
 +    if (list->failed) return;
 +    path = get_mac_font_path(value);
 +    for (i = 0; path && i < list->count; i++) if (!strcmp(path, list->paths[i])) break;
-+    if (path && i < list->count) list->order[list->files++] = i;
++    if (path && i < list->count && list->files < list->count) list->order[list->files++] = i;
 +    else list->failed = TRUE;
 +    free( path );
 +}

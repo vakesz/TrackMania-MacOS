@@ -82,6 +82,16 @@ class DeferredCompileTests(unittest.TestCase):
         self.assertIn('"MVK_DEFER_PIPELINE_COMPILES=${MVK_DEFER_PIPELINE_COMPILES:-1}"', play)
 
 
+class MslVersionTests(unittest.TestCase):
+    def test_play_sets_the_variable_that_the_moltenvk_patch_reads(self):
+        (patch,) = (PATCHES / "moltenvk").glob("0002-*.patch")
+        self.assertIn('mvkGetEnvVarNumber("MVK_MAX_MSL_VERSION"', patch.read_text())
+        # Without this a damaged or blocked Metal cache leaves the capped version with no shaders.
+        self.assertIn("raiseMSLVersion(mtlCompileOptions)", patch.read_text())
+        play = (ROOT / "src/shell/lib/commands/play.sh").read_text()
+        self.assertIn('"MVK_MAX_MSL_VERSION=${MVK_MAX_MSL_VERSION:-30000}"', play)
+
+
 MINGW = {arch: shutil.which(f"{arch}-w64-mingw32-gcc") for arch in ("i686", "x86_64")}
 
 
@@ -113,6 +123,7 @@ class ProbeCompileTests(unittest.TestCase):
             ("i686", "tests/message-wait.c", ()),
             ("x86_64", "tests/message-wait.c", ()),
             ("x86_64", "tests/vulkan-batch-draw.c", ("-ld3d11",)),
+            ("i686", "tests/d3d9-shader-draw.c", ("-ld3d9",)),
             ("i686", "tests/d3d9-parallel-compile.c", ("-ld3d9",)),
             ("x86_64", "tests/font-faces.c", ("-lgdi32",)),
             ("i686", "tests/display-devices.c", ("-lopengl32", "-lgdi32")),

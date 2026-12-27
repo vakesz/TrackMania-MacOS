@@ -1,0 +1,221 @@
+Subject: Let MVK_MAX_MSL_VERSION cap the Metal shading language version.
+
+MoltenVK compiles every shader as the newest language version the system has.
+From MSL 3.2 on, the Metal compiler takes several times longer for each new
+shader library. Set MVK_MAX_MSL_VERSION to a version in the format of
+mslVersion, such as 30000 for MSL 3.0, to use an older one. Unset, or not a
+version of at least 20400, nothing changes.
+
+The cap lowers mslVersion itself, so what follows from it stays consistent:
+- Atomic float features need MSL 3.0. The test for it was written as 030000,
+  which is octal and always true.
+- Texture atomics need MSL 3.1. Below that SPIRV-Cross emulates them with a
+  buffer, and the descriptors have to provide it.
+- pipelineCacheUUID includes the version. Loading a cache compiles the shaders
+  in it, and vkCreatePipelineCache failed for one written at a later version.
+  The UUID is now made after the Metal features it depends on are known.
+
+Below MSL 3.2, the compiler reads its standard library from a file in the app's
+Metal cache. If that file is damaged, or the cache folder exists but cannot be
+used, every compile fails: MoltenVK aborts or draws nothing. So a shader that
+fails to compile is compiled again without the cap, and if that works, the cap
+is dropped for the rest of the run.
+
+--- a/MoltenVK/MoltenVK/Commands/MVKCommandResourceFactory.mm
++++ b/MoltenVK/MoltenVK/Commands/MVKCommandResourceFactory.mm
+@@ -653,9 +653,7 @@
+ 		NSError* err = nil;
+ 
+ 		uint64_t startTime = getPerformanceTimestamp();
+-		id<MTLLibrary> mtlLib = [getMTLDevice() newLibraryWithSource: mslSrcCode
+-															 options: getDevice()->getMTLCompileOptions()
+-															   error: &err];	// temp retain
++		id<MTLLibrary> mtlLib = getDevice()->newMTLLibrary(mslSrcCode, &err);	// temp retain
+ 		addPerformanceInterval(getPerformanceStats().shaderCompilation.mslCompile, startTime);
+ 
+ 		if (err) {
+@@ -710,9 +708,7 @@
+     @autoreleasepool {
+         NSError* err = nil;
+ 		uint64_t startTime = getPerformanceTimestamp();
+-        _mtlLibrary = [getMTLDevice() newLibraryWithSource: _MVKStaticCmdShaderSource
+-                                                   options: getDevice()->getMTLCompileOptions()
+-                                                     error: &err];    // retained
++        _mtlLibrary = getDevice()->newMTLLibrary(_MVKStaticCmdShaderSource, &err);    // retained
+ 		MVKAssert( !err, "Could not compile command shaders (Error code %li):\n%s", (long)err.code, err.localizedDescription.UTF8String);
+ 		addPerformanceInterval(getPerformanceStats().shaderCompilation.mslCompile, startTime);
+     }
+--- a/MoltenVK/MoltenVK/GPUObjects/MVKDevice.h
++++ b/MoltenVK/MoltenVK/GPUObjects/MVKDevice.h
+@@ -508,6 +508,7 @@
+ 	MVKPhysicalDeviceVulkan12NoExtFeatures _vulkan12NoExtFeatures;
+ 	MVKPhysicalDeviceVulkan14NoExtFeatures _vulkan14NoExtFeatures;
+ 	MVKPhysicalDeviceMetalFeatures _metalFeatures;
++	MTLLanguageVersion _uncappedMSLVersionEnum = MTLLanguageVersion2_4;
+ 	VkPhysicalDeviceProperties _properties;
+ 	VkPhysicalDeviceTexelBufferAlignmentProperties _texelBuffAlignProperties;
+ 	VkPhysicalDeviceMemoryProperties _memoryProperties;
+@@ -916,6 +917,19 @@
+ 	 */
+ 	MTLCompileOptions* getMTLCompileOptions(uint32_t fpFastMathFlags = ~0, bool preserveInvariance = false);
+ 
++	/**
++	 * Below MSL 3.2, the Metal compiler reads its standard library from a file in the app's Metal cache,
++	 * and every compile fails if that file is damaged or cannot be used. If MVK_MAX_MSL_VERSION lowered
++	 * the version in the options, raises it to the one used without the cap, and returns whether it did.
++	 */
++	bool raiseMSLVersion(MTLCompileOptions* mtlCompOpt);
++
++	/** Stops using MVK_MAX_MSL_VERSION, after MSL that failed to compile with mslError compiled without the cap. */
++	void liftMSLVersionCap(NSError* mslError);
++
++	/** Compiles MSL with the default options, a second time without MVK_MAX_MSL_VERSION if that fails. */
++	id<MTLLibrary> newMTLLibrary(NSString* mslSourceCode, NSError** pError);
++
+ 	/** Returns the Metal vertex buffer index to use for the specified vertex attribute binding number.  */
+ 	uint32_t getMetalBufferIndexForVertexAttributeBinding(uint32_t binding);
+ 
+@@ -1116,6 +1130,7 @@
+ #endif
+ 	uint32_t _visibilityBufferCount = 0;
+ 	int _capturePipeFileDesc = -1;
++	std::atomic<bool> _isMSLVersionCapLifted = false;
+ 	bool _isPerformanceTracking = false;
+ 	bool _isCurrentlyAutoGPUCapturing = false;
+ 
+--- a/MoltenVK/MoltenVK/GPUObjects/MVKDevice.mm
++++ b/MoltenVK/MoltenVK/GPUObjects/MVKDevice.mm
+@@ -786,7 +786,7 @@
+ 			}
+ 			case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_ATOMIC_FLOAT_FEATURES_EXT: {
+ 				auto* atomicFloatFeatures = (VkPhysicalDeviceShaderAtomicFloatFeaturesEXT*)next;
+-				bool atomicFloatEnabled = _metalFeatures.mslVersion >= 030000;
++				bool atomicFloatEnabled = _metalFeatures.mslVersion >= 30000;
+ 				atomicFloatFeatures->shaderBufferFloat32Atomics = atomicFloatEnabled;
+ 				atomicFloatFeatures->shaderBufferFloat32AtomicAdd = atomicFloatEnabled;
+ 				atomicFloatFeatures->shaderBufferFloat64Atomics = false;
+@@ -2400,6 +2400,7 @@
+ 	initMTLDevice();           			// Call first.
+ 	initProperties();           		// Call second.
+ 	initMetalFeatures();        		// Call third.
++	initPipelineCacheUUID();			// Needs the Metal features.
+ 	initFeatures();             		// Call fourth.
+ 	initLimits();						// Call fifth.
+ 	initExtensions();
+@@ -2449,7 +2450,6 @@
+ 	_properties.driverVersion = MVK_VERSION;
+ 
+ 	initGPUInfoProperties();
+-	initPipelineCacheUUID();
+ }
+ 
+ // Initializes the Metal-specific physical device features of this instance.
+@@ -2663,8 +2663,34 @@
+ 	} else {
+ 		_metalFeatures.mslVersionEnum = MTLLanguageVersion2_4;
+ 		setMSLVersion(2, 4);
++	}
++	_uncappedMSLVersionEnum = _metalFeatures.mslVersionEnum;
++
++	// MVK_MAX_MSL_VERSION caps the version, in the format of mslVersion (30000 is MSL 3.0). It can only
++	// lower it. A value below 20400, the lowest version used here, or one that is not a number has no effect.
++	double maxMSLVersion = mvkGetEnvVarNumber("MVK_MAX_MSL_VERSION", 0);
++	if ( maxMSLVersion >= 20400 && maxMSLVersion < _metalFeatures.mslVersion ) {
++#if MVK_XCODE_16
++		if ( maxMSLVersion >= 30200 ) {
++			_metalFeatures.mslVersionEnum = MTLLanguageVersion3_2;
++			setMSLVersion(3, 2);
++		} else
++#endif
++		if ( maxMSLVersion >= 30100 ) {
++			_metalFeatures.mslVersionEnum = MTLLanguageVersion3_1;
++			setMSLVersion(3, 1);
++		} else if ( maxMSLVersion >= 30000 ) {
++			_metalFeatures.mslVersionEnum = MTLLanguageVersion3_0;
++			setMSLVersion(3, 0);
++		} else {
++			_metalFeatures.mslVersionEnum = MTLLanguageVersion2_4;
++			setMSLVersion(2, 4);
++		}
+ 	}
+ 
++	// SPIRV-Cross emulates texture atomics below MSL 3.1, so descriptors have to be laid out for that.
++	_metalFeatures.nativeTextureAtomics = _metalFeatures.nativeTextureAtomics && _metalFeatures.mslVersion >= 30100;
++
+ 	_metalFeatures.programmableSamplePositions = _mtlDevice.areProgrammableSamplePositionsSupported;
+ 	_metalFeatures.rasterOrderGroups = _mtlDevice.areRasterOrderGroupsSupported;
+ 	_metalFeatures.pullModelInterpolation = _mtlDevice.supportsPullModelInterpolation;
+@@ -3315,6 +3341,11 @@
+ 	mtlFeatures |= _isUsingMetalArgumentBuffers << 0;
+ 	*(uint32_t*)&_properties.pipelineCacheUUID[uuidComponentOffset] = NSSwapHostIntToBig(mtlFeatures);
+ 	uuidComponentOffset += sizeof(mtlFeatures);
++
++	// Last 4 bytes contains the MSL version. Loading a cache compiles the MSL in it,
++	// which fails if it was written for a later version than this device now uses.
++	*(uint32_t*)&_properties.pipelineCacheUUID[uuidComponentOffset] = NSSwapHostIntToBig(_metalFeatures.mslVersion);
++	uuidComponentOffset += sizeof(_metalFeatures.mslVersion);
+ }
+ 
+ // Combine OS major (8 bits), OS minor (8 bits), Mac GPU family (8 bits), and
+@@ -4970,7 +5001,7 @@
+ MTLCompileOptions* MVKDevice::getMTLCompileOptions(uint32_t fpFastMathFlags,
+ 												   bool preserveInvariance) {
+ 	MTLCompileOptions* mtlCompOpt = [MTLCompileOptions new];
+-	mtlCompOpt.languageVersion = _physicalDevice->_metalFeatures.mslVersionEnum;
++	mtlCompOpt.languageVersion = _isMSLVersionCapLifted ? _physicalDevice->_uncappedMSLVersionEnum : _physicalDevice->_metalFeatures.mslVersionEnum;
+ 
+ 	switch (getMVKConfig().fastMathEnabled) {
+ 		case MVK_CONFIG_FAST_MATH_ALWAYS:
+@@ -5014,6 +5045,33 @@
+ 	return [mtlCompOpt autorelease];
+ }
+ 
++bool MVKDevice::raiseMSLVersion(MTLCompileOptions* mtlCompOpt) {
++	if (mtlCompOpt.languageVersion >= _physicalDevice->_uncappedMSLVersionEnum) { return false; }
++	mtlCompOpt.languageVersion = _physicalDevice->_uncappedMSLVersionEnum;
++	return true;
++}
++
++void MVKDevice::liftMSLVersionCap(NSError* mslError) {
++	if (_isMSLVersionCapLifted.exchange(true)) { return; }
++	reportMessage(MVK_CONFIG_LOG_LEVEL_WARNING, "Ignoring MVK_MAX_MSL_VERSION from now on, because MSL only compiled without it. The Metal cache of this app may be damaged or not writable:\n%s",
++				  mslError.localizedDescription.UTF8String);
++}
++
++id<MTLLibrary> MVKDevice::newMTLLibrary(NSString* mslSourceCode, NSError** pError) {
++	id<MTLDevice> mtlDev = _physicalDevice->_mtlDevice;
++	MTLCompileOptions* mtlCompOpt = getMTLCompileOptions();
++	id<MTLLibrary> mtlLib = [mtlDev newLibraryWithSource: mslSourceCode options: mtlCompOpt error: pError];
++	if ( !mtlLib && raiseMSLVersion(mtlCompOpt) ) {
++		NSError* err = nil;
++		mtlLib = [mtlDev newLibraryWithSource: mslSourceCode options: mtlCompOpt error: &err];
++		if (mtlLib) {
++			liftMSLVersionCap(*pError);
++			*pError = err;
++		}
++	}
++	return mtlLib;
++}
++
+ // Can't use prefilled Metal command buffers if any of the resource descriptors can be updated after binding.
+ bool MVKDevice::shouldPrefillMTLCommandBuffers() {
+ 	return (getMVKConfig().prefillMetalCommandBuffers &&
+--- a/MoltenVK/MoltenVK/GPUObjects/MVKShaderModule.mm
++++ b/MoltenVK/MoltenVK/GPUObjects/MVKShaderModule.mm
+@@ -582,6 +582,16 @@
+ 				[mtlDev newLibraryWithSource: mslSourceCode
+ 									options: mtlCompileOptions
+ 						completionHandler: ^(id<MTLLibrary> mtlLib, NSError* error) {
++							if ( !mtlLib && getDevice()->raiseMSLVersion(mtlCompileOptions) ) {
++								[mtlDev newLibraryWithSource: mslSourceCode
++													 options: mtlCompileOptions
++										   completionHandler: ^(id<MTLLibrary> uncappedLib, NSError* uncappedError) {
++											   if (uncappedLib) { getDevice()->liftMSLVersionCap(error); }
++											   bool isLate = compileComplete(uncappedLib, uncappedLib ? uncappedError : error);
++											   if (isLate) { destroy(); }
++										   }];
++								return;
++							}
+ 							bool isLate = compileComplete(mtlLib, error);
+ 							if (isLate) { destroy(); }
+ 						}];

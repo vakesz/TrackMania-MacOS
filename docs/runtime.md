@@ -37,6 +37,7 @@ order to the exact revisions in `config/sources.json`.
 | DXVK 0003 (dxvk-x64 only) | Stand-in vertex shaders for two geometry shaders | No automated test; source in `patches/dxvk-x64/standin-shaders.c` |
 | DXVK 0004 (dxvk-x64 only) | Fetch descriptor sets in batches | No automated test; see [Trackmania (2020)](#trackmania-2020) |
 | MoltenVK 0001 | Reuse the dependency sources supplied in a source release | Source archive preparation |
+| MoltenVK 0002 | Let `MVK_MAX_MSL_VERSION` cap the Metal language version, so new shaders compile faster (see [Metal language version](#metal-language-version)) | `tests/d3d9-shader-draw.c` draws the same 128 images with the cap set, unset, and set without access to the Metal cache (`smoke-msl-version.sh`) |
 | MoltenVK 0003 | Let `MVK_DEFER_PIPELINE_COMPILES` compile new shaders on several cores while the frame that needs them waits (see [Parallel shader compiles](#parallel-shader-compiles)) | `tests/d3d9-parallel-compile.c` draws the same image with the switch on and off, in less time with it on (`smoke-parallel-compile.sh`) |
 | x87sidecar 0001 | Scoped PC24/PC53 arithmetic and float-store rounding within a binary64-backed implementation | Bit-exact numeric, allocator, host-state and interruption probes |
 | x87sidecar 0002 | Skip the scoped FPCR write when the guest rounds to nearest and the host FPCR already gives the same results | The same probes in all translator modes |
@@ -306,6 +307,42 @@ These are API and timing checks, not proof of audible output or correct position
 mixing. Listen in game to verify those. x87sidecar runs
 with FMA contraction and fast rounding disabled. It uses cooperative attachment;
 no system Rosetta files, privileged service or debugger entitlement is needed.
+
+### Metal language version
+
+Applies to: every title that renders through D9VK. Trackmania (2020) keeps
+MoltenVK's own choice.
+
+MoltenVK compiles shaders as the newest Metal shading language version of the
+system, 4.0 on macOS 26 and later. MoltenVK 0002 adds `MVK_MAX_MSL_VERSION`, and
+Play sets it to 30000 (MSL 3.0) for D9VK. A value you set yourself wins, and
+40000 gives the old behaviour. On an M1 Pro with macOS 27.3, a first frame with
+60 new pixel shaders took this long:
+
+| Version | First frame | Same shaders again |
+| --- | --- | --- |
+| 4.0 | 12.0 s | 0.3 s |
+| 3.2 | 12.3 s | 0.3 s |
+| 3.1 | 4.7 s | 0.3 s |
+| 3.0 | 3.8 s | 0.3 s |
+| 2.4 | 3.3 s | 0.3 s |
+
+It only helps a shader that macOS has not cached yet. Draw calls and GPU time per
+frame were the same at 4.0, 3.0 and 2.4. MSL 3.0 is used and not 2.4, because it
+leaves every Vulkan feature, limit and extension that MoltenVK reports as it was;
+2.4 has no atomic floats. macOS keeps separate cached shaders for each version, so the
+first run after an update compiles the shaders in use once more. The effect on
+macOS 14 and 15, where MoltenVK picks 3.1 and 3.2, has not been measured.
+
+Below MSL 3.2, the Metal compiler reads its standard library from a file it keeps
+in the Metal cache folder of Wine (`com.apple.metalfe` in
+`$(getconf DARWIN_USER_CACHE_DIR)org.winehq.wine`). When that file is damaged or the
+folder cannot be used, compiling as 3.0 fails and MoltenVK compiles as its own
+choice instead, for the rest of the run: slower, but the game starts. With
+`MVK_CONFIG_LOG_LEVEL=2` it says so. On macOS 14 that does not help: MoltenVK's own
+choice there, 3.1, needs the same file, with or without the cap. Quit the game and
+delete that folder to repair the cache; macOS fills it again.
+
 
 ### Parallel shader compiles
 

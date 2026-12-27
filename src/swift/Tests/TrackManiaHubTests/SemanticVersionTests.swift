@@ -59,13 +59,18 @@ final class UpdateCheckerTests: XCTestCase {
     }
 
     func testDisabledOrUnknownVersionNeverFetches() async {
-        let fetched = Counter()
-        let checker = UpdateChecker { _ in fetched.bump(); throw URLError(.notConnectedToInternet) }
+        let fetched = expectation(description: "only the last check fetches")
+        let checker = UpdateChecker { request in
+            XCTAssertEqual(request.value(forHTTPHeaderField: "User-Agent"), "TrackMania-Mac-Hub/0.4.2")
+            fetched.fulfill()
+            throw URLError(.notConnectedToInternet)
+        }
         checker.checkIfNeeded(currentVersion: "0.4.1", enabled: false)
         checker.checkIfNeeded(currentVersion: nil, enabled: true)
         checker.checkIfNeeded(currentVersion: "garbage", enabled: true)
-        // A fetch starts a task only after these guards, so none can be pending.
-        XCTAssertEqual(fetched.value, 0)
+        // The checker fetches once, so an earlier check that got through would take this one's place.
+        checker.checkIfNeeded(currentVersion: "0.4.2", enabled: true)
+        await fulfillment(of: [fetched], timeout: 30)
     }
 
     func testFailureIsSilentAndCheckRunsOnce() async {

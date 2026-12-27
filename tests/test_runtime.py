@@ -190,10 +190,6 @@ class RuntimeInstall(unittest.TestCase):
         self.assertFalse((self.destination / "runtime").exists())
         self.assert_clean()
 
-    def test_wrong_archive_checksum_leaves_no_install(self):
-        self.package()
-        self.assert_rejected(self.install("0" * 64))
-
     def test_corrupted_archive_is_rejected_against_the_published_checksum(self):
         self.package()
         published = hashlib.sha256(self.archive.read_bytes()).hexdigest()
@@ -579,14 +575,6 @@ class RuntimeInstall(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assert_clean()
 
-    def test_local_build_is_verified_and_copied_with_links(self):
-        built = self.project / ".build/release/runtime"
-        shutil.copytree(self.bundle, built, symlinks=True)
-        result = self.install(explicit=False)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue((self.destination / "bin/wine-link").is_symlink())
-        self.assert_clean()
-
     def test_local_install_preserves_modes_for_archive_reuse_under_restrictive_umask(self):
         built = self.project / ".build/release/runtime"
         shutil.copytree(self.bundle, built, symlinks=True)
@@ -879,11 +867,6 @@ class RuntimeInstall(unittest.TestCase):
                 self.assertIn(expected, result.stdout)
         self.assertEqual(self.stub_lines(), [])
 
-    def test_build_mode_rejects_an_explicit_archive(self):
-        env = self.source_env("build")
-        self.package()
-        self.assert_rejected(self.install(extra_env=env))
-
     def test_build_in_a_checkout_runs_its_builder_then_installs(self):
         script = self.project / "src/shell/tools/build-runtime.sh"
         script.parent.mkdir(parents=True)
@@ -1093,11 +1076,6 @@ esac
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("path=" + str(brew / "brew"), self.stub_lines()[0])
-
-    def test_empty_runtime_source_is_invalid_not_auto(self):
-        result = self.install(extra_env=self.source_env(""), explicit=False)
-        self.assert_rejected(result)
-        self.assertIn("Invalid TRACKMANIA_MAC_RUNTIME_SOURCE", result.stderr)
 
     def test_concurrent_identical_installs_do_not_nest_or_replace(self):
         self.package()

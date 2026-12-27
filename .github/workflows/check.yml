@@ -71,10 +71,6 @@ jobs:
     needs: changes
     timeout-minutes: 25
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.scripts == 'true') }}
-    strategy:
-      fail-fast: false
-      matrix:
-        cmd: ["make check-scripts PYTEST_WORKERS=6", "make -j2 check-scripts PYTEST_WORKERS=5", "make -j2 check-scripts PYTEST_WORKERS=4"]
     runs-on: macos-26
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -105,7 +101,7 @@ jobs:
         # With this checkout the Python suite also runs the native pressure test,
         # which compiles the patched lowerer and runs ARM code. It needs arm64
         # macOS, like this job, so it does not take a second macOS runner.
-        if: false
+        if: ${{ needs.changes.result != 'success' || needs.changes.outputs.x87 == 'true' }}
         run: |
           set -euo pipefail
           # The test archives exactly its own REVISION; test_x87_patch.py checks
@@ -127,8 +123,9 @@ jobs:
           # A missing checkout or translator fails the test instead of skipping.
           echo "X87SIDECAR_REQUIRED=1" >>"$GITHUB_ENV"
       - name: Validate
-        # The tests mostly wait on subprocesses, so run two workers per vCPU.
-        run: ${{ matrix.cmd }} PYTEST_FLAGS=--durations=15
+        # -j2 runs the single-threaded CLI script beside pytest. The tests mostly
+        # wait on subprocesses, so there are more workers than the three vCPUs.
+        run: make -j2 check-scripts PYTEST_WORKERS=5 PYTEST_FLAGS=--durations=15
   # Build, sign and zip the hub app as a release does, so a broken package fails
   # in review instead of at tag-build time. The release build of the hub keeps
   # every core busy for minutes, so it does not share a runner with the tests.

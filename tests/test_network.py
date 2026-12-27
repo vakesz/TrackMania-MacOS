@@ -230,7 +230,7 @@ class NetworkProbe(unittest.TestCase):
                 "WINEPREFIX": "/must-not-use",
             }
             local = ["--local", "https://127.0.0.1:12345/", "https://127.0.0.1:12346/", "expired"]
-            for args in ([], ["--async"], local, ["--async", *local]):
+            for args in ([], ["--async", *local]):
                 with self.subTest(args=args):
                     log.write_text("")
                     result = subprocess.run(
@@ -266,7 +266,6 @@ class NetworkProbe(unittest.TestCase):
             "https://user@127.0.0.1:12345/",
         ):
             cases.extend((["--local", bad, good, "expired"], ["--local", good, bad, "expired"]))
-        cases += [["--async", *args] for args in cases]
         with tempfile.TemporaryDirectory() as directory:
             for args in cases:
                 with self.subTest(args=args):

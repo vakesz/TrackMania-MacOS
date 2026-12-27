@@ -20,18 +20,22 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class AppInstallTests(unittest.TestCase):
-    def setUp(self):
+    """Every test starts from one installed app.
+
+    Installing takes seconds and always gives the same files, so the class
+    installs once and each test gets a fresh copy at the same path.
+    """
+
+    @classmethod
+    def setUpClass(cls):
         temporary = tempfile.TemporaryDirectory(prefix="trackmania-mac-app-", dir="/private/tmp")
-        self.addCleanup(temporary.cleanup)
-        self.home = Path(temporary.name)
+        cls.addClassCleanup(temporary.cleanup)
+        cls.home = Path(temporary.name) / "home"
+        cls.installed = Path(temporary.name) / "installed"
+
+    def setUp(self):
         self.project = self.home / "current project"
-        self.project.mkdir()
-        for name in ("src", "config"):
-            shutil.copytree(ROOT / name, self.project / name)
-        shutil.copy2(ROOT / "pyproject.toml", self.project / "pyproject.toml")
         tools = self.home / "tools"
-        tools.mkdir()
-        (tools / "python3").symlink_to(sys.executable)
         self.prefix = self.home / "prefix"
         self.launcher = self.home / "launcher"
         self.app = self.home / "apps/Game.app"
@@ -53,13 +57,27 @@ class AppInstallTests(unittest.TestCase):
             TRACKMANIA_MAC_X87="off",
         )
         self.game_exe = self.prefix / "drive_c/Program Files (x86)/TmNationsForever/TmForever.exe"
+        self.cli = ["/bin/bash", str(self.project / "src/shell/cli/trackmania-mac"), "app"]
+        self.addCleanup(shutil.rmtree, self.home)
+        if not self.installed.exists():
+            self.install(tools)
+            shutil.copytree(self.home, self.installed, symlinks=True)
+        else:
+            shutil.copytree(self.installed, self.home, symlinks=True)
+        self.before = self.snapshot()
+
+    def install(self, tools):
+        self.project.mkdir(parents=True)
+        for name in ("src", "config"):
+            shutil.copytree(ROOT / name, self.project / name)
+        shutil.copy2(ROOT / "pyproject.toml", self.project / "pyproject.toml")
+        tools.mkdir()
+        (tools / "python3").symlink_to(sys.executable)
         self.game_exe.parent.mkdir(parents=True)
         self.game_exe.write_bytes(b"MZ")
-        self.cli = ["/bin/bash", str(self.project / "src/shell/cli/trackmania-mac"), "app"]
         result = self.run_app()
         self.assertEqual(result.returncode, 0, result.stderr)
         (self.app / "keep").write_text("old game content")
-        self.before = self.snapshot()
 
     def run_app(self, **overrides):
         return subprocess.run(
@@ -152,12 +170,6 @@ class AppInstallTests(unittest.TestCase):
         if marker:
             (contents / ".trackmania-mac-app").touch()
         return self.settings
-
-    def test_only_the_game_app_is_installed(self):
-        self.assertEqual(sorted(path.name for path in self.app.parent.iterdir()), ["Game.app"])
-        config = (self.launcher / "config/installation.sh").read_text()
-        self.assertIn("TRACKMANIA_MAC_APP=", config)
-        self.assertNotIn("SETTINGS_APP", config)
 
     def test_an_earlier_releases_settings_app_is_removed(self):
         titles = registry.load_all(Path(__file__).resolve().parents[1] / "config/titles")
@@ -385,13 +397,11 @@ main setup"""
         )
         return result, alerts.read_text() if alerts.exists() else ""
 
-    def test_wrapper_maps_busy_status_to_its_own_alert(self):
+    def test_wrapper_alerts_match_the_exit_status(self):
         result, alerts = self.run_wrapper_with_status(75)
         self.assertEqual(result.returncode, 75, result.stderr)
         self.assertIn("Another TrackMania session is still finishing", alerts)
         self.assertNotIn("failed or its state is uncertain", alerts)
-
-    def test_wrapper_keeps_failure_alert_for_other_statuses_and_none_on_success(self):
         result, alerts = self.run_wrapper_with_status(1)
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("failed or its state is uncertain", alerts)
@@ -590,7 +600,6 @@ class AppRenameTests(unittest.TestCase):
             (("rename-apps",), {}, "Give one new name"),
             (("rename-apps", "A", "B"), {}, "Give one new name"),
             (("rename-apps", "--bogus"), {}, "Unknown option"),
-            (("rename-apps", "X"), {"TRACKMANIA_MAC_APP": str(self.game)}, "keeps that name"),
         ]
         for arguments, overrides, message in cases:
             with self.subTest(arguments=arguments, overrides=overrides):

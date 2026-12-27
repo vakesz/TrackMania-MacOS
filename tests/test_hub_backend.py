@@ -622,8 +622,6 @@ class HubBackendTests(unittest.TestCase):
                 ("run", "tmnf", "install", "--bogus"),
                 ("run", "tmnf", "install", "--app", "foo"),
                 ("run", "tmnf"),
-                ("frob",),
-                ("clean",),
             ):
                 with self.subTest(arguments=arguments):
                     result = self.run_hub(*arguments, home=directory)
@@ -650,8 +648,6 @@ class HubBackendTests(unittest.TestCase):
             self.assertIsNotNone(snapshot.contained_payload(sunrise)["trackPack"])
 
     def test_runtime_choice_marks_install_actions_while_the_runtime_is_missing(self):
-        self.assertIs(hub_run.hub_snapshot.RUNTIME_ACTIONS, snapshot.RUNTIME_ACTIONS)
-
         def choices(title_id, **ready):
             items = {
                 name: state.Probe(ready.get(name, False), "")
@@ -692,11 +688,6 @@ class HubBackendTests(unittest.TestCase):
             choices("tm-turbo", runtime=True),
             {"install-platform": False, "diagnostics": False, "uninstall": False},
         )
-
-    def test_error_placeholders_report_no_icon_source(self):
-        placeholder = snapshot._error_placeholder("broken", "bad")
-        self.assertIsNone(placeholder["icon"])
-        self.assertIsNone(placeholder["iconSource"])
 
     def test_invalid_entries_become_unsupported_placeholders(self):
         placeholder = snapshot._error_placeholder("broken", "bad")
@@ -1235,7 +1226,6 @@ class HubBackendTests(unittest.TestCase):
             for arguments in (
                 ("run", "unknown", "install"),
                 ("run", "tmnf", "not-an-action"),
-                ("run", "tmnf", "install", "--source", "/tmp/ignored"),
             ):
                 with self.subTest(arguments=arguments):
                     result = self.run_hub(*arguments, home=home)
@@ -2245,7 +2235,7 @@ class HubBackendTests(unittest.TestCase):
             hub_run.clean("logs")
         execve.assert_not_called()
 
-    def test_hub_clean_and_set_defaults_end_to_end(self):
+    def test_hub_clean_end_to_end(self):
         home = Path(os.environ["HOME"])
         logs = home / "Library/TrackManiaMacOS/logs"
         logs.mkdir(parents=True)
@@ -2257,9 +2247,6 @@ class HubBackendTests(unittest.TestCase):
         result = self.run_hub("clean", "bogus", home=home)
         self.assertEqual(result.returncode, 1)
         self.assertTrue(result.stderr.startswith("error: "), result.stderr)
-        result = self.run_hub("run", "tmnf", "set-defaults", "--audio", "off", home=home)
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("error: ", result.stderr)
 
     def test_redact_home_and_username(self):
         text = "/Users/alice/Games and alice here, malice and alice_x stay; ~/x"

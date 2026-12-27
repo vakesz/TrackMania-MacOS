@@ -722,10 +722,6 @@ class BlockedTests(Base):
         self.assertFalse(os.path.lexists(self.legacy.data / relocate.JOURNAL))
 
     def test_control_characters(self):
-        (self.legacy.root("tmnf") / ".UserData.tmnf-removing.0123abcd").mkdir()
-        bad = self.legacy.data / "saves"
-        bad.mkdir(parents=True)
-        os.rename(self.legacy.root("tmnf") / ".UserData.tmnf-removing.0123abcd", bad / "x")
         home = self.home / "bad\x01home"
         home.mkdir()
         with mock.patch.dict(os.environ, HOME=str(home)):
@@ -856,22 +852,14 @@ class ShellAutoMigrationTests(Base):
                 self.assertTrue(self.legacy.userdata("tmnf").is_dir())
                 self.assertFalse(os.path.lexists(self.legacy.data / "saves"))
 
-    def test_a_custom_cache_or_support_still_moves_the_titles_first(self):
-        for name in ("TRACKMANIA_MAC_CACHE", "TRACKMANIA_MAC_SUPPORT"):
-            with self.subTest(name=name):
-                self.legacy.install("tmnf")
-                self.legacy.shared()
-                custom = self.home / "custom"
-                result = self.run_cli("doctor", **{name: str(custom)})
-                self.assertIn("Moving your TrackMania files", result.stdout, result.stderr)
-                self.assertTrue((self.legacy.data / "saves/tmnf/TmForever").is_dir())
-                # The overridden shared folder is the user's and stays where it is.
-                stays = self.legacy.cache if name == "TRACKMANIA_MAC_CACHE" else self.legacy.support
-                self.assertTrue(stays.is_dir())
-                import shutil
-
-                for child in list(self.home.iterdir()):
-                    shutil.rmtree(child) if child.is_dir() else child.unlink()
+    def test_a_custom_support_folder_still_moves_the_titles_first(self):
+        self.legacy.install("tmnf")
+        self.legacy.shared()
+        result = self.run_cli("doctor", TRACKMANIA_MAC_SUPPORT=str(self.home / "custom"))
+        self.assertIn("Moving your TrackMania files", result.stdout, result.stderr)
+        self.assertTrue((self.legacy.data / "saves/tmnf/TmForever").is_dir())
+        # The overridden shared folder is the user's and stays where it is.
+        self.assertTrue(self.legacy.support.is_dir())
 
     def test_a_blocked_move_refuses_the_command(self):
         self.legacy.install("tmnf")

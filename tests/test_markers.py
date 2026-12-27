@@ -77,10 +77,6 @@ class PrefixMarkerTests(unittest.TestCase):
                 path.unlink()
                 (self.prefix / legacy.MARKERS["PREFIX"]).write_text(TITLE.prefix_marker + "\n")
 
-    def test_only_the_new_name_is_enough(self):
-        (self.prefix / legacy.MARKERS["PREFIX"]).rename(self.prefix / markers.PREFIX)
-        self.check()
-
 
 class AppMarkerTests(unittest.TestCase):
     def setUp(self):

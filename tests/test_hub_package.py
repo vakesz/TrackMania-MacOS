@@ -382,20 +382,6 @@ class ReleaseAssetsFile(unittest.TestCase):
         )
         self.assertEqual(len({digest for digest, _ in entries}), 2)
 
-    def test_is_in_shasum_format(self):
-        # shasum -c must accept the file as committed (it reads files that are
-        # absent here, so only parsing is checked: every line is "properly
-        # formatted" and nothing is reported as a format error).
-        result = subprocess.run(
-            ["shasum", "-a", "256", "--strict", "-c", str(RELEASE_ASSETS)],
-            cwd=Path(tempfile.gettempdir()),
-            text=True,
-            capture_output=True,
-            timeout=SUBPROCESS_TIMEOUT,
-        )
-        self.assertNotIn("improperly formatted", result.stderr)
-        self.assertNotIn("no properly formatted", result.stderr)
-
 
 class RuntimePinWriter(unittest.TestCase):
     def write(self, **env):

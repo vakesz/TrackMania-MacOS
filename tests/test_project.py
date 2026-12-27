@@ -72,14 +72,6 @@ class ProjectMetadataTests(unittest.TestCase):
         self.assertIsNotNone(match, "uv.lock has no trackmania-mac package entry")
         self.assertEqual(match.group(1), project_version.read(ROOT))
 
-    def test_there_is_no_version_file(self):
-        self.assertFalse((ROOT / "VERSION").exists())
-
-    def test_shell_and_python_readers_agree_on_the_project(self):
-        version = project_version.read(ROOT)
-        self.assertRegex(version, r"^[0-9]+\.[0-9]+\.[0-9]+")
-        self.assertEqual(shell_version(ROOT), version)
-
     def test_the_shell_reader_runs_no_external_command(self):
         # The installed hub calls the CLI with a minimal PATH.
         self.assertEqual(

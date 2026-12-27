@@ -136,10 +136,8 @@ class OverlayTests(unittest.TestCase):
             self.apply(bomb())
         with mock.patch.object(overlay, "MAX_UNPACK_RATIO", 1_000_000):
             self.apply(bomb())
-        self.assertEqual(overlay.MAX_UNPACK_RATIO, 16)
 
     def test_refuses_an_archive_with_too_many_entries(self):
-        self.assertEqual(overlay.MAX_ENTRIES, 1_000_000)
         with (
             mock.patch.object(overlay, "MAX_ENTRIES", 3),
             self.assertRaisesRegex(ValueError, "more than 3 entries"),

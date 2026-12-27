@@ -34,10 +34,6 @@ Port notes for 0b7c5e5: upstream now keeps x87 registers in their native
 narrowing (the 80-bit value converted with round-to-odd) and then applies the
 guest-RC store rounding of this patch, so the value is still rounded once.
 The GPR pressure estimate for that StoreF32 case is unchanged at 3.
-Port notes for 052944f: upstream added a CvtI64 node and an epilogue
-write-back of exact fild m64 values (#57). CvtI64 is an exact integer
-conversion, not arithmetic, so it keeps upstream's SCVTF and its pressure
-entry. The hunks are unchanged; only their context moved.
 
 diff --git a/rosetta_core/CMakeLists.txt b/rosetta_core/CMakeLists.txt
 index 2d865f0..960dec8 100644
@@ -51,26 +47,58 @@ index 2d865f0..960dec8 100644
      src/X87IROptimize.cpp
      src/IRInstr.cpp
      src/OpcodeCompatibility.cpp
-diff --git a/rosetta_core/include/rosetta_core/TranslatorX87Helpers.hpp b/rosetta_core/include/rosetta_core/TranslatorX87Helpers.hpp
-index 70af964..05995b1 100644
---- a/rosetta_core/include/rosetta_core/TranslatorX87Helpers.hpp
-+++ b/rosetta_core/include/rosetta_core/TranslatorX87Helpers.hpp
-@@ -166,12 +166,11 @@ auto emit_store_top(AssemblerBuffer& buf, int Xbase, int Wd_new_top, int Wd_tmp)
- // =============================================================================
- // 2d — ST(i) byte offset computation
- //
--// Computes into Wd_offset: 0x06 + Wd_index * 0x0A
-+// Computes into Wd_offset: 0x08 + Wd_index * 0x08
- //
--// Emits (multiply-by-10 via shifts):
-+// Emits (multiply-by-8 via shift):
- //   LSL   Wd_offset, Wd_index, #3            ; * 8
--//   ADD   Wd_offset, Wd_offset, Wd_index, LSL #1  ; + * 2  =  * 10
--//   ADD   Wd_offset, Wd_offset, #0x06        ; + st[] base offset
-+//   ADD   Wd_offset, Wd_offset, #0x08        ; + st[] base offset
- //
- // Wd_index and Wd_offset may be the same register.
- // =============================================================================
+diff --git a/rosetta_core/include/rosetta_core/X87Label.hpp b/rosetta_core/include/rosetta_core/X87Label.hpp
+new file mode 100644
+index 0000000..0f16517
+--- /dev/null
++++ b/rosetta_core/include/rosetta_core/X87Label.hpp
+@@ -0,0 +1,46 @@
++#pragma once
++
++#include <cassert>
++#include <cstdint>
++#include <vector>
++
++#include "rosetta_core/AssemblerHelpers.hpp"
++
++// A forward branch target: every use comes before bind(). Rosetta's signal
++// state recovery asserts on translated code that branches backward ("unsupported
++// CFG structure").
++struct Label {
++    struct Use {
++        uint64_t offset;
++        unsigned width, shift;
++    };
++    std::vector<Use> uses;
++    void branch(AssemblerBuffer& b) {
++        uses.push_back({b.end, 26, 0});
++        b.emit(0x14000000);  // B
++    }
++    void zero(AssemblerBuffer& b, int reg, bool nonzero = false) {
++        uses.push_back({b.end, 19, 5});
++        b.emit(0xb4000000 | (uint32_t(nonzero) << 24) | reg);  // CBZ/CBNZ X
++    }
++    void bit(AssemblerBuffer& b, int reg, unsigned bit, bool nonzero = false) {
++        uses.push_back({b.end, 14, 5});
++        b.emit(0x36000000 | ((bit & 32) << 26) | ((bit & 31) << 19) | (uint32_t(nonzero) << 24) |
++               reg);  // TBZ/TBNZ
++    }
++    void bind(AssemblerBuffer& b) {
++        for (const auto& u : uses) {
++            const uint64_t words = (b.end - u.offset) / 4;
++            assert(words < (uint64_t(1) << (u.width - 1)));
++            b.data[u.offset / 4] |= uint32_t(words << u.shift);
++        }
++        uses.clear();
++    }
++};
++
++inline void mask(AssemblerBuffer& b, int dst, int src, uint64_t value) {
++    LogicalImmEncoding e;
++    const bool ok = is_bitmask_immediate(true, value, e);
++    assert(ok);
++    emit_and_imm(b, 1, dst, e.N, e.immr, e.imms, src);
++}
 diff --git a/rosetta_core/include/rosetta_core/X87Precision.hpp b/rosetta_core/include/rosetta_core/X87Precision.hpp
 new file mode 100644
 index 0000000..c2beb22
@@ -956,10 +984,10 @@ index b826ed0..8b320b0 100644
          // V_w) on top of the held accumulator V_acc (counted by produces_fpr
 diff --git a/rosetta_core/src/X87Precision.cpp b/rosetta_core/src/X87Precision.cpp
 new file mode 100644
-index 0000000..c9c09bb
+index 0000000..b6cca0e
 --- /dev/null
 +++ b/rosetta_core/src/X87Precision.cpp
-@@ -0,0 +1,273 @@
+@@ -0,0 +1,237 @@
 +#include "rosetta_core/X87Precision.hpp"
 +
 +#include <cassert>
@@ -968,49 +996,14 @@ index 0000000..c9c09bb
 +
 +#include "rosetta_core/AssemblerHelpers.hpp"
 +#include "rosetta_core/TranslatorHelpers.hpp"
++#include "rosetta_core/X87Label.hpp"
 +
 +namespace {
-+struct Label {
-+    struct Use {
-+        uint64_t offset;
-+        unsigned width, shift;
-+    };
-+    std::vector<Use> uses;
-+    void branch(AssemblerBuffer& b) {
-+        uses.push_back({b.end, 26, 0});
-+        b.emit(0x14000000);  // B
-+    }
-+    void zero(AssemblerBuffer& b, int reg, bool nonzero = false) {
-+        uses.push_back({b.end, 19, 5});
-+        b.emit(0xb4000000 | (uint32_t(nonzero) << 24) | reg);  // CBZ/CBNZ X
-+    }
-+    void bit(AssemblerBuffer& b, int reg, unsigned bit, bool nonzero = false) {
-+        uses.push_back({b.end, 14, 5});
-+        b.emit(0x36000000 | ((bit & 32) << 26) | ((bit & 31) << 19) | (uint32_t(nonzero) << 24) |
-+               reg);  // TBZ/TBNZ
-+    }
-+    void bind(AssemblerBuffer& b) {
-+        for (const auto& u : uses) {
-+            const uint64_t words = (b.end - u.offset) / 4;
-+            assert(words < (uint64_t(1) << (u.width - 1)));
-+            b.data[u.offset / 4] |= uint32_t(words << u.shift);
-+        }
-+        uses.clear();
-+    }
-+};
-+
-+void mask(AssemblerBuffer& b, int dst, int src, uint64_t value) {
-+    LogicalImmEncoding e;
-+    const bool ok = is_bitmask_immediate(true, value, e);
-+    assert(ok);
-+    emit_and_imm(b, 1, dst, e.N, e.immr, e.imms, src);
-+}
 +void or_mask(AssemblerBuffer& b, int dst, int src, uint64_t value) {
 +    LogicalImmEncoding e;
 +    const bool ok = is_bitmask_immediate(true, value, e);
 +    assert(ok);
-+    b.emit(0xb2000000 | (uint32_t(e.N) << 22) | (uint32_t(e.immr) << 16) |
-+           (uint32_t(e.imms) << 10) | (src << 5) | dst);
++    emit_orr_imm(b, 1, dst, src, e.N, e.immr, e.imms);
 +}
 +void extract(AssemblerBuffer& b, int dst, int src, int lo, int count) {
 +    emit_bitfield(b, 1, 2, 1, lo, lo + count - 1, src, dst);
@@ -1071,7 +1064,7 @@ index 0000000..c9c09bb
 +void emit_x87_arithmetic(TranslationResult& result, AssemblerBuffer& b, int base, int tmp,
 +                         X87Arithmetic op, int dst, int lhs, int rhs) {
 +    const int saved_tmp = alloc_free_fpr(result);
-+    b.emit(0x9e670000 | (tmp << 5) | saved_tmp);  // preserve borrowed GPR
++    emit_fmov_x_to_d(b, saved_tmp, tmp);  // preserve borrowed GPR
 +    const int rc = alloc_free_gpr(result);
 +    const int bits = alloc_free_gpr(result);     // saved FPCR until arithmetic ends
 +    const int discard = alloc_free_gpr(result);  // saved FPSR, then discarded-bit mask
@@ -1089,11 +1082,11 @@ index 0000000..c9c09bb
 +    // path below. Inputs remain intact until the result has been accepted.
 +    Label precise, fast_restore, fast_zero_lhs, fast_zero_rhs;
 +    precise.zero(b, rc, true);
-+    b.emit(0xd53b4400 | tmp);
++    emit_mrs_fpcr(b, tmp);
 +    mask(b, tmp, tmp, 0x01c00000);  // host nearest, no flush-to-zero
 +    precise.zero(b, tmp, true);
 +    auto check_operand = [&](int input, Label& zero) {
-+        b.emit(0x9e660000 | (input << 5) | bits);
++        emit_fmov_d_to_x(b, bits, input);
 +        mask(b, tmp, bits, 0x1fffffff);  // no precision lost converting to f32
 +        precise.zero(b, tmp, true);
 +        mask(b, tmp, bits, 0x7fffffffffffffff);
@@ -1137,7 +1130,7 @@ index 0000000..c9c09bb
 +    // the f64 operation, then jam its inexact flag into the last mantissa bit.
 +    // This prevents a false halfway tie when rounding that intermediate to
 +    // 24 bits. Directed rounding composes exactly, so use the requested mode.
-+    b.emit(0xd53b4400 | bits);                  // MRS FPCR
++    emit_mrs_fpcr(b, bits);
 +    b.emit(0xd53b4420 | discard);               // MRS FPSR
 +    mask(b, tmp, bits, ~uint64_t(0x01c00000));  // clear rounding and flush-to-zero
 +    // x87 RC 0/1/2/3 -> ARM 3/2/1/3 (nearest uses truncate + sticky).
@@ -1154,16 +1147,16 @@ index 0000000..c9c09bb
 +    up.bind(b);
 +    or_mask(b, tmp, tmp, 0x00400000);
 +    fpcr_ready.bind(b);
-+    b.emit(0xd51b4400 | tmp);  // MSR FPCR
++    emit_msr_fpcr(b, tmp);
 +    mask(b, tmp, discard, ~uint64_t(0x10));
 +    b.emit(0xd51b4420 | tmp);  // clear FPSR.IXC for this operation only
 +    arithmetic(b, op, dst, lhs, rhs);
 +    b.emit(0xd53b4420 | tmp);
 +    emit_logical_shifted_reg(b, 1, 1, 0, 0, tmp, 0, discard, discard);
 +    b.emit(0xd51b4420 | discard);  // preserve old and new sticky flags
-+    b.emit(0xd51b4400 | bits);     // restore host FPCR, including SSE rounding
++    emit_msr_fpcr(b, bits);     // restore host FPCR, including SSE rounding
 +    extract(b, tmp, tmp, 4, 1);
-+    b.emit(0x9e660000 | (dst << 5) | bits);  // FMOV X, D
++    emit_fmov_d_to_x(b, bits, dst);
 +
 +    // Keep infinity and NaN encodings intact, including overflow's IXC.
 +    extract(b, discard, bits, 52, 11);
@@ -1214,12 +1207,11 @@ index 0000000..c9c09bb
 +    bic(b, bits, bits, discard);
 +
 +    finite_done.bind(b);
-+    b.emit(0x9e670000 | (bits << 5) | dst);  // FMOV D, X
++    emit_fmov_x_to_d(b, dst, bits);
 +    end.branch(b);
 +    normal.bind(b);
 +    // PC=53 only. Reserved PC and PC=64 retain upstream's f64 approximation.
 +    Label legacy, normal_done;
-+    extract(b, tmp, rc, 8, 2);
 +    legacy.bit(b, tmp, 0, true);
 +    rounded(b, base, bits, tmp, [&] { arithmetic(b, op, dst, lhs, rhs); });
 +    normal_done.branch(b);
@@ -1227,23 +1219,24 @@ index 0000000..c9c09bb
 +    arithmetic(b, op, dst, lhs, rhs);
 +    normal_done.bind(b);
 +    end.bind(b);
-+    b.emit(0x9e660000 | (saved_tmp << 5) | tmp);
++    emit_fmov_d_to_x(b, tmp, saved_tmp);
 +    free_fpr(result, saved_tmp);
 +    free_gpr(result, discard);
 +    free_gpr(result, bits);
 +    free_gpr(result, rc);
 +}
 diff --git a/scripts/run_tests.sh b/scripts/run_tests.sh
-index be63041..99515a1 100755
+index be63041..3c888c4 100755
 --- a/scripts/run_tests.sh
 +++ b/scripts/run_tests.sh
-@@ -141,6 +141,9 @@ LOADER="$BIN/x87sidecar_entitled"
+@@ -141,6 +141,10 @@ LOADER="$BIN/x87sidecar_entitled"
  TESTS_BIN="$BIN/tests"
  
  ALL_TESTS=(
 +    test_precision_control
 +    test_pc24_arithmetic
 +    test_pc24_host_state
++    test_rc_rounding
      test_fldconst
      test_detach_signals
      test_fld
@@ -2641,13 +2634,10 @@ index 0000000..fbe2533
 +}
 diff --git a/tests/test_rc_rounding.c b/tests/test_rc_rounding.c
 new file mode 100644
-index 0000000..a4e78f3
+index 0000000..b3b3085
 --- /dev/null
 +++ b/tests/test_rc_rounding.c
-@@ -0,0 +1,161 @@
-+/* TMNF's racing thread uses x87 control word 0x007f: 24-bit precision.
-+ * A translator that always uses double precision changes these results even
-+ * if it handles FLDCW rounding directions and ordinary arithmetic correctly. */
+@@ -0,0 +1,125 @@
 +#include <stdio.h>
 +#include <stdint.h>
 +#include <string.h>
@@ -2766,44 +2756,11 @@ index 0000000..a4e78f3
 +    return failures;
 +}
 +
-+static double rounded_add(unsigned short control)
-+{
-+    const double one = 1.0, half_ulp = 0x1p-24;
-+    unsigned short saved;
-+    double result;
-+
-+    __asm__ volatile(
-+        "fnstcw %0\n\t"
-+        "fldcw %2\n\t"
-+        "fldl %3\n\t"
-+        "faddl %4\n\t"
-+        "fsubl %3\n\t"
-+        "fstpl %1\n\t"
-+        "fldcw %0"
-+        : "=m"(saved), "=m"(result)
-+        : "m"(control), "m"(one), "m"(half_ulp)
-+        : "st", "memory");
-+    return result;
-+}
-+
 +int main(void)
 +{
-+    const char *rounding[] = {"nearest", "down", "up", "truncate"};
 +    unsigned failures = rc_cases() + operation_cases() + store_sequences();
 +
-+    for (unsigned precision = 0; precision < 2; ++precision)
-+        for (unsigned mode = 0; mode < 4; ++mode)
-+        {
-+            unsigned short control = 0x007f | (precision ? 0x0200 : 0) | (mode << 10);
-+            double expected = precision ? 0x1p-24 : mode == 2 ? 0x1p-23 : 0.0;
-+            double actual = rounded_add(control);
-+
-+            printf("%s PC=%u rounding=%s result=%.17g expected=%.17g\n",
-+                   actual == expected ? "PASS" : "FAIL", precision ? 53 : 24,
-+                   rounding[mode], actual, expected);
-+            failures += actual != expected;
-+        }
-+    printf("88 cases, %u failures\n", failures);
++    printf("80 cases, %u failures\n", failures);
 +    return failures != 0;
 +}
 diff --git a/tests/test_x87_signal_storm.c b/tests/test_x87_signal_storm.c

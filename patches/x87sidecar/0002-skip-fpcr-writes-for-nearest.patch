@@ -12,10 +12,10 @@ results. Every other case takes the existing scoped path unchanged. Results,
 FPSR sticky flags and NZCV are the same on both paths.
 
 diff --git a/rosetta_core/src/X87Precision.cpp b/rosetta_core/src/X87Precision.cpp
-index c9c09bb..acfa86a 100644
+index b6cca0e..91c8905 100644
 --- a/rosetta_core/src/X87Precision.cpp
 +++ b/rosetta_core/src/X87Precision.cpp
-@@ -69,12 +69,25 @@ void arithmetic(AssemblerBuffer& b, X87Arithmetic op, int dst, int lhs, int rhs)
+@@ -34,12 +34,25 @@ void arithmetic(AssemblerBuffer& b, X87Arithmetic op, int dst, int lhs, int rhs)
  // RC is independent of PC. No flag-setting instructions: guest NZCV survives.
  // Keep FPSR untouched, so old flags and the operation's new sticky flags survive.
  // This is the upstream exception contract, not x87 SW exception/trap emulation.
@@ -42,7 +42,7 @@ index c9c09bb..acfa86a 100644
      nearest.zero(b, rc);
      down.bit(b, rc, 1);
      up.bit(b, rc, 0);
-@@ -94,6 +107,7 @@ void rounded(AssemblerBuffer& b, int base, int saved, int rc, Emit emit) {
+@@ -59,6 +72,7 @@ void rounded(AssemblerBuffer& b, int base, int saved, int rc, Emit emit) {
      b.emit(0xd51b4400 | rc);
      emit();
      b.emit(0xd51b4400 | saved);

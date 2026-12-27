@@ -89,7 +89,14 @@ CASES = (
         {"scripts", "c-helpers", "patch-apply"},
         ("src/python/trackmania_mac/build/runtime_builder.py",),
     ),
-    ({"scripts", "swift"}, ("tests/fixtures/hub/snapshot.json",)),
+    # The Swift tests are not in the packaged hub.
+    (
+        {"scripts", "swift"},
+        (
+            "src/swift/Tests/TrackManiaHubTests/HubUITests.swift",
+            "tests/fixtures/hub/snapshot.json",
+        ),
+    ),
     (
         {"scripts", "x87", "patch-apply"},
         ("config/sources.json",),
@@ -108,9 +115,10 @@ CASES = (
             ".github/workflows/check.yml",
             ".github/scripts/ci-areas.sh",
             ".github/scripts/already-checked.sh",
-            "Makefile",
         ),
     ),
+    # Packaging does not go through make.
+    (ALL - {"package"}, ("Makefile",)),
 )
 
 

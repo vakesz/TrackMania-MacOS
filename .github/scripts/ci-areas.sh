@@ -17,10 +17,15 @@ every_job() {
 while IFS= read -r path; do
   test -n "$path" || continue
   case "$path" in
-    .github/workflows/check.yml | .github/scripts/*.sh | Makefile)
+    .github/workflows/check.yml | .github/scripts/*.sh)
       every_job ;;
+    # Packaging the hub does not go through make.
+    Makefile)
+      scripts=true swift=true c_helpers=true x87=true patch_apply=true ;;
     # package adds building the app bundle to the check job.
     # Python tests read some Swift sources too.
+    src/swift/Tests/*)
+      scripts=true swift=true ;;
     src/swift/*)
       scripts=true package=true swift=true ;;
     # What else the hub bundle is built from. tests/test_payload.py runs the

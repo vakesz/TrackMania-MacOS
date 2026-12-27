@@ -39,6 +39,36 @@ def system_reg(install_dir: str, game_id: int = GAME_ID) -> str:
     )
 
 
+class WineLineTests(unittest.TestCase):
+    def test_only_the_unquoted_arguments_are_escaped_for_cmd(self):
+        with tempfile.TemporaryDirectory(dir="/private/tmp") as folder:
+            (Path(folder) / "prefix/drive_c").mkdir(parents=True)
+            script = (
+                ". src/shell/lib/common.sh; . src/shell/lib/install/connect.sh; "
+                'connect_wine_bounded() { cat "$TRACKMANIA_MAC_PREFIX/drive_c/trackmania-mac-run.bat"; }; '
+                'connect_wine_line 1 "$TRACKMANIA_MAC_PREFIX/drive_c/A & B^2 100%/x.exe" '
+                "'/D=C:\\A & B^2 100%'"
+            )
+            result = subprocess.run(
+                ["/bin/bash", "-euc", script],
+                cwd=ROOT,
+                env={
+                    "PATH": "/usr/bin:/bin",
+                    "HOME": folder,
+                    "TRACKMANIA_MAC_PREFIX": f"{folder}/prefix",
+                    "TRACKMANIA_MAC_TITLE": "tm-2020",
+                },
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            result.stdout.splitlines()[1],
+            '"C:\\A & B^2 100%%\\x.exe" /D=C:\\A ^& B^^2 100%%',
+        )
+
+
 class GameDirTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory(dir="/private/tmp")

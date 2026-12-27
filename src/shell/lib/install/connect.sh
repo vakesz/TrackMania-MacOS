@@ -90,9 +90,9 @@ connect_wine_line() {
   else
     exe="Z:${exe//\//\\}"
   fi
-  # cmd's own characters stay literal: ^ first, then the rest; % doubles.
+  # cmd's own characters stay literal: ^ first, then the rest; % doubles. EXE is
+  # written in quotes, where cmd keeps a ^ as it is, so it gets only the %.
   for char in '^' '&' '|' '<' '>'; do
-    exe="${exe//"$char"/^$char}"
     args="${args//"$char"/^$char}"
   done
   exe="${exe//%/%%}"

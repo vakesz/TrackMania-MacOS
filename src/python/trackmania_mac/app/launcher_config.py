@@ -26,8 +26,9 @@ LINE = re.compile(r'if test -z "\$\{([A-Z0-9_]+):-\}"; then export ([A-Z0-9_]+)=
 # Settings are named in the dialect of the release that wrote the launcher.
 DIALECTS = (legacy.NEW_ENV_PREFIX, legacy.ENV_PREFIX)
 MAX_BYTES = 64 * 1024
-# Outside quotes `printf %q` escapes each of these, so none stands bare.
-_SPECIAL = frozenset("][\\'\"$`;&|<>(){}*?!#~")
+# Outside quotes `printf %q` escapes each of these, so none stands bare. It leaves
+# ~ bare, and # except at the start of a word.
+_SPECIAL = frozenset("][\\'\"$`;&|<>(){}*?!")
 _OCTAL = re.compile(r"\\([0-7]{1,3})")
 
 # The launch options, by setting name without its dialect prefix, and their
@@ -68,7 +69,7 @@ def word_value(word: str) -> str:
         if char == "\\":
             if index + 1 >= len(word):
                 raise LauncherConfigError("trailing backslash")
-            out += word[index + 1].encode("utf-8")
+            out += word[index + 1].encode("utf-8", "surrogateescape")
             index += 2
         elif word.startswith("$'", index):
             index += 2
@@ -95,12 +96,17 @@ def word_value(word: str) -> str:
                 elif _control(char):
                     raise LauncherConfigError("control character")
                 else:
-                    out += char.encode("utf-8")
+                    out += char.encode("utf-8", "surrogateescape")
                     index += 1
-        elif char in _SPECIAL or char in " \t\n\v\f\r" or _control(char):
+        elif (
+            char in _SPECIAL
+            or char in " \t\n\v\f\r"
+            or _control(char)
+            or (char == "#" and index == 0)
+        ):
             raise LauncherConfigError("unquoted special character")
         else:
-            out += char.encode("utf-8")
+            out += char.encode("utf-8", "surrogateescape")
             index += 1
     try:
         value = out.decode("utf-8")
@@ -124,7 +130,8 @@ def read(path: Path) -> dict[str, str]:
     if info.st_size > MAX_BYTES:
         raise LauncherConfigError(f"{path} is too large")
     names: dict[str, str] = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
+    # In a UTF-8 locale bash 3.2 splits a character into raw bytes and octal escapes.
+    for line in path.read_text(encoding="utf-8", errors="surrogateescape").split("\n"):
         if not line or line.startswith("#"):
             continue
         match = LINE.fullmatch(line)

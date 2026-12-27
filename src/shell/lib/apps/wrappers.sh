@@ -317,8 +317,9 @@ relocated_from() {
 # spaces or quotes, and any control character in the value.
 shell_word_value() {
   local word="$1" out="" char code LC_ALL=C backslash="\\" quote="'"
-  # Outside quotes %q escapes every shell metacharacter, so only these stand bare.
-  local plain="^[^][[:space:][:cntrl:]${backslash}${backslash}${quote}\"\$\`;&|<>(){}*?!#~]"
+  # Outside quotes %q escapes every shell metacharacter except ~, and # after the
+  # first character, so only these stand bare.
+  local plain="^[^][[:space:][:cntrl:]${backslash}${backslash}${quote}\"\$\`;&|<>(){}*?!]"
   if test "$word" = "''"; then
     printf '\n'
     return 0
@@ -358,7 +359,7 @@ shell_word_value() {
           word="${word:1}"
         fi
       done
-    elif [[ "$char" =~ $plain ]]; then
+    elif [[ "$char" =~ $plain ]] && { test "$char" != "#" || test "$word" != "$1"; }; then
       out="${out}${char}"
       word="${word:1}"
     else
@@ -377,7 +378,8 @@ readonly LAUNCHER_SETTING_LINE='^if test -z "\$\{([A-Z0-9_]+):-\}"; then export 
 # Fails unless FILE is a plain file whose every line is blank, a comment or a
 # setting exactly as install_app writes it.
 launcher_config_settings() {
-  local file="$1" line value
+  # C: a value may hold part of a UTF-8 character raw and the rest as octal.
+  local file="$1" line value LC_ALL=C
   test -f "$file" && test ! -L "$file" || return 1
   while IFS= read -r line || test -n "$line"; do
     case "$line" in ''|'#'*) continue ;; esac
@@ -422,7 +424,7 @@ launcher_config_value() {
 # Every other line stays as it is. Fails, changing nothing, unless the file is
 # in the form launcher_config_settings accepts.
 update_launcher_config() {
-  local file="$1" settings dialect line name tmp index
+  local file="$1" settings dialect line name tmp index LC_ALL=C
   local -a keys=() values=() written=()
   shift
   while test "$#" -ge 2; do
@@ -463,7 +465,7 @@ update_launcher_config() {
 # value that is one %q word; the value is decoded, never run. Anything else and
 # the launcher is left alone for a reinstall (status 1).
 relink_launcher_config() {
-  local file="$1" line name value mapped kind key extra tmp changed=0 dialect=""
+  local file="$1" line name value mapped kind key extra tmp changed=0 dialect="" LC_ALL=C
   local recorded=" "
   test -f "$file" && test ! -L "$file" || return 0
   tmp="$(mktemp "$(dirname "$file")/.installation.XXXXXX")" || die "Cannot stage $file"

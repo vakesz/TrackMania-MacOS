@@ -1002,7 +1002,9 @@ class HubBackendTests(unittest.TestCase):
             contents = app / "Contents"
             contents.mkdir()
             (contents / ".trackmania-mac-app").touch()
-            (contents / "Info.plist").write_text("<plist/>")
+            (contents / "Info.plist").write_bytes(
+                plistlib.dumps({"CFBundleExecutable": "TrackManiaMac"})
+            )
             executable = contents / "MacOS/TrackManiaMac"
             executable.parent.mkdir()
             executable.write_text("#!/bin/sh\nexit 0\n")

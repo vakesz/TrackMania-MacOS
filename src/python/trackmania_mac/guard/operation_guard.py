@@ -6,16 +6,16 @@ a detached server can retain the operation lock after the shell exits.
 """
 
 import argparse
-from contextlib import closing
+from contextlib import closing, contextmanager
 import errno
 import fcntl
 import os
-import secrets
 import select
 import signal
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -198,20 +198,13 @@ class _Waiter:
                     raise
                 if not self.announced:
                     self.announced = True
-                    _announce_wait()
+                    print(WAIT_MESSAGE, file=sys.stderr, flush=True)
                 time.sleep(min(LOCK_POLL, remaining))
 
 
-def _announce_wait():
-    try:
-        print(WAIT_MESSAGE, file=sys.stderr, flush=True)
-    except UnicodeEncodeError:
-        print(WAIT_MESSAGE.replace("\u2026", "..."), file=sys.stderr, flush=True)
-
-
-def lock_wait_seconds(environ=None):
+def lock_wait_seconds():
     """Seconds an opted-in launch may wait for a busy prefix; 0 means fail at once."""
-    value = (os.environ if environ is None else environ).get(LOCK_WAIT_ENV, "")
+    value = os.environ.get(LOCK_WAIT_ENV, "")
     if value == "":
         return 0
     if not value.isascii() or not value.isdecimal() or len(value) > 3 or int(value) > 300:
@@ -219,26 +212,20 @@ def lock_wait_seconds(environ=None):
     return int(value)
 
 
-def acquire_legacy(prefix, waiter=None):
+def acquire_legacy(prefix):
     """The earlier releases' lock for PREFIX, held by the caller and never passed on.
 
     Always taken before acquire(): one fixed order, so two new operations never
     deadlock, and a session of an earlier release blocks a new one and the reverse.
     """
-    path = legacy_operation_lock_path(prefix)
-    busy = f"Another operation is using prefix: {prefix}"
-    if waiter is not None:
-        return waiter.retry(lambda: _acquire(path, busy))
-    return _acquire(path, busy)
+    return _acquire(
+        legacy_operation_lock_path(prefix), f"Another operation is using prefix: {prefix}"
+    )
 
 
-def acquire(prefix, waiter=None):
+def acquire(prefix):
     """Return an exclusively locked FD, owned by the caller. Never unlink it."""
-    path = operation_lock_path(prefix)
-    busy = f"Another operation is using prefix: {prefix}"
-    if waiter is not None:
-        return waiter.retry(lambda: _acquire(path, busy))
-    return _acquire(path, busy)
+    return _acquire(operation_lock_path(prefix), f"Another operation is using prefix: {prefix}")
 
 
 def acquire_prefixes(prefixes):
@@ -352,21 +339,6 @@ def busy(prefix):
         os.close(parent)
 
 
-def _open_session_log(path):
-    """Open PATH for appending, rotated like the app logs (app/launch.py).
-
-    The caller holds `<log>.lock`, so the rotation never races another writer."""
-    from trackmania_mac.app import launch
-
-    logs = [path] + [Path(f"{path}.{index}") for index in range(1, 4)]
-    infos = [launch._check_file(log) for log in logs]
-    if infos[0] is not None and infos[0].st_size >= launch.ROTATE_BYTES:
-        for index in range(3, 0, -1):
-            if infos[index - 1] is not None:
-                logs[index - 1].replace(logs[index])
-    return launch._open_file(path)
-
-
 def keep(prefix, record, log, command):
     """Hand the inherited prefix lock to COMMAND in its own session and return at once.
 
@@ -405,7 +377,7 @@ def keep(prefix, record, log, command):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise ValueError("Another session is using this log") from None
-        with _open_session_log(log) as output:
+        with launch._open_rotated(log) as output:
             tokens = {
                 TOKEN: fd,
                 LOG_LOCK_TOKEN: lock.fileno(),
@@ -450,15 +422,8 @@ def session_lock_held(record):
 
 
 def _write_record(record, text):
-    """Replace RECORD with TEXT through a new, unpredictable staging file that is
-    never a link (O_EXCL | O_NOFOLLOW)."""
-    while True:
-        staging = record.with_name(f".{record.name}.{secrets.token_hex(8)}")
-        try:
-            staged = os.open(staging, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-        except FileExistsError:
-            continue
-        break
+    """Replace RECORD with TEXT through a new staging file, never through a link."""
+    staged, staging = tempfile.mkstemp(prefix=f".{record.name}.", dir=record.parent)
     try:
         with os.fdopen(staged, "w") as stream:
             stream.write(text)
@@ -494,17 +459,49 @@ def wine_server_lock(prefix):
     return None if directory is None else directory / "lock"
 
 
+@contextmanager
+def _server_chain(directory):
+    """Yield the open FDs of /tmp, `.wine-<uid>` and the server DIRECTORY in it, or
+    None when one is missing.
+
+    /tmp is shared: no symlink is followed below it and both Wine folders must be
+    private to us, so another user cannot point this at a folder of ours.
+    """
+    fds = []
+    try:
+        try:
+            fds.append(_open_directory(directory.parents[1].resolve()))
+            for name in (directory.parent.name, directory.name):
+                fds.append(_open_directory(name, fds[-1], private=True))
+        except FileNotFoundError:
+            chain = None
+        else:
+            chain = fds
+        yield chain
+    finally:
+        for fd in reversed(fds):
+            os.close(fd)
+
+
+def _check_server_chain(chain, directory):
+    """The names still lead to the folders CHAIN holds: Wine may remove and
+    recreate its server directory at any time."""
+    _check_dir_identity(chain[2], directory.name, chain[1])
+    _check_dir_identity(chain[1], directory.parent.name, chain[0])
+
+
 def check_inactive(prefix):
     """Probe only an existing server lock. Missing prefix/lock means inactive."""
     path = wine_server_lock(prefix)
     if path is None:
         return
-    directories = []
-    try:
-        directories.append(_open_directory(path.parents[2].resolve()))
-        directories.append(_open_directory(path.parents[1].name, directories[-1], private=True))
-        directories.append(_open_directory(path.parent.name, directories[-1], private=True))
-        fd = _open_lock(path.name, directories[-1])
+    with _server_chain(path.parent) as chain:
+        if chain is None:
+            return
+        try:
+            fd = _open_lock(path.name, chain[-1])
+        except FileNotFoundError:
+            return
         try:
             try:
                 # Wine's acquire_lock uses F_WRLCK, SEEK_SET, start=0, len=1.
@@ -516,19 +513,9 @@ def check_inactive(prefix):
             else:
                 fcntl.lockf(fd, fcntl.LOCK_UN, 1, 0, os.SEEK_SET)
             _check_identity(fd, path)
-            # The probe held directory FDs for its whole span, so re-verify
-            # the private chain survived the Wine create_server_dir layout,
-            # which may legitimately remove and recreate its server directory
-            # between our open and the probe.
-            _check_dir_identity(directories[-1], path.parent.name, directories[-2])
-            _check_dir_identity(directories[-2], path.parents[1].name, directories[-3])
+            _check_server_chain(chain, path.parent)
         finally:
             os.close(fd)
-    except FileNotFoundError:
-        return
-    finally:
-        for directory in reversed(directories):
-            os.close(directory)
 
 
 def _ancestors():
@@ -592,34 +579,16 @@ def reap(prefix, grace=INTERRUPT_GRACE):
     directory = wine_server_dir(prefix)
     if directory is None:
         return 0
-    # /tmp is shared: open the chain like check_inactive (no symlinks, and
-    # .wine-<uid> and the server dir private to us) so another user cannot point
-    # this at a directory our unrelated processes hold open.
-    directories = []
-    try:
-        root = directory.parents[1].resolve()
-        directories.append(_open_directory(root))
-        directories.append(_open_directory(directory.parent.name, directories[-1], private=True))
-        directories.append(_open_directory(directory.name, directories[-1], private=True))
-    except FileNotFoundError:
-        for fd in reversed(directories):
-            os.close(fd)
-        return 0
-    except BaseException:
-        for fd in reversed(directories):
-            os.close(fd)
-        raise
-    try:
-        verified = root / directory.parent.name / directory.name
+    with _server_chain(directory) as chain:
+        if chain is None:
+            return 0
+        # The spelling lsof reports: /tmp itself is a link.
+        verified = directory.parents[1].resolve() / directory.parent.name / directory.name
         excluded = _ancestors()
         victims = _server_dir_holders(verified) - excluded
         # Signal only if the path still names the directory we validated.
-        _check_dir_identity(directories[-1], directory.name, directories[-2])
-        _check_dir_identity(directories[-2], directory.parent.name, directories[-3])
+        _check_server_chain(chain, directory)
         return _stop(verified, victims, excluded, grace)
-    finally:
-        for fd in reversed(directories):
-            os.close(fd)
 
 
 def _stop(directory, victims, excluded, grace):
@@ -656,32 +625,27 @@ def _signal_group(pid, signum):
         # die here: observe exit without wait/poll (reaping here would let
         # the PGID be reused before SIGKILL). A live leader is not safe to
         # ignore; propagate the original signal failure if exit is unproven.
-        try:
-            with closing(select.kqueue()) as queue:
-                event = select.kevent(
-                    pid,
-                    filter=select.KQ_FILTER_PROC,
-                    flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT,
-                    fflags=select.KQ_NOTE_EXIT,
-                )
-                try:
-                    events = queue.control([event], 1, 0)
-                except ProcessLookupError:
+        with closing(select.kqueue()) as queue:
+            event = select.kevent(
+                pid,
+                filter=select.KQ_FILTER_PROC,
+                flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT,
+                fflags=select.KQ_NOTE_EXIT,
+            )
+            try:
+                events = queue.control([event], 1, 0)
+            except ProcessLookupError:
+                return
+            except OSError as error:
+                raise signal_error from error
+            for kevent in events:
+                if kevent.flags & select.KQ_EV_ERROR:
+                    if kevent.data == errno.ESRCH:
+                        return
+                    raise signal_error
+                if kevent.fflags & select.KQ_NOTE_EXIT:
                     return
-                except OSError as error:
-                    if error.errno == errno.ESRCH:
-                        return
-                    raise signal_error from error
-                for kevent in events:
-                    if kevent.flags & select.KQ_EV_ERROR:
-                        if kevent.data == errno.ESRCH:
-                            return
-                        raise signal_error
-                    if kevent.fflags & select.KQ_NOTE_EXIT:
-                        return
-                raise signal_error
-        except (ValueError, RuntimeError) as error:
-            raise signal_error from error
+            raise signal_error
 
 
 def run(prefix, command, wait=0):
@@ -692,17 +656,14 @@ def run(prefix, command, wait=0):
     """
     if not command:
         raise ValueError("run requires a command")
-    waiter = _Waiter(wait) if wait > 0 else None
+    waiter = _Waiter(wait)
     # This process keeps the earlier releases' lock for the child's whole run; the
     # child never inherits it, so a detached wineserver cannot keep it held.
-    legacy_fd = acquire_legacy(prefix, waiter)
+    legacy_fd = waiter.retry(lambda: acquire_legacy(prefix))
     try:
-        fd = acquire(prefix, waiter)
+        fd = waiter.retry(lambda: acquire(prefix))
         try:
-            if waiter is None:
-                check_inactive(prefix)
-            else:
-                waiter.retry(lambda: check_inactive(prefix))
+            waiter.retry(lambda: check_inactive(prefix))
             return _run(command, {TOKEN: fd})
         finally:
             os.close(fd)
@@ -748,9 +709,7 @@ def _run(command, tokens, grace=INTERRUPT_GRACE):
                 # process group ID cannot be recycled while we clean up.
                 for signum in (interrupted[0], signal.SIGCONT):  # type: ignore[assignment]  # signum is an int at runtime
                     _signal_group(child.pid, signum)
-                deadline = time.monotonic() + grace
-                while time.monotonic() < deadline:
-                    time.sleep(min(0.05, max(0, deadline - time.monotonic())))
+                time.sleep(grace)
                 _signal_group(child.pid, signal.SIGKILL)
                 try:
                     child.wait(timeout=INTERRUPT_GRACE)

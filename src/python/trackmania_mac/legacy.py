@@ -17,8 +17,6 @@ NEW_ENV_PREFIX = "TRACKMANIA_MAC_"
 # Internal names an earlier release passed between its own processes: dropped.
 INTERNAL_ENV = ("OPERATION_FD", "APP_OPERATION_FD", "MIGRATION_CHECKED", "RELOCATION_MAP")
 INTERNAL_ENV_PREFIXES = ("TITLE_",)
-# The CLI an installed launcher of an earlier release runs.
-CLI_NAME = "tmnf"
 # Folders of earlier releases under the home folder (guard/relocate.py moves them).
 # Runtime, launchers and icons.
 SUPPORT_DIR = ("Library", "Application Support", "TMNF")
@@ -69,13 +67,16 @@ MARKERS = {
     # an old runtime may be removed (guard/storage.py).
     "RUNTIME": ".tmnf-runtime",
 }
-TOMBSTONE_INFIX = ".tmnf-removing"
-RELINK_INFIX = ".tmnf-relink"
+# In a prefix of v0.1.0 to v0.3.0, which only had tmnf: ownership (empty before
+# v0.3.0) and a setup that did not finish. Only guard/relocate.py reads them, to
+# give such a prefix this release's marker as it moves.
+FIRST_TITLE = "tmnf"  # the only one they installed
+FIRST_PREFIX_MARKER = ".mactmnf-prefix"
+FIRST_INITIALIZING_MARKER = ".mactmnf-initializing"
+FIRST_OPERATION_LOCK_SUFFIX = ".mactmnf-operation.lock"
 # A relinked launcher of an earlier release locks its prefix under this name,
 # so every operation also takes it (operation_guard.acquire_legacy).
 OPERATION_LOCK_SUFFIX = ".tmnf-operation.lock"
-# Bundle identifier of the shared launcher app of the first releases.
-LAUNCHER_APP_ID = "local.tmnf.launcher"
 # Session line prefixes earlier releases wrote; logs and their backups still hold them.
 LOG_STATE = "tmnf-state:"
 LOG_MAP = "tmnf-map:"

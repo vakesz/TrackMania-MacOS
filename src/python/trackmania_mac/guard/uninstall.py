@@ -54,13 +54,9 @@ from . import managed_paths
 if typing.TYPE_CHECKING:
     from trackmania_mac.hub.paths import TitlePaths
 
-LEGACY_APP_ID = legacy.LAUNCHER_APP_ID
 LOG_SUFFIXES = ("", ".1", ".2", ".3")
-# Always matched with fullmatch: "$" would also accept a trailing newline. An
-# earlier release's tombstones are recognised too and finished the same way.
-TOMBSTONE = re.compile(
-    rf"\.(?P<name>.+)(?:{re.escape(markers.TOMBSTONE_INFIX)}|{re.escape(legacy.TOMBSTONE_INFIX)})\.[0-9a-f]{{8}}"
-)
+# Always matched with fullmatch: "$" would also accept a trailing newline.
+TOMBSTONE = re.compile(rf"\.(?P<name>.+){re.escape(markers.TOMBSTONE_INFIX)}\.[0-9a-f]{{8}}")
 MOUNTED = "is a mounted volume; unmount it first"
 GAME_SAVES_MOVED = "saves in the game folder; moved to the saves folder before removal"
 UNFINISHED_SAVES = "saves from an unfinished uninstall"
@@ -122,13 +118,8 @@ def _keep(kind: str, path: Path, reason: str) -> Entry:
     return Entry("keep", kind, path, reason)
 
 
-# Control (C0 and C1), format (bidi overrides, zero-width) and line or
-# paragraph separators can all disguise or break a line of output.
-_UNPRINTABLE = frozenset(("Cc", "Cf", "Zl", "Zp"))
-
-
 def _printable(text: str) -> bool:
-    return not any(unicodedata.category(char) in _UNPRINTABLE for char in text)
+    return not any(unicodedata.category(char) in names._UNPRINTABLE for char in text)
 
 
 def _plain_absolute(value: str, what: str) -> Path:
@@ -167,27 +158,16 @@ def load_titles() -> tuple[registry.Title, list[registry.Title]]:
     current = None
     titles: list[registry.Title] = []
     for index, directory in enumerate(directories):
-        loaded, schema_errors, unreadable = registry.load_registry(directory)
-        problems = [f"{stem}: {message}" for stem, message in sorted(schema_errors.items())]
-        problems += [f"{path.name}: not valid JSON" for path in unreadable]
-        if problems:
-            raise ValueError(
-                "Fix the title registry before uninstalling: {}".format("; ".join(problems))
-            )
+        try:
+            loaded = registry.load_all(directory)
+        except registry.RegistryError as error:
+            raise ValueError(f"Fix the title registry before uninstalling: {error}") from error
         titles.extend(loaded)
         if index == 0:
             current = next((title for title in loaded if title.id == title_id), None)
     if current is None:
         raise ValueError(f"Unknown title: {title_id}")
     return current, titles
-
-
-def title_root(title: registry.Title, home: Path) -> Path:
-    return hub_paths.title_root(title.id, home)
-
-
-def default_userdata(title: registry.Title, home: Path) -> Path:
-    return hub_paths.default_userdata(title.id, home)
 
 
 def installer_cache_path(title: registry.Title, cache: Path) -> Path | None:
@@ -256,7 +236,7 @@ def _chain(path: Path) -> set[Identity]:
     for candidate in (path, *path.parents):
         try:
             found.add(_identity(os.stat(candidate)))
-        except OSError:
+        except (FileNotFoundError, NotADirectoryError):
             continue
     return found
 
@@ -279,7 +259,7 @@ class Limits:
         for area in foreign:
             try:
                 self.foreign[_identity(os.stat(area))] = area
-            except OSError:
+            except (FileNotFoundError, NotADirectoryError):
                 continue  # Nothing can be inside an area that does not exist.
 
     def check(self, entry: Entry) -> None:
@@ -295,6 +275,24 @@ class Limits:
                 )
 
 
+def managed_folders(home: Path, support: Path, cache: Path) -> list[Path]:
+    """The folders every title shares, which no removal may equal or contain."""
+    data = hub_paths.data_dir(home)
+    return [
+        home,
+        data,
+        data / "games",
+        hub_paths.saves_dir(home),
+        support,
+        support / "runtime",
+        support / "launchers",
+        support / "icons",
+        cache,
+        cache / "games",
+        hub_paths.log_dir(home),
+    ]
+
+
 def limits(
     title: registry.Title,
     titles: typing.Sequence[registry.Title],
@@ -303,36 +301,18 @@ def limits(
     cache: Path,
     apps_dir: Path,
 ) -> Limits:
-    data = hub_paths.data_dir(home)
-    protected = [
-        home,
-        data,
-        data / "games",
-        hub_paths.saves_dir(home),
-        title_root(title, home),
-        support,
-        support / "runtime",
-        support / "launchers",
-        support / "icons",
-        cache,
-        cache / "games",
-        logs_dir(home),
-        apps_dir,
-    ]
+    protected = managed_folders(home, support, cache)
+    protected += [hub_paths.title_root(title.id, home), apps_dir]
     foreign = []
     # Every title has its own root and saves folder; none holds another's.
     for other in titles:
         if other.id == title.id:
             continue
-        root = title_root(other, home)
-        saves = default_userdata(other, home)
+        root = hub_paths.title_root(other.id, home)
+        saves = hub_paths.default_userdata(other.id, home)
         protected += [root, root / "prefix", saves]
         foreign += [root, saves]
     return Limits(protected, foreign)
-
-
-def logs_dir(home: Path) -> Path:
-    return hub_paths.log_dir(home)
 
 
 def tombstone_name(name: str) -> str:
@@ -351,23 +331,19 @@ def has_marker(folder: Path, key: str) -> bool:
 def wrapper_executable(contents: Path) -> Path | None:
     """The executable a wrapper's Info.plist names, when it is ours and exists.
 
-    Ours means this release's name or an earlier release's; a wrapper written
-    before CFBundleExecutable was read here may lack it, and then whichever
-    of the two exists counts. Never a symlink.
+    Ours means this release's name or an earlier release's. Never a symlink.
     """
     try:
         with (contents / "Info.plist").open("rb") as stream:
             info = plistlib.load(stream)
     except (OSError, ValueError, plistlib.InvalidFileException):
         return None
-    named = info.get("CFBundleExecutable") if isinstance(info, dict) else None
-    names = (markers.WRAPPER_EXECUTABLE, legacy.WRAPPER_EXECUTABLE)
-    if named is not None and named not in names:
+    name = info.get("CFBundleExecutable") if isinstance(info, dict) else None
+    if name not in (markers.WRAPPER_EXECUTABLE, legacy.WRAPPER_EXECUTABLE):
         return None
-    for name in (named,) if named else names:
-        path = contents / "MacOS" / name
-        if path.is_file() and not path.is_symlink() and os.access(path, os.X_OK):
-            return path
+    path = contents / "MacOS" / name
+    if path.is_file() and not path.is_symlink() and os.access(path, os.X_OK):
+        return path
     return None
 
 
@@ -445,8 +421,6 @@ def app_entry(
         return _keep(kind, path, "its Info.plist cannot be read")
     identifier = info_data.get("CFBundleIdentifier")
     if not has_marker(contents, "APP"):
-        if identifier == LEGACY_APP_ID:
-            return _keep(kind, path, "an older launcher app; remove it yourself")
         return _keep(kind, path, "not an app this hub installed")
     if identifier not in bundle_ids(title, kind):
         # The identifier comes from a file anyone could have written: repr() it.
@@ -477,6 +451,12 @@ def _regular_file(path: Path) -> bool:
     return stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
 
 
+def file_entry(kind: str, path: Path) -> Entry:
+    if _regular_file(path):
+        return _remove(kind, path)
+    return _keep(kind, path, "not a regular file")
+
+
 def _installer_files(directory: Path, name: str) -> list[Entry]:
     """NAME and its `.partial.XXXXXX` downloads in DIRECTORY (see download_verified)."""
     partial = re.compile(rf"{re.escape(name)}\.partial\.[A-Za-z0-9]{{6}}")
@@ -484,11 +464,7 @@ def _installer_files(directory: Path, name: str) -> list[Entry]:
     for child in sorted(os.listdir(directory)):
         if child != name and not partial.fullmatch(child):
             continue
-        path = directory / child
-        if _regular_file(path):
-            entries.append(_remove("cache", path))
-        else:
-            entries.append(_keep("cache", path, "not a regular file"))
+        entries.append(file_entry("cache", directory / child))
     return entries
 
 
@@ -545,7 +521,7 @@ def cache_entries(title: registry.Title, cache: Path) -> list[Entry]:
 
 def log_entries(title: registry.Title, home: Path) -> list[Entry]:
     """Exact per-title log names and diagnostics reports; launch locks stay."""
-    directory = logs_dir(home)
+    directory = hub_paths.log_dir(home)
     if not os.path.lexists(directory):
         return []
     if directory.is_symlink() or not directory.is_dir():
@@ -557,11 +533,7 @@ def log_entries(title: registry.Title, home: Path) -> list[Entry]:
     for child in sorted(os.listdir(resolved)):
         if child not in names and not report.fullmatch(child):
             continue
-        path = resolved / child
-        if _regular_file(path):
-            entries.append(_remove("logs", path))
-        else:
-            entries.append(_keep("logs", path, "not a regular file"))
+        entries.append(file_entry("logs", resolved / child))
     return entries
 
 
@@ -652,17 +624,14 @@ def prefix_entries(
 
 
 def userdata_entries(
-    value: str,
-    title: registry.Title,
-    titles: typing.Sequence[registry.Title],
-    home: Path,
-    include_saves: bool,
+    value: str, title: registry.Title, home: Path, include_saves: bool
 ) -> list[Entry]:
     """The whole default UserData folder: it is this title's Windows Documents folder.
 
     save_dirs overlap between titles (tmu also lists TmForever), so removing
     save folders from a shared or custom folder could delete another title's
-    saves. Only the title's own default folder is ever removed.
+    saves. Only the title's own default folder is ever removed, and only when
+    no other title keeps its Documents there (_other_titles_documents).
     """
     path = _plain_absolute(value, "saves")
     if not os.path.lexists(path):
@@ -672,29 +641,13 @@ def userdata_entries(
     if path.is_symlink():
         raise ValueError(f"The saves folder is a symlink: {path}")
     resolved = managed_paths.safe_path(value)
-    if not _same(resolved, default_userdata(title, home)):
+    if not _same(resolved, hub_paths.default_userdata(title.id, home)):
         raise ValueError(
             f"Your saves are in a custom folder ({path}) that this uninstall does not remove. "
             "Remove it yourself, or uninstall without removing saves."
         )
     if not resolved.is_dir() or not _owned(resolved):
         raise ValueError(f"The saves folder is not a folder you own: {path}")
-    ours = _identity(os.stat(resolved))
-    for other in titles:
-        if other.id == title.id:
-            continue
-        other_prefix = title_root(other, home) / "prefix"
-        if not other_prefix.is_dir():
-            continue
-        try:
-            # Both the profile folders and any user.reg redirection of Documents.
-            documents = list(managed_paths.profile_documents(other_prefix))
-            documents += managed_paths.redirected_documents(other_prefix)
-            chains = [_chain(location.resolve(strict=True)) for location in documents]
-        except (OSError, ValueError) as error:
-            raise ValueError(f"Cannot check whether {other.name} uses {path}: {error}") from error
-        if any(ours in chain for chain in chains):
-            raise ValueError(f"{other.name} also keeps its saves in {path}")
     return [_remove("saves", resolved)]
 
 
@@ -742,7 +695,10 @@ def _leftovers(
     app names.
     """
     entries = []
-    homes = {"prefix": title_root(title, home), "saves": default_userdata(title, home).parent}
+    homes = {
+        "prefix": hub_paths.title_root(title.id, home),
+        "saves": hub_paths.default_userdata(title.id, home).parent,
+    }
     for path, kind in ((prefix, "prefix"), (userdata, "saves")):
         if not _same(path.parent, homes[kind]):
             continue
@@ -752,7 +708,7 @@ def _leftovers(
             continue
         found = leftover_entries(path.parent, path.name, kind)
         if kind == "saves" and not include_saves:
-            found = _saves_kept(found, default_userdata(title, home).name)
+            found = _saves_kept(found, hub_paths.default_userdata(title.id, home).name)
         if kind == "prefix" and not include_saves:
             # The same rule as a live prefix: saves inside it block keep-saves mode.
             for entry in found:
@@ -786,8 +742,8 @@ def _other_titles_documents(
     for other in titles:
         if other.id == title.id:
             continue
-        other_prefix = title_root(other, home) / "prefix"
-        if not other_prefix.is_dir():
+        other_prefix = hub_paths.title_root(other.id, home) / "prefix"
+        if not managed_paths._exists(other_prefix) or not other_prefix.is_dir():
             continue
         try:
             documents = list(managed_paths.profile_documents(other_prefix))
@@ -824,7 +780,9 @@ def plan(
     warnings = warnings if warnings is not None else []
     title, titles = load_titles()
     home = Path.home().resolve()
-    root_path = _plain_absolute(root, "root") if root is not None else title_root(title, home)
+    root_path = (
+        _plain_absolute(root, "root") if root is not None else hub_paths.title_root(title.id, home)
+    )
     app_path = _plain_absolute(app, "app")
     # An earlier release's Settings app, beside the Game app, goes too.
     apps = [(app_path, "game-app")]
@@ -845,7 +803,7 @@ def plan(
     if entry is not None:
         entries.append(entry)
     entries += prefix_entries(prefix, userdata, title, include_saves, warnings, move_game_saves)
-    entries += userdata_entries(userdata, title, titles, home, include_saves)
+    entries += userdata_entries(userdata, title, home, include_saves)
     entries += _leftovers(
         title,
         home,
@@ -1083,7 +1041,7 @@ def preview(title: registry.Title, paths: TitlePaths) -> dict:
         add("cache", cache[0].path)
     logs = [e for e in attempt(log_entries, title, Path.home()) or () if e.verb == "remove"]
     if logs:
-        add("logs", logs_dir(Path.home()))
+        add("logs", hub_paths.log_dir(Path.home()))
     entry = attempt(icon_entry, title, paths.support)
     if entry is not None and entry.verb == "remove":
         add("icon", entry.path)
@@ -1110,7 +1068,9 @@ def retire_settings_app(
     report = report or print
     title, _ = load_titles()
     root_path = (
-        _plain_absolute(root, "root") if root is not None else title_root(title, Path.home())
+        _plain_absolute(root, "root")
+        if root is not None
+        else hub_paths.title_root(title.id, Path.home())
     )
     path = legacy_settings_app(_plain_absolute(app, "app"), title, root_path)
     if path is None:

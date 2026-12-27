@@ -6,6 +6,8 @@ a fixed sleep, and give up only after hang_guard.SUBPROCESS_TIMEOUT.
 
 from __future__ import annotations
 
+import os
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -14,6 +16,7 @@ import unittest
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 from hang_guard import SUBPROCESS_TIMEOUT
 from trackmania_mac.install import system_config
@@ -93,3 +96,25 @@ def sunrise_config(key: str = FAKE_KEY) -> bytes:
     tokens += chunk("b005031", ["False", "", "", "2350", "0", "False", "", "3", "False"])
     tokens += ["facade01", ""]
     return system_config.TEXT_2006_HEADER + "\r\n".join(tokens).encode("ascii")
+
+
+def use_home(test_case: unittest.TestCase, home: Path, **variables: str) -> None:
+    """HOME and VARIABLES for one test; a developer's own title registry never leaks in."""
+    patcher = mock.patch.dict(os.environ, HOME=str(home), **variables)
+    patcher.start()
+    test_case.addCleanup(patcher.stop)
+    os.environ.pop("TRACKMANIA_MAC_TITLES_DIR", None)
+
+
+def make_app(path: Path, bundle_id: str, marker: bool = True) -> Path:
+    """An app bundle as the installer writes it."""
+    contents = path / "Contents"
+    (contents / "MacOS").mkdir(parents=True)
+    with (contents / "Info.plist").open("wb") as stream:
+        plistlib.dump({"CFBundleIdentifier": bundle_id}, stream)
+    executable = contents / "MacOS/TrackManiaMac"
+    executable.write_text("#!/bin/bash\n")
+    executable.chmod(0o755)
+    if marker:
+        (contents / ".trackmania-mac-app").touch()
+    return path

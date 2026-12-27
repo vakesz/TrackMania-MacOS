@@ -29,9 +29,6 @@ class StorageTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         for name in ("TRACKMANIA_MAC_SUPPORT", "TRACKMANIA_MAC_CACHE", "TRACKMANIA_MAC_TITLES_DIR"):
-            patcher = mock.patch.dict(os.environ)
-            patcher.start()
-            self.addCleanup(patcher.stop)
             os.environ.pop(name, None)
         self.data = self.home / "Library/TrackManiaMacOS"
         self.cache = self.data / "cache"
@@ -49,10 +46,9 @@ class StorageTests(unittest.TestCase):
     def launcher(self, title: str, **settings: str) -> Path:
         folder = self.data / "launchers" / title
         self.file(folder / markers.LAUNCHER, "")
-        lines = [f"TITLE={title}"] + [f"{key}={value}" for key, value in settings.items()]
         text = "".join(
             f'if test -z "${{TRACKMANIA_MAC_{key}:-}}"; then export TRACKMANIA_MAC_{key}={value}; fi\n'
-            for key, value in (line.split("=", 1) for line in lines)
+            for key, value in {"TITLE": title, **settings}.items()
         )
         self.file(folder / "config/installation.sh", text)
         return folder
@@ -146,82 +142,52 @@ class StorageTests(unittest.TestCase):
         prefix = self.data / "games/tmn-eswc/prefix"
         self.assertEqual(storage._Sizer().size(prefix), 3 + link_size)
 
-    def test_preview_labels_every_pinned_download_of_a_title(self):
-        eswc = self.cache / "games/tmn-eswc"
-        self.file(eswc / "TmNationsESWC_Setup.exe", "1234")
-        self.file(eswc / "tmnationseswc_175_to_179_setup.exe", "12")
-        self.file(eswc / "Win10Patch.tar.gz", "123")
-        self.file(eswc / "Win10Patch.tar.gz.partial.0a1b2c", "1")
-        downloads = storage.preview()["downloads"]
-        self.assertEqual(
-            {item["label"]: item["bytes"] for item in downloads["items"]},
-            {
-                "TrackMania Nations ESWC installer": 4,
-                "TrackMania Nations ESWC update": 2,
-                "TrackMania Nations ESWC game files": 3,
-                storage.UNFINISHED: 1,
-            },
-        )
-        self.assertGreater(self.clean("downloads"), 0)
-        self.assertFalse(eswc.exists())
-
-    def test_downloads_of_a_retail_title_are_cleaned_too(self):
-        # A disk-image title's pinned "installer" is the disc image it can download.
-        folder = self.cache / "games/tm-sunrise-extreme"
-        self.file(folder / "TM-Sunrise.iso", "12345")
-        self.file(folder / "TmSunriseExtreme_update.exe", "1234")
-        self.file(folder / "TmSunriseExtreme_150_to_151.exe", "12")
-        self.file(folder / "TmSunriseExtreme_update.exe.partial.AbC123", "1")
-        self.file(folder / "CustomChallengesTMSX.zip", "123")
-        downloads = storage.preview()["downloads"]
-        self.assertEqual(
-            sorted((item["label"], item["bytes"]) for item in downloads["items"]),
-            sorted(
-                [
-                    ("TrackMania Sunrise eXtreme disc image", 5),
-                    ("TrackMania Sunrise eXtreme update", 4),
-                    ("TrackMania Sunrise eXtreme update", 2),
-                    ("TrackMania Sunrise eXtreme community tracks", 3),
-                    (storage.UNFINISHED, 1),
-                ]
+    def test_every_pinned_download_of_a_title_is_named_and_cleaned(self):
+        cases = {
+            "tmn-eswc": (
+                ("TmNationsESWC_Setup.exe", 4, "TrackMania Nations ESWC installer"),
+                ("tmnationseswc_175_to_179_setup.exe", 2, "TrackMania Nations ESWC update"),
+                ("Win10Patch.tar.gz", 3, "TrackMania Nations ESWC game files"),
+                ("Win10Patch.tar.gz.partial.0a1b2c", 1, storage.UNFINISHED),
             ),
-        )
-        self.assertGreater(self.clean("downloads"), 0)
-        self.assertFalse(folder.exists())
-
-    def test_the_unpinned_installers_of_a_connect_title_are_named(self):
-        folder = self.cache / "games/tm-2020"
-        self.file(folder / "UbisoftConnectInstaller.exe", "12345")
-        self.file(folder / "OpenplanetNext.exe", "123")
-        self.file(folder / "OpenplanetNext.exe.partial.AbC123", "1")
-        downloads = storage.preview()["downloads"]
-        self.assertEqual(
-            sorted((item["label"], item["bytes"]) for item in downloads["items"]),
-            sorted(
-                [
-                    ("Ubisoft Connect installer", 5),
-                    ("Openplanet installer", 3),
-                    (storage.UNFINISHED, 1),
-                ]
+            "tm-sunrise-extreme": (
+                # A disk-image title's pinned "installer" is the disc image it can download.
+                ("TM-Sunrise.iso", 5, "TrackMania Sunrise eXtreme disc image"),
+                ("TmSunriseExtreme_update.exe", 4, "TrackMania Sunrise eXtreme update"),
+                ("TmSunriseExtreme_150_to_151.exe", 2, "TrackMania Sunrise eXtreme update"),
+                ("TmSunriseExtreme_update.exe.partial.AbC123", 1, storage.UNFINISHED),
+                ("CustomChallengesTMSX.zip", 3, "TrackMania Sunrise eXtreme community tracks"),
             ),
-        )
-        self.assertGreater(self.clean("downloads"), 0)
-        self.assertFalse(folder.exists())
-
-    def test_the_downloaded_game_archive_of_an_archive_title_is_named(self):
-        folder = self.cache / "games/tm-original"
-        self.file(folder / "TrackMania_Win_EN_Win10-Community-Repack.zip", "12345")
-        self.file(folder / "TrackMania-Original-Exchange-tracks.zip", "123")
-        downloads = storage.preview()["downloads"]
-        self.assertEqual(
-            sorted((item["label"], item["bytes"]) for item in downloads["items"]),
-            [
-                ("TrackMania Original community tracks", 3),
-                ("TrackMania Original game archive", 5),
-            ],
-        )
-        self.assertGreater(self.clean("downloads"), 0)
-        self.assertFalse(folder.exists())
+            "tm-2020": (
+                ("UbisoftConnectInstaller.exe", 5, "Ubisoft Connect installer"),
+                ("OpenplanetNext.exe", 3, "Openplanet installer"),
+                ("OpenplanetNext.exe.partial.AbC123", 1, storage.UNFINISHED),
+            ),
+            "tm-original": (
+                (
+                    "TrackMania_Win_EN_Win10-Community-Repack.zip",
+                    5,
+                    "TrackMania Original game archive",
+                ),
+                (
+                    "TrackMania-Original-Exchange-tracks.zip",
+                    3,
+                    "TrackMania Original community tracks",
+                ),
+            ),
+        }
+        for title, files in cases.items():
+            with self.subTest(title=title):
+                folder = self.cache / "games" / title
+                for name, size, _label in files:
+                    self.file(folder / name, "x" * size)
+                items = storage.preview()["downloads"]["items"]
+                self.assertEqual(
+                    sorted((item["label"], item["bytes"]) for item in items),
+                    sorted((label, size) for _name, size, label in files),
+                )
+                self.assertGreater(self.clean("downloads"), 0)
+                self.assertFalse(folder.exists())
 
     def test_a_running_operation_blocks_downloads_and_runtimes(self):
         installer = self.file(self.cache / "directx_Jun2010_redist.exe")

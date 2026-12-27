@@ -361,10 +361,6 @@ def run(
     return warnings
 
 
-def _inside(path: Path, root: Path) -> bool:
-    return path == root or root in path.parents
-
-
 def _reached(path: Path, root: Path, parts: typing.Sequence[str]) -> typing.Iterator[Path]:
     """Every folder inside ROOT that PATH/PARTS names, whatever the case of each part.
 
@@ -381,9 +377,11 @@ def _reached(path: Path, root: Path, parts: typing.Sequence[str]) -> typing.Iter
         if stat.S_ISLNK(info.st_mode):
             try:
                 child = child.resolve(strict=True)
-            except (OSError, RuntimeError):
+            except (OSError, RuntimeError) as error:
+                if isinstance(error, PermissionError):
+                    raise  # It may lead inside ROOT: refuse, never skip.
                 continue
-            if not _inside(child, root) or not child.is_dir():
+            if not managed_paths._holds(root, child) or not child.is_dir():
                 continue
         elif not stat.S_ISDIR(info.st_mode):
             continue

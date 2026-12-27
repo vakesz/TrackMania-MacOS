@@ -306,7 +306,7 @@ TMLoader, Competition Patch, CoreMod, OpenAL Soft; [Settings](#settings) can cle
 operation lock), or another title's files. Every title has its own root and
 saves folder, and none holds another's. The action refuses
 while the game is running or another operation holds the prefix, and an app
-that is not ours, a symlink or an older launcher app is reported and kept.
+that is not ours or a symlink is reported and kept.
 
 The guard plans and removes in one Python process; the shell only confirms and
 prints, and never reads a plan back. Each folder is first renamed to a tombstone
@@ -314,8 +314,7 @@ prints, and never reads a plan back. Each folder is first renamed to a tombstone
 that stops halfway is finished by the next uninstall. Tombstones are only
 recognised where the original folder would be accepted: prefix tombstones in the
 title's own root, saves tombstones as `saves/.<id>.trackmania-mac-removing.<hex>`,
-launcher tombstones as `launchers/<id>`. Tombstones that an earlier release
-left, named `.tmnf-removing`, are recognised and finished the same way. Keeping
+launcher tombstones as `launchers/<id>`. Keeping
 saves never deletes a saves tombstone: it is renamed back to `saves/<id>` when
 that name is free, and kept otherwise; the snapshot then reports it as `saves`. A planned
 folder that is itself a mount point is kept ("is a mounted volume; unmount it
@@ -393,7 +392,10 @@ journal in the data folder (`.migration.json`) records each planned rename; a
 failure renames everything back, and an interrupted move resumes the next time
 the hub or a command runs. Old folders are removed only once they are empty.
 Locations you set with `TRACKMANIA_MAC_SUPPORT` or `TRACKMANIA_MAC_CACHE`, and a
-prefix without our marker, stay where they are. The move also converts the
+prefix without our marker, stay where they are. A prefix from v0.1.0 to v0.3.0
+moves too and gets this release's marker; run Install before you play again,
+because its Game app is not converted. An old folder you replaced with a link
+keeps the link and the emptied folder behind it. The move also converts the
 Game app: its marker and bundle identifier (`local.tmnf.*`) become
 `local.trackmania-mac.*`, and its executable (the process name) becomes
 `TrackManiaMac` in place of `TMNF`; the old ones are still recognised until

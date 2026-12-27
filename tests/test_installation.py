@@ -329,6 +329,10 @@ elif args and Path(args[0]).name == 'trackmania-mac-session.exe':
     def test_marker_requires_known_identity(self):
         self.prefix.mkdir(parents=True)
         marker = self.prefix / ".trackmania-mac-prefix"
+        marker.write_text("")
+        (self.prefix / "system.reg").touch()
+        with self.assertRaises(ValueError):
+            check_prefix(str(self.prefix))
         marker.write_text("another-game:1\n")
         with self.assertRaises(ValueError):
             check_prefix(str(self.prefix))
@@ -1180,6 +1184,67 @@ install_directx_runtime"""
         self.assertEqual(replay.read_text(), "keep")
         self.assertEqual(documents.readlink(), outside)
 
+    def test_uninstall_compares_folders_by_identity_not_spelling(self):
+        documents = self.documents_fixture()
+        documents.rmdir()
+        saves = self.prefix / "saves"
+        (saves / "TmForever").mkdir(parents=True)
+        (saves / "TmForever/a").write_text("keep")
+        respelled = self.home / "GAME/Prefix/saves"
+        if not respelled.is_dir():
+            self.skipTest("this volume is case-sensitive")
+        documents.symlink_to(respelled)
+        with self.assertRaisesRegex(ValueError, "overlap"):
+            check_uninstall(self.prefix, respelled)
+        with self.assertRaisesRegex(ValueError, "Back up"):
+            check_uninstall(self.prefix, self.home / "userdata")
+        # A save folder of an outside Documents that leads back in, spelled another way.
+        documents.unlink()
+        outside = self.home / "outside"
+        outside.mkdir()
+        (outside / "TmForever").symlink_to(respelled / "TmForever")
+        documents.symlink_to(outside)
+        with self.assertRaisesRegex(ValueError, "Back up"):
+            check_uninstall(self.prefix, self.home / "userdata")
+
+    def test_layout_compares_missing_folders_as_the_volume_would(self):
+        real = self.home / "real"
+        real.mkdir()
+        (self.home / "link").symlink_to(real)
+        (self.home / "dangling").symlink_to(self.home / "real/later")
+        for left, right in (
+            ("New/prefix", "new/PREFIX/saves"),
+            ("Sp\u00e4t/prefix", "Spa\u0308t/prefix/saves"),
+            ("real/new", "link/NEW/saves"),
+            ("real/later/new", "dangling/new/saves"),
+        ):
+            for pair in ((left, right), (right, left)):
+                with self.subTest(pair=pair):
+                    with self.assertRaisesRegex(ValueError, "overlap"):
+                        check_layout([str(self.home / path) for path in pair])
+        check_layout([str(self.home / name) for name in ("New/prefix", "new/prefix2", "link/x")])
+
+    def test_uninstall_refuses_what_it_cannot_look_at(self):
+        documents = self.documents_fixture()
+        documents.rmdir()
+        outside = self.home / "outside"
+        outside.mkdir()
+        documents.symlink_to(outside)
+        check_uninstall(self.prefix, self.home / "userdata")
+        for folder in (outside, documents.parent):
+            with self.subTest(folder=folder):
+                folder.chmod(0o600)
+                self.addCleanup(folder.chmod, 0o755)
+                with self.assertRaises(PermissionError):
+                    check_uninstall(self.prefix, self.home / "userdata")
+                folder.chmod(0o755)
+        locked = self.home / "locked"
+        locked.mkdir()
+        locked.chmod(0o600)
+        self.addCleanup(locked.chmod, 0o755)
+        with self.assertRaises(PermissionError):
+            check_layout([str(self.prefix), str(locked / "saves")])
+
     def test_uninstall_internal_alias_and_my_documents(self):
         documents = self.documents_fixture()
         (documents / "TmForever").mkdir()
@@ -1611,6 +1676,7 @@ raise SystemExit(int(os.environ.get('BOOT_EXIT', '0')))
         (self.prefix / ".trackmania-mac-prefix").write_text("tmnf:1\n")
         with self.assertRaises(ValueError):
             check_uninstall(self.prefix, self.prefix / "userdata")
+        self.assertEqual(check_uninstall(self.prefix, self.home / "userdata"), self.prefix)
 
     def test_nonempty_documents_preflight_does_not_change_other_profiles(self):
         empty = self.documents_fixture("first")

@@ -28,6 +28,7 @@ order to the exact revisions in `config/sources.json`.
 | Wine 0017 | Read the performance counter from `rdtsc` plus a per-process offset | `tests/qpc-counter.c` passes both ways (`WINE_QPC_NO_TSC` off) |
 | Wine 0018 | Answer an immediate queue wait from shared memory instead of asking wineserver | `tests/message-wait.c` gives the same answers both ways (`WINE_MSGWAIT_ASK_SERVER` off) |
 | Wine 0019 | Start a program through an app bundle named for it, so the Dock shows that name instead of "wine" (see [Names in the Dock](#names-in-the-dock)) | 32-bit and 64-bit parent and child started through their bundles, and a bundle for a different loader ignored (`smoke-app-bundles.sh`) |
+| Wine 0021 | Don't start OpenGL at the first window of a session to list EGL devices, which macOS doesn't have; no switch, because the list was always empty (the patch header has the details) | `smoke-display.sh` checks the display devices and that OpenGL still starts when a program uses it |
 | D9VK 0003 | Correct promoted volume-texture destination slice stride | Manual GPU volume red/green and packed-format readback probe; no automated test |
 | D9VK 0004 | Preserve the eye vector in `texm3x3vspec` | Manual GPU volume/cube reflection check; no automated test |
 | DXVK 0001 (dxvk-x32 and dxvk-x64) | Copy the whole adapter description instead of half of it | `tests/dxgi-adapter.c` checks the full name through the 32-bit DLLs |

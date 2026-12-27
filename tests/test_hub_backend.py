@@ -1485,15 +1485,14 @@ class HubBackendTests(unittest.TestCase):
                     "import fcntl,sys,time;f=open(sys.argv[1],'r+b');"
                     "fcntl.lockf(f,fcntl.LOCK_EX,1,0,0);print('ok',flush=True);time.sleep(30)"
                 )
-                child = subprocess.Popen(
+                with subprocess.Popen(
                     ["/usr/bin/python3", "-c", code, str(lock)], stdout=subprocess.PIPE, text=True
-                )
-                try:
-                    self.assertEqual(child.stdout.readline().strip(), "ok")
-                    self.assertTrue(state.session_active(prefix))
-                finally:
-                    child.kill()
-                    child.wait()
+                ) as child:
+                    try:
+                        self.assertEqual(child.stdout.readline().strip(), "ok")
+                        self.assertTrue(state.session_active(prefix))
+                    finally:
+                        child.kill()
                 self.assertFalse(state.session_active(prefix))
 
     def test_actions_dispatch_to_the_cli(self):

@@ -41,7 +41,7 @@ order to the exact revisions in `config/sources.json`.
 | x87sidecar 0004 | Run PC24 IR runs in native single precision, falling back to the exact body on any out-of-range value | The same probes with the fast bodies on and off (`X87_PC24_RUNS=0`) |
 | x87sidecar 0005 | In those single-precision bodies, read a register still in its 80-bit slot directly when it holds a normal f32 value or a zero, and give runs with one arithmetic operation a fast body too | `test_pc24_slot_reads` (every 80-bit encoding class read from a slot, against exact-rational results) in all translator modes |
 | x87sidecar 0006 | Add a PC24 switch (`TEST_PC24=1`) to upstream's cross-reply exactness test, so `fild m64` values kept exact through those single-precision bodies are checked | `test_x87_cross_reply_exact` under PC24 in all translator modes |
-| x87sidecar 0009 | Let Wine processes use Rosetta's saved translations of macOS and Wine libraries (`X87_KEEP_AOT`), see [Saved translations](#saved-translations) | The launcher's setting and its off-switch in `tests/test_probe.py` and `tests/test-cli.sh`; game code still reaching the hook needs a manual check after a Rosetta update |
+| x87sidecar 0009 | Let Wine processes use Rosetta's saved translations of macOS and Wine libraries (`X87_KEEP_AOT`), see [Saved translations](#saved-translations) | `smoke-x87.sh` fails if x87 code of a Windows program does not reach the hook; the setting and its off-switch in `tests/test_probe.py` and `tests/test-cli.sh` |
 
 The filename gaps are intentional. D9VK's two build patches were superseded by
 the pinned upstream update. Rejected experiments are not included in releases.
@@ -163,6 +163,14 @@ the control word, and that can be the game's: Wine does not change it when it en
 Unix library. In Wine's Unix libraries that code only saves and restores the x87 state.
 In macOS and the other bundled libraries it is mainly number formatting and the
 `long double` functions, none of which Wine imports.
+
+If a macOS or Rosetta update ever saved translations of Windows code, that code would
+skip the hook without an error. `smoke-x87.sh`, part of `make smoke`, checks for this. It
+runs a small 32-bit and 64-bit Windows program twice each, so that a translation saved
+by the first run is caught in the second. The program (`tests/x87-hook.c`) divides,
+takes a square root and adds at 64-bit precision, where the hook's binary64 results have
+11 zero bits that Rosetta's own results do not. Run it after every macOS update. If it
+fails, set `X87_KEEP_AOT=0`.
 
 `X87_KEEP_AOT=0` turns this off for one start, for example `X87_KEEP_AOT=0 make play`.
 A runtime without the patch ignores the variable.

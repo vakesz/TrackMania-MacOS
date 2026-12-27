@@ -313,6 +313,8 @@ class SmokeScripts(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual("SKIP: source-only" in result.stdout, not source_present)
                 calls = [json.loads(line) for line in self.log.read_text().splitlines()]
+                calls, hooks = self.split_hook_runs(calls)
+                self.assertEqual(len(hooks), 4)
                 probes = [call for call in calls if call["name"] in ("wine", "x87sidecar")]
                 self.assertEqual(len(probes), 53 if source_present else 2)
                 storms = [
@@ -357,9 +359,18 @@ class SmokeScripts(unittest.TestCase):
                     expected = "1" if call["name"] == "wine" else None
                     self.assertEqual(call["keep_aot"], expected)
 
-    def test_saved_translations_can_be_turned_off(self):
-        self.env.update(TRACKMANIA_MAC_X87="on", X87_KEEP_AOT="0")
-        del self.env["ROSETTA_X87_PATH"]
+    @staticmethod
+    def split_hook_runs(calls):
+        """(other calls, Wine's runs of the program that checks for the x87 hook)."""
+        hooks = [
+            call for call in calls if call["name"] == "wine" and "/x87-hook-" in call["args"][0]
+        ]
+        return [call for call in calls if call not in hooks], hooks
+
+    def run_x87_smoke(self, **env):
+        self.log.write_text("")
+        self.env.pop("ROSETTA_X87_PATH", None)
+        self.env.update(env)
         result = subprocess.run(
             ["/bin/bash", str(self.root / "src/shell/tools/probes/smoke-x87.sh")],
             env=self.env,
@@ -367,10 +378,58 @@ class SmokeScripts(unittest.TestCase):
             text=True,
             timeout=self.SCRIPT_TIMEOUT,
         )
-        self.assertEqual(result.returncode, 0, result.stderr)
         calls = [json.loads(line) for line in self.log.read_text().splitlines()]
-        wines = [call for call in calls if call["name"] == "wine"]
+        others, hooks = self.split_hook_runs(calls)
+        return result, [call for call in others if call["name"] == "wine"], hooks
+
+    def test_saved_translations_can_be_turned_off(self):
+        result, wines, hooks = self.run_x87_smoke(TRACKMANIA_MAC_X87="on", X87_KEEP_AOT="0")
+        self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual([call["keep_aot"] for call in wines], ["0", "0"])
+        # The hook check is about saved translations, so it always allows them.
+        self.assertEqual([call["keep_aot"] for call in hooks], ["1"] * 4)
+
+    def test_hook_check_runs_each_program_twice(self):
+        result, _, hooks = self.run_x87_smoke(TRACKMANIA_MAC_X87="on")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        programs = [call["args"][0] for call in hooks]
+        self.assertEqual(programs[0], programs[1])
+        self.assertEqual(programs[2], programs[3])
+        self.assertEqual(
+            [Path(program).name for program in programs[::2]],
+            ["x87-hook-i686.exe", "x87-hook-x86_64.exe"],
+        )
+        self.assertTrue(all(call["hook"] == self.env["TRACKMANIA_MAC_SIDECAR"] for call in hooks))
+
+    def test_unhooked_windows_code_fails_the_smoke(self):
+        logged = self.root / "logged/wine"
+        logged.parent.mkdir()
+        logged.symlink_to(self.root / "bin/stub")
+        wine = self.root / "bin/wine"
+        wine.unlink()
+        # Reports missing hooks in the run PROBE_FAIL_HOOK_RUN counts to.
+        wine.write_text(
+            f"""#!/bin/bash
+"{logged}" "$@"
+case "$1" in */x87-hook-*) ;; *) exit 0 ;; esac
+runs="$(grep -c '"name": "wine", "args": .*/x87-hook-' "$PROBE_LOG")"
+test "$runs" != "$PROBE_FAIL_HOOK_RUN"
+"""
+        )
+        wine.chmod(0o755)
+        for run in (1, 2):  # a saved translation shows only in the second run
+            with self.subTest(run=run):
+                result, _, hooks = self.run_x87_smoke(
+                    TRACKMANIA_MAC_X87="on", PROBE_FAIL_HOOK_RUN=str(run)
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("ran without x87sidecar", result.stderr)
+                self.assertEqual(len(hooks), run)
+
+    def test_hook_check_is_skipped_on_stock_rosetta(self):
+        result, wines, hooks = self.run_x87_smoke(TRACKMANIA_MAC_X87="off")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((len(wines), hooks), (2, []))
 
     def test_missing_compiler_diagnostics_before_wine(self):
         (self.root / "bin/i686-w64-mingw32-gcc").unlink()

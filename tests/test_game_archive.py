@@ -127,7 +127,8 @@ class GameArchiveTests(unittest.TestCase):
         profiles = self.game / "GameData/Profiles"
         profiles.mkdir(parents=True)
         (profiles / "bob.profile.gbx").write_bytes(b"mine")
-        game_archive.check_clean(str(self.game), self.title(path))
+        title = self.title(path)
+        game_archive.check_clean(str(self.game), title, title.source_archive)
 
     def test_checks_and_unpacks_the_file_it_opened(self):
         path = self.repack()
@@ -178,27 +179,6 @@ class GameArchiveTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Uninstall TrackMania Original"):
             game_archive.check(str(path), str(self.game), self.title(path))
 
-    def test_command_line_checks_without_unpacking(self):
-        path = self.repack()
-        env = dict(
-            os.environ,
-            PYTHONPATH=str(ROOT / "src/python"),
-            TRACKMANIA_MAC_TITLE="tm-original",
-        )
-        env.pop("TRACKMANIA_MAC_TITLES_DIR", None)
-        result = subprocess.run(
-            [sys.executable, "-m", "trackmania_mac.install.game_archive", "check"]
-            + [str(path), str(self.game)],
-            env=env,
-            text=True,
-            capture_output=True,
-            timeout=SUBPROCESS_TIMEOUT,
-        )
-        # The shipped title pins another file, so the size check refuses this one.
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("error: This is not the TrackMania Original archive", result.stderr)
-        self.assertEqual(os.listdir(self.game), [])
-
     def test_command_line_reads_the_title_and_reports_errors(self):
         path = self.repack()
         env = dict(
@@ -207,17 +187,20 @@ class GameArchiveTests(unittest.TestCase):
             TRACKMANIA_MAC_TITLE="tm-original",
         )
         env.pop("TRACKMANIA_MAC_TITLES_DIR", None)
-        result = subprocess.run(
-            [sys.executable, "-m", "trackmania_mac.install.game_archive", "apply"]
-            + [str(path), str(self.game)],
-            env=env,
-            text=True,
-            capture_output=True,
-            timeout=SUBPROCESS_TIMEOUT,
-        )
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("error: This is not the TrackMania Original archive", result.stderr)
-        self.assertEqual(os.listdir(self.game), [])
+        for command in ("check", "apply"):
+            with self.subTest(command=command):
+                result = subprocess.run(
+                    [sys.executable, "-m", "trackmania_mac.install.game_archive", command]
+                    + [str(path), str(self.game)],
+                    env=env,
+                    text=True,
+                    capture_output=True,
+                    timeout=SUBPROCESS_TIMEOUT,
+                )
+                # The shipped title pins another file, so the size check refuses this one.
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("error: This is not the TrackMania Original archive", result.stderr)
+                self.assertEqual(os.listdir(self.game), [])
 
 
 if __name__ == "__main__":

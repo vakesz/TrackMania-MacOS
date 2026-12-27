@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import io
 import os
 import stat
 import sys
@@ -81,11 +82,8 @@ def _find(game_dir: str, relative: str) -> str | None:
     return None
 
 
-def check_clean(game_dir: str, title: registry.Title) -> None:
+def check_clean(game_dir: str, title: registry.Title, spec: registry.SourceArchive) -> None:
     """Refuse a game folder that already holds a file the archive leaves out."""
-    spec = title.source_archive
-    if spec is None:
-        return
     saves = [archives.fold(folder) for folder in title.game_save_dirs]
     for relative in spec.skip:
         folded = archives.fold(relative)
@@ -100,7 +98,7 @@ def check_clean(game_dir: str, title: registry.Title) -> None:
 
 
 @contextlib.contextmanager
-def _open(archive: str, title: registry.Title) -> typing.Iterator[typing.BinaryIO]:
+def _open(archive: str, title: registry.Title) -> typing.Iterator[io.BufferedReader]:
     """ARCHIVE opened once, as a regular file of exactly the title's `source_size`."""
     not_a_file = f"Choose the game archive file, not a folder or special file: {archive}"
     descriptor = os.open(archive, os.O_RDONLY | os.O_NONBLOCK)
@@ -130,14 +128,11 @@ def _archive_spec(title: registry.Title) -> registry.SourceArchive:
 
 
 def check(archive: str, game_dir: str, title: registry.Title) -> None:
-    """Refuse a wrong file or a dirty game folder before anything is downloaded
-    or written: ARCHIVE must be a regular file of the pinned size, and GAME_DIR
-    (which may not exist yet) must hold no file the archive leaves out. The hash
-    is checked by `apply`."""
-    _archive_spec(title)
+    """The checks before a download or a write; see the module docstring."""
+    spec = _archive_spec(title)
     with _open(archive, title):
         pass
-    check_clean(game_dir, title)
+    check_clean(game_dir, title, spec)
 
 
 def apply(archive: str, game_dir: str, title: registry.Title) -> None:
@@ -145,7 +140,7 @@ def apply(archive: str, game_dir: str, title: registry.Title) -> None:
     spec = _archive_spec(title)
     # The registry requires both pins for an archive title.
     expected = typing.cast(str, title.source_sha256)
-    check_clean(game_dir, title)
+    check_clean(game_dir, title, spec)
     with _open(archive, title) as stream:
         overlay.apply(
             stream,

@@ -47,7 +47,7 @@ def sunrise_text() -> bytes:
 
 
 def eswc_seed() -> bytes:
-    return system_config.generate("text-2006", SETTINGS)
+    return system_config.text_2006(SETTINGS)
 
 
 def _binary_chunk(ident: int, data: bytes) -> bytes:

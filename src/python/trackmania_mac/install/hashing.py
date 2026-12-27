@@ -10,15 +10,10 @@ several paths share one interpreter start.
 import hashlib
 import sys
 
-CHUNK = 1024 * 1024
-
 
 def sha256_file(path):
-    result = hashlib.sha256()
     with open(path, "rb") as stream:
-        for chunk in iter(lambda: stream.read(CHUNK), b""):
-            result.update(chunk)
-    return result.hexdigest()
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def main(argv):

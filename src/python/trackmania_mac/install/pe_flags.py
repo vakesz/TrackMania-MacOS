@@ -61,10 +61,7 @@ def read_file(path: pathlib.Path) -> tuple[bytes, int]:
     try:
         # O_NONBLOCK: opening a FIFO must not wait for a writer; it fails the
         # regular-file check below instead.
-        descriptor = os.open(
-            str(path),
-            os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0),
-        )
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except OSError as error:
         raise ValueError(f"Cannot open {path} (not a regular file?): {error}") from error
     try:
@@ -99,11 +96,11 @@ def _flags_offset(data: bytes, path: pathlib.Path) -> int:
     return lfanew + _DLL_CHARACTERISTICS
 
 
-def sweep_temporaries(game_dir: str) -> None:
+def sweep_temporaries(game_dir: str | pathlib.Path, prefix: str = TEMP_PREFIX) -> None:
     """Remove temporary files a killed run left; the prefix lock rules out a live one."""
     folder = pathlib.Path(game_dir)
     for child in os.listdir(folder):
-        if not child.startswith(TEMP_PREFIX):
+        if not child.startswith(prefix):
             continue
         info = os.lstat(folder / child)
         if stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid():
@@ -127,9 +124,9 @@ def set_nx_compat(game_dir: str, name: str) -> bool:
     return True
 
 
-def replace(path: pathlib.Path, data: bytes, mode: int) -> None:
+def replace(path: pathlib.Path, data: bytes, mode: int, prefix: str = TEMP_PREFIX) -> None:
     """Replace PATH with DATA atomically, through a temporary file in its folder."""
-    descriptor, temporary = tempfile.mkstemp(prefix=TEMP_PREFIX, dir=str(path.parent))
+    descriptor, temporary = tempfile.mkstemp(prefix=prefix, dir=str(path.parent))
     try:
         with os.fdopen(descriptor, "wb") as handle:
             handle.write(data)

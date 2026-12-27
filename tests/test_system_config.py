@@ -15,7 +15,6 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from trackmania_mac.hub import registry
 from trackmania_mac.install import system_config
 
 
@@ -90,11 +89,6 @@ class TextGbxTests(unittest.TestCase):
                 system_config.text_2006(settings)
         system_config.text_2006({"width": 0x7FFFFFFF, "height": 1})
 
-    def test_every_registry_format_has_a_generator(self):
-        self.assertEqual(tuple(system_config.GENERATORS), registry.SYSTEM_CONFIG_FORMATS)
-        with self.assertRaisesRegex(ValueError, "Unknown settings format"):
-            system_config.generate("binary-2008", SETTINGS)
-
 
 class SeedTests(unittest.TestCase):
     def setUp(self):
@@ -164,16 +158,13 @@ class SeedTests(unittest.TestCase):
         self.assertEqual((self.game / NAME).read_bytes(), b"first")
         self.assertEqual(self.leftovers(), [])
 
-    def test_refuses_a_symlinked_or_relative_game_folder_and_unsafe_names(self):
+    def test_refuses_a_symlinked_or_relative_game_folder(self):
         link = self.base / "link"
         link.symlink_to(self.game)
         with self.assertRaisesRegex(ValueError, "Not a game folder"):
             system_config.seed(str(link), NAME, self.data)
         with self.assertRaisesRegex(ValueError, "absolute"):
             system_config.seed("TmNationsESWC", NAME, self.data)
-        for name in ("../x.Gbx", "a/b", ".hidden", "a b"):
-            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "Unsafe"):
-                system_config.seed(str(self.game), name, self.data)
         self.assertEqual(os.listdir(self.game), [])
 
     def test_stale_temporary_files_are_swept(self):

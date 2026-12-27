@@ -65,7 +65,7 @@ struct HubCommands: Commands {
         CommandGroup(after: .toolbar) {
             Button("Refresh") { model.reload() }
                 .keyboardShortcut("r")
-                .disabled(model.runningAction != nil)
+                .disabled(model.runningAction != nil || model.migrating)
         }
         CommandMenu("Game") {
             if let title = model.selectedTitle {

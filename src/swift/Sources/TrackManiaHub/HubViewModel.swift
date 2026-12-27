@@ -58,6 +58,8 @@ final class HubViewModel: ObservableObject {
 
     @Published private(set) var snapshot: HubSnapshot?
     @Published private(set) var message: String?
+    /// What the last reload reported; every successful reload replaces or clears it.
+    @Published private(set) var reloadMessage: String?
     @Published private(set) var runningAction: String?
     @Published private(set) var runningTitleID: String?
     @Published private(set) var activityTitleID: String?
@@ -80,7 +82,7 @@ final class HubViewModel: ObservableObject {
     /// Not published by the view model: only views that show output observe it.
     let activity = InstallerActivity()
 
-    /// Called when a run ends and the UI is idle again (the quit flow waits on it).
+    /// Called when a run or the move ends and the UI is idle again (the quit flow waits on it).
     var onIdle: (() -> Void)?
     /// Asks whether to add a title's community tracks: true or false, or nil to cancel the
     /// import. Replaced in tests.
@@ -138,6 +140,7 @@ final class HubViewModel: ObservableObject {
         guard let backend else { return }
         if clearMessage {
             message = nil
+            reloadMessage = nil
         }
         // Only the latest reload may publish; an older one finishing late must not overwrite it.
         reloadTask?.cancel()
@@ -159,8 +162,7 @@ final class HubViewModel: ObservableObject {
                 reloading = false
                 lastReloadFailed = true
                 // Keep any previous snapshot on screen; just report the problem.
-                if snapshot != nil { activityTitleID = selectedTitleID }
-                message = error.localizedDescription
+                reloadMessage = error.localizedDescription
             }
         }
     }
@@ -173,12 +175,11 @@ final class HubViewModel: ObservableObject {
         let resolved = Self.resolvedSelection(
             current: selectedTitleID, stored: defaults.string(forKey: HubDefaults.selectedTitle), in: snapshot.titles)
         if resolved != selectedTitleID { selectedTitleID = resolved }
-        if !snapshot.skippedTitles.isEmpty {
-            let count = snapshot.skippedTitles.count
-            activityTitleID = selectedTitleID
-            message = count == 1
-                ? String(localized: "1 title could not be read and was skipped.")
-                : String(localized: "\(count) titles could not be read and were skipped.")
+        let count = snapshot.skippedTitles.count
+        reloadMessage = switch count {
+        case 0: nil
+        case 1: String(localized: "1 title could not be read and was skipped.")
+        default: String(localized: "\(count) titles could not be read and were skipped.")
         }
     }
 
@@ -204,6 +205,7 @@ final class HubViewModel: ObservableObject {
         let handle = HubCommandHandle()
         commandHandle = handle
         message = nil
+        reloadMessage = nil
         resetLog()
         let flags = Self.echoedFlags(runtime: runtime, includeSaves: includeSaves, appName: appName,
                                      resetAppName: resetAppName, trackPack: trackPack, openplanet: openplanet)
@@ -337,16 +339,15 @@ final class HubViewModel: ObservableObject {
         pendingOutput = ""
     }
 
+    /// An action or the move of an earlier release's files runs, or that move still waits.
+    var isBusy: Bool { runningAction != nil || migrating || snapshot?.migration?.waiting == true }
+
     func isRunning(_ title: HubTitle) -> Bool {
         runningTitleID == title.id
     }
 
-    func hasActivity(for title: HubTitle) -> Bool {
-        activityTitleID == title.id
-    }
-
     func message(for title: HubTitle) -> String? {
-        hasActivity(for: title) ? message : nil
+        (activityTitleID == title.id ? message : nil) ?? reloadMessage
     }
 
     func run(for title: HubTitle) -> RunRecord? {
@@ -616,7 +617,7 @@ extension HubViewModel {
         pane: SettingsTab, label: String, done: String,
         _ command: @escaping @Sendable (HubBackend, HubCommandHandle) async throws -> HubCommandResult
     ) {
-        guard let backend, runningAction == nil else { return }
+        guard let backend, !isBusy else { return }
         runningAction = "settings"
         settingsOperationLabel = label
         runningTitleID = nil
@@ -683,6 +684,7 @@ extension HubViewModel {
             migrating = false
             migrationFailure = failure
             reload(clearMessage: false)
+            onIdle?()
         }
     }
 }

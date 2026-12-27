@@ -3,24 +3,13 @@
 # 0013 and 0016-0018 against its off-switch, and the adapter the 32-bit DXVK reports to
 # Connect's browser. Older titles run with the off-switches set, so both states must work.
 set -euo pipefail
-SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
-PROJECT_DIR="$(CDPATH='' cd -- "${SCRIPT_DIR}/../../../.." && pwd)"
-# shellcheck source=src/shell/lib/common.sh
-. "${PROJECT_DIR}/src/shell/lib/common.sh"
-
-check_python
-for architecture in i686 x86_64; do
-  compiler="${architecture}-w64-mingw32-gcc"
-  have "$compiler" || die "Missing $compiler. Install mingw-w64 to build smoke probes."
-done
-wine_bin="$(wine_binary)" || die "Wine is not installed."
-test -f "${TRACKMANIA_MAC_PREFIX}/system.reg" || die "Wine prefix is missing. Run make install first."
+# shellcheck source=src/shell/tools/probes/setup.sh
+. "$(dirname -- "$0")/setup.sh"
+probe_setup connect i686 x86_64
 dxvk_dir="${runtime_dir}/lib/dxvk"
 for dll in x32/d3d11.dll x32/dxgi.dll x64/d3d11.dll x64/dxgi.dll; do
   test -f "${dxvk_dir}/${dll}" || die "The runtime has no lib/dxvk/${dll}. Run make build."
 done
-probe_dir="$(mktemp -d "${TMPDIR:-/tmp}/trackmania-mac-connect.XXXXXX")"
-trap 'rm -rf "$probe_dir"' EXIT
 
 # Runs a probe with the fast paths on (on) or off (off), printing its standard output.
 run_probe() {

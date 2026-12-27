@@ -821,22 +821,6 @@ run_wine() {
   without_operation_lock env WINEPREFIX="$TRACKMANIA_MAC_PREFIX" WINEDEBUG="${WINEDEBUG:--all}" "$wine_bin" "$@"
 }
 
-configure_wine_audio() {
-  local wine_bin="$1"
-  local driver
-
-  case "$TRACKMANIA_MAC_AUDIO" in
-    off) driver="" ;;
-    on) driver="coreaudio" ;;
-    *) die "Unknown TRACKMANIA_MAC_AUDIO: $TRACKMANIA_MAC_AUDIO (use off or on)" ;;
-  esac
-
-  # Current mmdevapi loads the Unix audio library directly, bypassing DLL
-  # overrides. An empty driver list is Wine's supported no-audio setting.
-  without_operation_lock env WINEPREFIX="$TRACKMANIA_MAC_PREFIX" WINEDEBUG=-all "$wine_bin" reg add \
-    'HKCU\Software\Wine\Drivers' /v Audio /t REG_SZ /d "$driver" /f >/dev/null
-}
-
 require_macos() {
   test "$(uname -s)" = "Darwin" || die "TrackMania Mac supports macOS only."
   test "$(uname -m)" = "arm64" || die "This installer currently supports Apple Silicon Macs only."

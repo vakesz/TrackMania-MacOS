@@ -183,10 +183,11 @@ class NetworkProbe(unittest.TestCase):
                 "prefix",
             ):
                 (root / name).mkdir(parents=True)
-            shutil.copyfile(
-                ROOT / "src/shell/tools/probes/smoke-network.sh",
-                root / "src/shell/tools/probes/smoke-network.sh",
-            )
+            for script in ("setup.sh", "smoke-network.sh"):
+                shutil.copyfile(
+                    ROOT / "src/shell/tools/probes" / script,
+                    root / "src/shell/tools/probes" / script,
+                )
             (root / "prefix/system.reg").touch()
             (root / "src/shell/lib/common.sh").write_text(
                 'have() { command -v "$1" >/dev/null; }\n'

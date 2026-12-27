@@ -3,17 +3,10 @@
 # server with an untrusted, expired certificate. Serve exactly that on loopback.
 set -euo pipefail
 
-SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
-PROJECT_DIR="$(CDPATH='' cd -- "${SCRIPT_DIR}/../../../.." && pwd)"
-# shellcheck source=src/shell/lib/common.sh
-. "${PROJECT_DIR}/src/shell/lib/common.sh"
-
-check_python
-have i686-w64-mingw32-gcc || die "Missing i686-w64-mingw32-gcc. Install mingw-w64 to build smoke probes."
-test -f "${TRACKMANIA_MAC_PREFIX}/system.reg" || die "Wine prefix is missing. Run make install first."
-wine_bin="$(wine_binary)" || die "Wine is not installed."
+# shellcheck source=src/shell/tools/probes/setup.sh
+. "$(dirname -- "$0")/setup.sh"
+probe_setup tls10 i686
 configure_translation
-probe_dir="$(mktemp -d "${TMPDIR:-/tmp}/trackmania-mac-tls10.XXXXXX")"
 server_pid=''
 cleanup() {
   if test -n "$server_pid"; then
@@ -44,8 +37,7 @@ for _ in $(seq 1 100); do
   sleep 0.1
 done
 test -n "$port" || die "The TLS 1.0 test server did not report a port."
-output="$(trackmania_mac_python -m trackmania_mac.probes.probe_runner 90 \
-  env WINEPREFIX="$TRACKMANIA_MAC_PREFIX" WINEDEBUG=-all "$wine_bin" "${probe_dir}/inet_legacy.exe" 127.0.0.1 "$port")" ||
+output="$(run_wine_probe 90 "${probe_dir}/inet_legacy.exe" 127.0.0.1 "$port")" ||
   { printf '%s\n' "$output" >&2; die "WinINet could not complete a TLS 1.0 request."; }
 printf '%s\n' "$output"
 case "$output" in

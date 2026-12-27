@@ -52,8 +52,7 @@ def mapping_for(
     """{executable: display name} for TITLE, given its Game app's name."""
     result: dict[str, str] = {}
     if "ubisoft-connect" in title.components:
-        for exe in CONNECT_EXES:
-            result[exe] = CONNECT_NAME
+        result.update(dict.fromkeys(CONNECT_EXES, CONNECT_NAME))
     for exe, name in (
         (title.launcher_exe, game_name + LAUNCHER_SUFFIX),
         (loader_exe, game_name),

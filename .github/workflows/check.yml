@@ -129,7 +129,7 @@ jobs:
         # broken package fails in review instead of at tag-build time.
         env:
           TRACKMANIA_MAC_TEST_PACKAGE: "1"
-        run: make check-scripts PYTEST_WORKERS=6
+        run: make -j2 check-scripts PYTEST_WORKERS=5 PYTEST_FLAGS=--durations=25
   # SwiftLint and the hub's Swift tests (make check-swift).
   swift:
     needs: changes

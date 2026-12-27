@@ -29,7 +29,6 @@ if ! [[ "${TRACKMANIA_MAC_JOBS-$(sysctl -n hw.ncpu)}" =~ ^[0-9]*[1-9][0-9]*$ ]];
   echo 'TRACKMANIA_MAC_JOBS must be a positive integer' >&2
   exit 1
 fi
-# Python invalidates completion under the release lock, after bootstrap succeeds.
 case "$project" in
   *[[:space:]]*) echo 'Build from a folder without spaces; Wine makefiles require this.' >&2; exit 1 ;;
 esac

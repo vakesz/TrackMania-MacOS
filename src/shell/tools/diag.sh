@@ -9,10 +9,6 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=src/shell/lib/common.sh
 . "${SCRIPT_DIR}/../lib/common.sh"
 
-usage() {
-  say 'Usage: diag.sh diag|report'
-}
-
 log="${TRACKMANIA_MAC_LOG_DIR}/$(title_log_name "$TRACKMANIA_MAC_TITLE" play)"
 
 case "${1:-}" in
@@ -26,5 +22,5 @@ case "${1:-}" in
   report)
     trackmania_mac_python -m trackmania_mac.session.report --log "$log"
     ;;
-  *) usage >&2; exit 2 ;;
+  *) say 'Usage: diag.sh diag|report' >&2; exit 2 ;;
 esac

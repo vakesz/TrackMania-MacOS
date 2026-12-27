@@ -27,6 +27,7 @@ from trackmania_mac.guard import managed_paths, operation_guard, relocate, unins
 from trackmania_mac.hub import paths as hub_paths
 from trackmania_mac.hub import registry, state
 from trackmania_mac.install import connect as connect_module
+from helpers import make_app
 
 ROOT = Path(__file__).resolve().parents[1]
 CLI = ROOT / "src/shell/cli/trackmania-mac"
@@ -841,6 +842,16 @@ class FirstReleaseTests(Base):
                 self.assertFalse(os.path.lexists(self.prefix / markers.PREFIX))
                 self.assertTrue(any(f"Kept {self.prefix} (kept" in m for m in self.messages))
                 self.assertEqual(relocate.status(self.home)["state"], "none")
+
+    def test_the_installer_replaces_the_app_of_a_first_release(self):
+        app = make_app(self.home / "Applications/Game.app", "local.mactmnf.game", marker=False)
+        script = '. "$1"; . "$2"; check_app_target "$3"'
+        sources = [ROOT / "src/shell/lib/common.sh", ROOT / "src/shell/lib/apps/wrappers.sh"]
+        command = ["/bin/bash", "-euc", script, "_", *map(str, sources), str(app)]
+        self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
+        (app / "Contents/.mactmnf-app").touch()
+        result = subprocess.run(command, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
 
 class BlockedTests(Base):

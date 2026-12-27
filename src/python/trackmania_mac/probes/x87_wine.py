@@ -39,7 +39,12 @@ def environment(prefix, sidecar):
     env.update(WINEPREFIX=str(prefix), WINEDEBUG="-all")
     if sidecar != STOCK:
         # The translator settings the game runs with (src/shell/lib/common.sh configure_translation).
-        env.update(ROSETTA_X87_PATH=str(sidecar), X87_ENABLE_FMA_CONTRACT="0", X87_FAST_ROUND="0")
+        env.update(
+            ROSETTA_X87_PATH=str(sidecar),
+            X87_ENABLE_FMA_CONTRACT="0",
+            X87_FAST_ROUND="0",
+            X87_KEEP_AOT="1",
+        )
     return env
 
 

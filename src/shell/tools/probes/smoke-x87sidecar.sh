@@ -20,6 +20,8 @@ if test ! -x "$sidecar"; then
   exec "${SCRIPT_DIR}/smoke-x87.sh"
 fi
 export ROSETTA_X87_PATH="$sidecar"
+# The probes are Mach-O programs: with saved translations their x87 code would skip the hook.
+unset X87_KEEP_AOT
 trackmania_mac_python -m trackmania_mac.probes.probe_runner 60 "$sidecar" --probe
 for mode in default exact direct unfused pressure; do
   mode_vars=(X87_DISABLE_X87_IR=0 X87_DISABLE_ALL_FUSIONS=0)

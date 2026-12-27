@@ -243,6 +243,7 @@ class SmokeScripts(unittest.TestCase):
             "    log.write(json.dumps({'name': os.path.basename(sys.argv[0]), "
             "'args': sys.argv[1:], 'prefix': os.getenv('WINEPREFIX'), 'pgid': os.getpgrp(), "
             "'x87': os.getenv('TRACKMANIA_MAC_X87'), 'hook': os.getenv('ROSETTA_X87_PATH'), "
+            "'keep_aot': os.getenv('X87_KEEP_AOT'), "
             "'storm_pc24': os.getenv('STORM_PC24'), 'storm_case': os.getenv('STORM_CASE'), "
             "'fma': os.getenv('X87_ENABLE_FMA_CONTRACT'), 'fast_round': os.getenv('X87_FAST_ROUND'), "
             "'ir_disabled': os.getenv('X87_DISABLE_X87_IR'), "
@@ -350,6 +351,26 @@ class SmokeScripts(unittest.TestCase):
                     all(call["x87"] == "on" and call["hook"] == hook for call in probes)
                 )
                 self.assertTrue(all(call["pgid"] != os.getpgrp() for call in probes))
+                # Saved translations are for Wine only: they would take the x87
+                # code of the native probes away from the hook.
+                for call in probes:
+                    expected = "1" if call["name"] == "wine" else None
+                    self.assertEqual(call["keep_aot"], expected)
+
+    def test_saved_translations_can_be_turned_off(self):
+        self.env.update(TRACKMANIA_MAC_X87="on", X87_KEEP_AOT="0")
+        del self.env["ROSETTA_X87_PATH"]
+        result = subprocess.run(
+            ["/bin/bash", str(self.root / "src/shell/tools/probes/smoke-x87.sh")],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=self.SCRIPT_TIMEOUT,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = [json.loads(line) for line in self.log.read_text().splitlines()]
+        wines = [call for call in calls if call["name"] == "wine"]
+        self.assertEqual([call["keep_aot"] for call in wines], ["0", "0"])
 
     def test_missing_compiler_diagnostics_before_wine(self):
         (self.root / "bin/i686-w64-mingw32-gcc").unlink()

@@ -41,6 +41,7 @@ order to the exact revisions in `config/sources.json`.
 | x87sidecar 0004 | Run PC24 IR runs in native single precision, falling back to the exact body on any out-of-range value | The same probes with the fast bodies on and off (`X87_PC24_RUNS=0`) |
 | x87sidecar 0005 | In those single-precision bodies, read a register still in its 80-bit slot directly when it holds a normal f32 value or a zero, and give runs with one arithmetic operation a fast body too | `test_pc24_slot_reads` (every 80-bit encoding class read from a slot, against exact-rational results) in all translator modes |
 | x87sidecar 0006 | Add a PC24 switch (`TEST_PC24=1`) to upstream's cross-reply exactness test, so `fild m64` values kept exact through those single-precision bodies are checked | `test_x87_cross_reply_exact` under PC24 in all translator modes |
+| x87sidecar 0009 | Let Wine processes use Rosetta's saved translations of macOS and Wine libraries (`X87_KEEP_AOT`), see [Saved translations](#saved-translations) | The launcher's setting and its off-switch in `tests/test_probe.py` and `tests/test-cli.sh`; game code still reaching the hook needs a manual check after a Rosetta update |
 
 The filename gaps are intentional. D9VK's two build patches were superseded by
 the pinned upstream update. Rejected experiments are not included in releases.
@@ -144,6 +145,27 @@ needs physics/replay validation; stock Rosetta is a comparison, not an assumed
 full80 correctness fallback. Scoped helper tests preserve FPCR and NZCV and
 retain/accumulate FPSR sticky flags. Signal-storm results establish stability
 against that sample's unstressed baseline, not complete context equivalence.
+
+## Saved translations
+
+Applies to: every title, unless `TRACKMANIA_MAC_X87=off`.
+
+Rosetta saves its translations of Mach-O files, such as macOS libraries, and reuses
+them. x87sidecar turns that off (`ROSETTA_DISABLE_AOT=1`) so that every x87
+instruction is translated at run time and reaches its hook. Every Wine process then
+translated the macOS libraries it uses again.
+
+Patch 0009 adds `X87_KEEP_AOT=1`, which the launcher sets. Wine processes then keep the
+saved translations. Rosetta makes them for Mach-O files only, so the x87 code of the
+game, its DLLs and Wine's Windows DLLs still goes through the hook. The x87 code of
+Mach-O files no longer does. It runs in Rosetta's own 80-bit arithmetic, which follows
+the control word, and that can be the game's: Wine does not change it when it enters a
+Unix library. In Wine's Unix libraries that code only saves and restores the x87 state.
+In macOS and the other bundled libraries it is mainly number formatting and the
+`long double` functions, none of which Wine imports.
+
+`X87_KEEP_AOT=0` turns this off for one start, for example `X87_KEEP_AOT=0 make play`.
+A runtime without the patch ignores the variable.
 
 ## Settings that matter
 

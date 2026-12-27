@@ -887,27 +887,11 @@ class RegistryValidationTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(self.registry.RegistryError):
                 self.validate(cd_key_help_url=value)
 
-    def test_installer_note_is_one_line_for_disk_image_titles(self):
-        note = "Choose the original disc image."
-        self.assertEqual(self.validate().installer_note, "")
-        disk = json.loads((TITLES / "tm-sunrise-extreme.json").read_text())
-        path = Path("/x/tm-sunrise-extreme.json")
-        title = self.registry._validate(dict(disk, installer_note=note), path)
-        self.assertEqual(title.installer_note, note)
-        for value in ("a\nb", " padded", "x" * 301, 5):
-            with self.subTest(value=value), self.assertRaises(self.registry.RegistryError):
-                self.registry._validate(dict(disk, installer_note=value), path)
-        with self.assertRaisesRegex(self.registry.RegistryError, "disk-image"):
-            self.validate(installer_note=note)
-
     def test_shipped_titles_carry_the_key_help(self):
         tmu = self.registry.get("tmu")
         self.assertTrue(tmu.cd_key_help_url.endswith("/docs/tmuf-cd-key.md"))
         extreme = self.registry.get("tm-sunrise-extreme")
         self.assertIsNone(extreme.cd_key_help_url)
-        # Sunrise eXtreme downloads its disc image, so the hub shows no file picker note.
-        self.assertEqual(extreme.installer_note, "")
-        self.assertEqual(self.registry.get("tmnf").installer_note, "")
 
     def test_game_icon_defaults_to_true_and_must_be_a_bool(self):
         data = {key: value for key, value in self.data.items() if key != "game_icon"}
@@ -1297,7 +1281,6 @@ class RegistryValidationTests(unittest.TestCase):
         title = self.archived(
             game_save_dirs=["GameData/Profiles", "GameData/Tracks/Downloaded"],
             track_pack=self.TRACK_PACK,
-            installer_note="Choose the zip.",
         )
         self.assertEqual(title.components, ("nx-compat", "game-saves", "track-pack"))
         self.assertEqual(
@@ -1441,7 +1424,6 @@ class RegistryValidationTests(unittest.TestCase):
         self.assertIn("source-download", title.components)
         # The hub downloads the repack; the track pack is offered apart.
         self.assertEqual(title.download_size, 428723317)
-        self.assertEqual(title.installer_note, "")
         self.assertEqual(title.game_exe, "TMORIGINAL.EXE")
         skipped = {name.casefold() for name in title.source_archive.skip}
         # D9VK must render, and a previous owner's key and profile never install.
@@ -2025,7 +2007,6 @@ class ConnectRegistryTests(unittest.TestCase):
             "updates": [{"url": "https://example.com/u.exe", "sha256": "1" * 64, "size": 5}],
             "nx_compat": ["a.dll"],
             "game_save_dirs": ["Saves"],
-            "installer_note": "Pick it.",
             "game_version": "1.0",
             "creative_openal_sha256": "2" * 64,
             "cd_key_in_nadeo_ini": False,

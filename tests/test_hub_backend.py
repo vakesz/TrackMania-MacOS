@@ -212,7 +212,7 @@ class HubBackendTests(unittest.TestCase):
             self.assertEqual(original["kind"], "archive")
             self.assertEqual(original["status"], "supported")
             self.assertEqual(original["sourceSize"], 428723317)
-            self.assertIsNone(original["installerNote"])
+            self.assertEqual(original["trackPack"]["size"], 100777607)
             self.assertEqual(
                 original["link"],
                 {
@@ -860,39 +860,15 @@ class HubBackendTests(unittest.TestCase):
         self.assertFalse(state_game["ready"])
         self.assertIn("outside the Wine prefix (Z:/Users/me/Games/Trackmania/)", state_game["note"])
 
-    def test_link_is_an_object_or_null_and_survives_a_failed_probe(self):
-        linked = registry.get("tm-2020")
-        self.assertEqual(
-            snapshot._link(linked),
-            {"label": linked.link_label, "url": linked.link_url},
-        )
-        self.assertTrue(linked.link_url.startswith("https://"))
-        self.assertIsNone(snapshot._link(registry.get("tmnf")))
-        self.assertIsNone(snapshot._error_placeholder("broken", "bad")["link"])
-        with mock.patch.object(snapshot, "title_payload", side_effect=OSError("boom")):
-            self.assertEqual(snapshot.contained_payload(linked)["link"], snapshot._link(linked))
-
-    def test_key_help_and_installer_note_survive_a_failed_probe(self):
-        tmu = registry.get("tmu")
-        extreme = registry.get("tm-sunrise-extreme")._replace(installer_note="Pick the disc.")
-        with mock.patch.object(snapshot, "title_payload", side_effect=OSError("boom")):
-            contained = snapshot.contained_payload(tmu)
-            contained_extreme = snapshot.contained_payload(extreme)
-        self.assertEqual(contained["cdKeyHelp"], tmu.cd_key_help_url)
-        self.assertIsNone(contained["installerNote"])
-        self.assertIsNone(contained_extreme["cdKeyHelp"])
-        self.assertEqual(contained_extreme["installerNote"], extreme.installer_note)
-        placeholder = snapshot._error_placeholder("broken", "bad")
-        self.assertIsNone(placeholder["cdKeyHelp"])
-        self.assertIsNone(placeholder["installerNote"])
-
-    def test_contained_payload_keeps_status_and_release_date(self):
-        title = registry.get("tm-turbo")
-        with mock.patch.object(snapshot, "title_payload", side_effect=OSError("boom")):
-            payload = snapshot.contained_payload(title)
-        self.assertEqual(payload["error"], "boom")
-        self.assertEqual(payload["status"], "unsupported")
-        self.assertEqual(payload["releaseDate"], "2016-03-24")
+    def test_contained_payload_keeps_the_registry_facts(self):
+        for title_id in ("tm-2020", "tmu", "tm-sunrise-extreme"):
+            title = registry.get(title_id)
+            live = snapshot.title_payload(title)
+            with mock.patch.object(snapshot, "title_payload", side_effect=OSError("boom")):
+                contained = snapshot.contained_payload(title)
+            self.assertEqual(contained["error"], "boom")
+            for key in snapshot._metadata(title):
+                self.assertEqual(contained[key], live[key], (title_id, key))
 
     def test_launchers_are_per_title(self):
         with mock.patch.dict(
@@ -1644,14 +1620,6 @@ class HubBackendTests(unittest.TestCase):
                     )
                 execve.assert_not_called()
                 self.assertIn(message, stderr.getvalue())
-
-    def test_track_pack_is_an_object_or_null(self):
-        tmsx = registry.get("tm-sunrise-extreme")
-        self.assertEqual(
-            snapshot._track_pack(tmsx),
-            {"label": tmsx.track_pack.label, "size": tmsx.track_pack.size},
-        )
-        self.assertIsNone(snapshot._track_pack(registry.get("tmnf")))
 
     def test_action_labels_are_title_case(self):
         small = {"a", "an", "and", "for", "from", "of", "or", "the", "to"}

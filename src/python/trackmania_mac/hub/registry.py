@@ -103,7 +103,6 @@ _CONNECT_FORBIDDEN = (
     "game_save_dirs",
     "game_system_config",
     "track_pack",
-    "installer_note",
     "game_version",
     "game_exe_sha256",
     "creative_openal_sha256",
@@ -226,8 +225,6 @@ _FIELDS: tuple[_Field, ...] = (
     # Where the hub's "CD key required" notice links to; needs a cd_key_* field.
     _Field("cd_key_help_url", "url", False),
     _Field("notes", "notes", False),
-    # A note the hub shows before the import file picker (disk-image and archive titles).
-    _Field("installer_note", "notes", False),
     # Text the hub shows once before the first install, and an https page with more.
     _Field("install_notice", "notes", False),
     _Field("install_notice_url", "url", False),
@@ -425,7 +422,6 @@ class Title(typing.NamedTuple):
     cd_key_in_system_config: bool | None
     cd_key_help_url: str | None
     notes: str
-    installer_note: str
     install_notice: str
     install_notice_url: str | None
     link_url: str | None
@@ -954,17 +950,6 @@ def _validate(data: object, path: pathlib.Path) -> Title:
             raise RegistryError(f"{path}: cd_key_help_url requires a cd_key_* field")
         if not str(values["cd_key_help_url"]).startswith("https://"):
             raise RegistryError(f"{path}: cd_key_help_url must be an https URL")
-    note = values["installer_note"]
-    if note:
-        text = typing.cast(str, note)
-        if text != text.strip() or "\n" in text or "\r" in text or len(text) > 300:
-            raise RegistryError(
-                f"{path}: installer_note must be one line of at most 300 characters"
-            )
-        if values["installer"] not in IMPORT_INSTALLERS:
-            raise RegistryError(
-                f"{path}: installer_note requires installer kind disk-image or archive"
-            )
     notice = typing.cast(str, values["install_notice"])
     if notice and (
         notice != notice.strip()

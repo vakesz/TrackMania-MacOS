@@ -134,10 +134,9 @@ two carry `error`, empty `state`, `locations` and `includes`, no actions
 and `null` for the other live fields.
 
 - `id`, `name`, `shortName`: the registry's id, full name and short name.
-- `status`, `releaseDate`, `notes`, `link`, `cdKeyHelp`, `installerNote`,
-  `requiresSerial`, `sourceSize`, `trackPack`, `includes`: described in
-  [Titles](#titles) and at the top of this page.
-- `engine`: the registry's engine name, shown on the title's page.
+- `status`, `releaseDate`, `notes`, `link`, `cdKeyHelp`, `requiresSerial`,
+  `sourceSize`, `trackPack`, `includes`: described in [Titles](#titles) and at
+  the top of this page.
 - `kind`: the installer kind: `online`, `online-retail`, `online-trial`,
   `steam-copy`, `disk-image`, `archive` or `ubisoft-connect`.
 - `launcher`: `{"label"}` once the Game app is ready, else `null`. `label` names the
@@ -438,14 +437,6 @@ Each title entry also carries `link`, a related page shown under its notes, as
 registry's optional `link_url` (https only) and `link_label` (one line, at most
 60 characters), which are set together or not at all. Trackmania (2020) uses it
 for the project its support is based on. The hub opens only https links.
-
-Each title entry also carries `installerNote`, text or `null`, from the registry's
-optional `installer_note` (one line, at most 300 characters, disk-image and
-archive titles only). When present, the hub shows it in an alert with a first button named for the
-kind ("Choose Installer…", or "Choose Archive…" for an archive title) and
-"Cancel" before the import file picker opens; Cancel stops the import. The hub
-picks the label from the title's `kind`, as it does the picker's text.
-A title with a downloadable source has no file picker, so it shows no note.
 
 Each title entry also carries `releaseDate`, the title's first release as
 `YYYY-MM-DD` (the registry's required `release_date`; `null` only for an entry

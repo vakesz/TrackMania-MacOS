@@ -19,7 +19,6 @@ PLAIN_LAYERS = (
     "source_url",
     "source_sha256",
     "source_size",
-    "installer_note",
     "nx_compat",
     "game_exe_patch",
     "game_system_config",

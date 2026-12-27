@@ -335,8 +335,6 @@ struct HubTitle: Decodable, Equatable, Identifiable {
     let link: HubLink?
     /// Where the "CD key required" notice links; nil when the title has no help page.
     let cdKeyHelp: URL?
-    /// Shown before the import file picker; nil when the title has none.
-    let installerNote: String?
     let engine: String?
     let kind: InstallerKind?
     let icon: String?
@@ -367,7 +365,7 @@ struct HubTitle: Decodable, Equatable, Identifiable {
     let appNames: HubAppNames?
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, shortName, status, releaseDate, notes, link, cdKeyHelp, installerNote, engine, kind, icon, iconSource, error
+        case id, name, shortName, status, releaseDate, notes, link, cdKeyHelp, engine, kind, icon, iconSource, error
         case launcher, installNotice, openplanet
         case requiresSerial, sourceSize, trackPack, includes, locations, sessionActive, state, apps, removal, actions, launchOptions, appNames
     }
@@ -383,8 +381,6 @@ struct HubTitle: Decodable, Equatable, Identifiable {
         link = (try? c.decodeIfPresent(HubLink.self, forKey: .link)) ?? nil
         cdKeyHelp = (try? c.decodeIfPresent(String.self, forKey: .cdKeyHelp)).flatMap { $0 }
             .flatMap(URL.init(string:)).flatMap { $0.scheme == "https" ? $0 : nil }
-        installerNote = (try? c.decodeIfPresent(String.self, forKey: .installerNote)).flatMap { $0 }
-            .flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
         launcher = (try? c.decodeIfPresent(HubLauncher.self, forKey: .launcher)) ?? nil
         installNotice = (try? c.decodeIfPresent(HubInstallNotice.self, forKey: .installNotice)) ?? nil
         openplanet = (try? c.decodeIfPresent(HubOpenplanet.self, forKey: .openplanet)) ?? nil
@@ -409,7 +405,7 @@ struct HubTitle: Decodable, Equatable, Identifiable {
 
     init(id: String, name: String, shortName: String? = nil, status: TitleStatus = .supported,
          releaseDate: String? = nil, notes: String = "", link: HubLink? = nil, cdKeyHelp: URL? = nil,
-         installerNote: String? = nil, launcher: HubLauncher? = nil,
+         launcher: HubLauncher? = nil,
          installNotice: HubInstallNotice? = nil, openplanet: HubOpenplanet? = nil,
          engine: String? = nil, kind: InstallerKind? = nil, icon: String? = nil,
          iconSource: IconSource? = nil, error: String? = nil, requiresSerial: Bool? = nil,
@@ -420,7 +416,7 @@ struct HubTitle: Decodable, Equatable, Identifiable {
          removal: HubRemoval? = nil, actions: [HubAction] = [], launchOptions: HubLaunchOptions? = nil,
          appNames: HubAppNames? = nil) {
         self.id = id; self.name = name; self.shortName = shortName; self.status = status
-        self.releaseDate = releaseDate; self.notes = notes; self.link = link; self.cdKeyHelp = cdKeyHelp; self.installerNote = installerNote; self.launcher = launcher
+        self.releaseDate = releaseDate; self.notes = notes; self.link = link; self.cdKeyHelp = cdKeyHelp; self.launcher = launcher
         self.installNotice = installNotice; self.openplanet = openplanet; self.engine = engine; self.kind = kind; self.icon = icon
         self.iconSource = iconSource; self.error = error; self.requiresSerial = requiresSerial
         self.sourceSize = sourceSize; self.trackPack = trackPack; self.includes = includes; self.locations = locations; self.sessionActive = sessionActive

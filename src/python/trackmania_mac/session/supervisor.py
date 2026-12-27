@@ -48,7 +48,6 @@ REDIRECT_EXCEPT = re.compile(r"/[A-Za-z0-9_]{1,64}")
 # card in Sunrise's 2005 list, so its launcher does not benchmark on first start.
 LAUNCHER_GPU_SPOOF = {
     "TmForeverLauncher.exe": "0x0611",
-    "TmForever.exe": "0x0611",
     "TmSunriseLauncher.exe": "0x0091",
 }
 EXCEPTION_STATUSES = {

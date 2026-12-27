@@ -425,8 +425,6 @@ class SessionTests(unittest.TestCase):
                 name, value = (part.strip() for part in line.split("=", 1))
                 current[name] = value
         for exe, device in session.LAUNCHER_GPU_SPOOF.items():
-            if exe not in sections:  # TmForever.exe itself keeps its real adapter under D9VK.
-                continue
             with self.subTest(exe=exe):
                 self.assertEqual(sections[exe].get("d3d9.customVendorId"), "10de")
                 self.assertEqual(int(sections[exe]["d3d9.customDeviceId"], 16), int(device, 16))
@@ -440,7 +438,8 @@ class SessionTests(unittest.TestCase):
             with self.subTest(options=options):
                 (self.home / "wine.jsonl").unlink(missing_ok=True)
                 result = self.cli(
-                    options=options + ["--startup-timeout", "3"], target=[r"C:\Games\TmForever.exe"]
+                    options=options + ["--startup-timeout", "3"],
+                    target=[r"C:\Games\TmForeverLauncher.exe"],
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 calls = self.wine_calls()
@@ -448,10 +447,10 @@ class SessionTests(unittest.TestCase):
                 if count == 2:
                     self.assertEqual(
                         calls[0]["args"][2],
-                        r"HKCU\Software\Wine\AppDefaults\TmForever.exe\Direct3D",
+                        r"HKCU\Software\Wine\AppDefaults\TmForeverLauncher.exe\Direct3D",
                     )
 
-    GPU_KEY = r"Software\\Wine\\AppDefaults\\TmForever.exe\\Direct3D"
+    GPU_KEY = r"Software\\Wine\\AppDefaults\\TmForeverLauncher.exe\\Direct3D"
     DRIVERS_KEY = r"Software\\Wine\\Drivers"
 
     def write_user_reg(self, *keys, header=session.USER_REG_HEADER):
@@ -471,13 +470,13 @@ class SessionTests(unittest.TestCase):
         (self.home / "wine.jsonl").unlink(missing_ok=True)
         result = self.cli(
             options=list(options) + ["--startup-timeout", "3"],
-            target=[command or r"C:\Games\TmForever.exe"],
+            target=[command or r"C:\Games\TmForeverLauncher.exe"],
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = self.wine_calls()
         self.assertEqual(calls[-1]["args"][0], str(self.helper))
         self.last_reg_args = [call["args"] for call in calls if call["args"][0] == "reg"]
-        return [call["args"][4] for call in calls if call["args"][0] == "reg"], result
+        return [call["args"][4] for call in calls if call["args"][0] == "reg"]
 
     MAC_DRIVER_KEY = r"Software\\Wine\\Mac Driver"
 
@@ -492,7 +491,7 @@ class SessionTests(unittest.TestCase):
             self.write_user_reg((self.DRIVERS_KEY, ['"Audio"="coreaudio"']))
         else:
             self.write_user_reg((self.MAC_DRIVER_KEY, ['"RetinaMode"=' + value]))
-        writes, _ = self.registry_writes(("--retina", option))
+        writes = self.registry_writes(("--retina", option))
         waited = [call["option"] for call in self.server_calls()][:-2] == ["-w"]
         return writes, waited, marker_path.exists()
 
@@ -525,7 +524,7 @@ class SessionTests(unittest.TestCase):
 
     def test_no_retina_option_never_touches_the_mac_driver(self):
         self.write_user_reg((self.MAC_DRIVER_KEY, ['"RetinaMode"="y"']))
-        writes, _ = self.registry_writes(("--audio", "on"))
+        writes = self.registry_writes(("--audio", "on"))
         self.assertNotIn("RetinaMode", writes)
         self.assertEqual([call["option"] for call in self.server_calls()], ["-k", "-w"])
         result = self.cli(options=["--retina", "maybe"])
@@ -533,9 +532,9 @@ class SessionTests(unittest.TestCase):
 
     def test_only_the_values_that_differ_are_written(self):
         self.full_user_reg()
-        self.assertEqual(self.registry_writes()[0], [])
+        self.assertEqual(self.registry_writes(), [])
         self.full_user_reg(audio='""')
-        writes, _ = self.registry_writes(("--audio", "off", "--settings"))
+        writes = self.registry_writes(("--audio", "off", "--settings"))
         self.assertEqual(writes, [])
         for name, kwargs, expected in (
             ("audio", dict(audio='""'), ["Audio"]),
@@ -544,7 +543,7 @@ class SessionTests(unittest.TestCase):
         ):
             with self.subTest(name):
                 self.full_user_reg(**kwargs)
-                self.assertEqual(self.registry_writes()[0], expected)
+                self.assertEqual(self.registry_writes(), expected)
 
     ESWC_LAUNCHER = r"C:\Games\TmNationsESWCLauncher.exe"
     PROMO_KEY = r"HKCU\Software\Nadeo\TmNations"
@@ -580,7 +579,7 @@ class SessionTests(unittest.TestCase):
 
     def test_eswc_launcher_gets_no_nvidia_spoof(self):
         self.eswc_user_reg([])
-        writes, _ = self.registry_writes(("--audio", "off", "--settings"), self.ESWC_LAUNCHER)
+        writes = self.registry_writes(("--audio", "off", "--settings"), self.ESWC_LAUNCHER)
         self.assertEqual(writes, [name for name, _ in self.PROMO_VALUES])
         for args in self.last_reg_args:
             self.assertNotIn("AppDefaults", args[2])
@@ -589,18 +588,16 @@ class SessionTests(unittest.TestCase):
 
     def test_eswc_launcher_seeds_only_for_its_own_name_with_settings(self):
         self.eswc_user_reg([])
-        self.assertEqual(self.registry_writes(("--audio", "off"), self.ESWC_LAUNCHER)[0], [])
+        self.assertEqual(self.registry_writes(("--audio", "off"), self.ESWC_LAUNCHER), [])
         # Only the launcher's name triggers the seed, not the game's.
         self.assertEqual(
-            self.registry_writes(("--audio", "off", "--settings"), r"C:\Games\TmNationsESWC.exe")[
-                0
-            ],
+            self.registry_writes(("--audio", "off", "--settings"), r"C:\Games\TmNationsESWC.exe"),
             [],
         )
 
     def test_eswc_launcher_writes_only_the_value_that_differs(self):
         self.eswc_user_reg(list(self.PROMO_REG_LINES.values()))
-        writes, _ = self.registry_writes(("--audio", "off", "--settings"), self.ESWC_LAUNCHER)
+        writes = self.registry_writes(("--audio", "off", "--settings"), self.ESWC_LAUNCHER)
         self.assertEqual(writes, [])
         # The server's period and a later check, as the launcher stores them.
         for name, line in (
@@ -611,37 +608,31 @@ class SessionTests(unittest.TestCase):
             with self.subTest(name):
                 lines = dict(self.PROMO_REG_LINES, **{name: line})
                 self.eswc_user_reg(list(lines.values()))
-                writes, _ = self.registry_writes(
-                    ("--audio", "off", "--settings"), self.ESWC_LAUNCHER
-                )
+                writes = self.registry_writes(("--audio", "off", "--settings"), self.ESWC_LAUNCHER)
                 self.assertEqual(writes, [name])
         with self.subTest("period only"):
             self.eswc_user_reg([self.PROMO_REG_LINES["Launcher_CheckPeriodSeconds"]])
-            writes, _ = self.registry_writes(("--audio", "off", "--settings"), self.ESWC_LAUNCHER)
+            writes = self.registry_writes(("--audio", "off", "--settings"), self.ESWC_LAUNCHER)
             self.assertEqual(writes, ["Launcher_CheckLastDate1", "Launcher_CheckLastDate2"])
 
     def test_absent_key_or_value_is_written(self):
         self.write_user_reg((self.DRIVERS_KEY, ['"Audio"="coreaudio"']))
-        self.assertEqual(self.registry_writes()[0], ["VideoPciVendorID", "VideoPciDeviceID"])
+        self.assertEqual(self.registry_writes(), ["VideoPciVendorID", "VideoPciDeviceID"])
         self.write_user_reg((self.DRIVERS_KEY, ['"Other"="coreaudio"']), (self.GPU_KEY, []))
-        self.assertEqual(
-            self.registry_writes()[0], ["Audio", "VideoPciVendorID", "VideoPciDeviceID"]
-        )
+        self.assertEqual(self.registry_writes(), ["Audio", "VideoPciVendorID", "VideoPciDeviceID"])
         # A different executable's key is not this one's.
         self.write_user_reg(
             (self.DRIVERS_KEY, ['"Audio"="coreaudio"']),
             (
-                self.GPU_KEY.replace("TmForever.exe", "Other.exe"),
+                self.GPU_KEY.replace("TmForeverLauncher.exe", "Other.exe"),
                 ['"VideoPciVendorID"=dword:000010de', '"VideoPciDeviceID"=dword:00000611'],
             ),
         )
-        self.assertEqual(self.registry_writes()[0], ["VideoPciVendorID", "VideoPciDeviceID"])
+        self.assertEqual(self.registry_writes(), ["VideoPciVendorID", "VideoPciDeviceID"])
 
     def test_missing_user_reg_writes_everything(self):
         self.assertFalse((self.prefix / "user.reg").exists())
-        self.assertEqual(
-            self.registry_writes()[0], ["Audio", "VideoPciVendorID", "VideoPciDeviceID"]
-        )
+        self.assertEqual(self.registry_writes(), ["Audio", "VideoPciVendorID", "VideoPciDeviceID"])
 
     def test_malformed_user_reg_writes_everything(self):
         good = [f"[{self.DRIVERS_KEY}] 1700000000", '"Audio"="coreaudio"']
@@ -694,33 +685,27 @@ class SessionTests(unittest.TestCase):
         for name, (content, expected) in cases.items():
             with self.subTest(name):
                 (self.prefix / "user.reg").write_bytes(content)
-                self.assertEqual(self.registry_writes()[0], expected)
+                self.assertEqual(self.registry_writes(), expected)
         # Control: the same good lines, well formed, are skipped.
         (self.prefix / "user.reg").write_text(
             "\n".join([session.USER_REG_HEADER, "", *good, "", *gpu, ""]) + "\n"
         )
-        self.assertEqual(self.registry_writes()[0], [])
+        self.assertEqual(self.registry_writes(), [])
 
     def test_unreadable_or_unexpected_user_reg_files_are_ignored(self):
         path = self.prefix / "user.reg"
         self.full_user_reg()
         path.chmod(0)
         self.addCleanup(path.chmod, 0o600)
-        self.assertEqual(
-            self.registry_writes()[0], ["Audio", "VideoPciVendorID", "VideoPciDeviceID"]
-        )
+        self.assertEqual(self.registry_writes(), ["Audio", "VideoPciVendorID", "VideoPciDeviceID"])
         path.chmod(0o600)
         real = self.home / "real-user.reg"
         path.replace(real)
         path.symlink_to(real)
-        self.assertEqual(
-            self.registry_writes()[0], ["Audio", "VideoPciVendorID", "VideoPciDeviceID"]
-        )
+        self.assertEqual(self.registry_writes(), ["Audio", "VideoPciVendorID", "VideoPciDeviceID"])
         path.unlink()
         path.mkdir()
-        self.assertEqual(
-            self.registry_writes()[0], ["Audio", "VideoPciVendorID", "VideoPciDeviceID"]
-        )
+        self.assertEqual(self.registry_writes(), ["Audio", "VideoPciVendorID", "VideoPciDeviceID"])
 
     def test_a_live_wineserver_means_user_reg_is_not_trusted(self):
         # user.reg may lag the live registry; a matching file proves nothing then.
@@ -761,7 +746,7 @@ class SessionTests(unittest.TestCase):
                 (self.home / "wine.jsonl").unlink(missing_ok=True)
                 result = self.cli(
                     options=["--audio", "on", "--settings", "--startup-timeout", "3"],
-                    target=[r"C:\Games\TmForever.exe"],
+                    target=[r"C:\Games\TmForeverLauncher.exe"],
                     FAKE_REG_FAIL_AT=str(index),
                 )
                 self.assertEqual(result.returncode, 2, result.stderr)
@@ -795,7 +780,7 @@ class SessionTests(unittest.TestCase):
                     args = self.command(
                         options=["--audio", "on", "--settings"],
                         guarded=False,
-                        target=[r"C:\Games\TmForever.exe"],
+                        target=[r"C:\Games\TmForeverLauncher.exe"],
                     )[3:]
                     self.assertEqual(session.main(args), 124)
                 self.assertEqual([call.args[1] for call in wait.call_args_list], [101.5] * 3)

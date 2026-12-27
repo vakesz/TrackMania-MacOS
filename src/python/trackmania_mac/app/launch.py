@@ -68,6 +68,17 @@ def _open_file(path):
         yield stream
 
 
+def _open_rotated(path):
+    """Open the log PATH, rotated when it is full. The caller holds `<log>.lock`."""
+    logs = [path] + [Path(str(path) + "." + str(index)) for index in range(1, 4)]
+    infos = [_check_file(log) for log in logs]
+    if infos[0] is not None and infos[0].st_size >= ROTATE_BYTES:
+        for index in range(3, 0, -1):
+            if infos[index - 1] is not None:
+                logs[index - 1].replace(logs[index])
+    return _open_file(path)
+
+
 def run(launcher, action, log_path):
     if action not in ("play", "configure"):
         raise ValueError("Action must be play or configure")
@@ -103,13 +114,7 @@ def run(launcher, action, log_path):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise ValueError("Another launch is using this log") from None
-        logs = [path] + [Path(str(path) + "." + str(index)) for index in range(1, 4)]
-        infos = [_check_file(log) for log in logs]
-        if infos[0] is not None and infos[0].st_size >= ROTATE_BYTES:
-            for index in range(3, 0, -1):
-                if infos[index - 1] is not None:
-                    logs[index - 1].replace(logs[index])
-        with _open_file(path) as output:
+        with _open_rotated(path) as output:
             # The blank separator separates entries in an appended log; a
             # fresh log (or a rotated one) starts directly with its header.
             def record(message):

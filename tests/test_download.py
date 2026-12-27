@@ -220,7 +220,7 @@ class ResumeDownloads(unittest.TestCase):
 
     def test_older_curl_reports_a_server_without_ranges_as_too_large(self):
         # curl 8.7 (macOS 14 and 15) compares the whole file with the rest of the limit.
-        older = 'curl() { command curl "$@" || { test "$?" != 33 || return 63; return 1; }; }; '
+        older = 'curl() { local code=0; command curl "$@" || code=$?; test "$code" != 33 || code=63; return "$code"; }; '
         self.partial.write_bytes(self.BODY[: self.MIB])
         server = self.serve(ranges=False)
         self.assert_published(self.download(server, str(len(self.BODY)), prelude=older))

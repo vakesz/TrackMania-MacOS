@@ -245,6 +245,14 @@ operation. Timeout or interruption before completion terminates only the host
 helper, leaving a possible game alive. Use `make stop` if the window remains.
 Known exception-status exits are reported as such, not inferred from a timeout.
 
+While the game runs, the app launcher, the operation guard and the supervisor
+sleep until the kernel reports a child's exit, a signal or, for the supervisor, a
+new result file (`src/python/trackmania_mac/guard/child_wait.py`). They also check
+every 0.25 seconds in case an event is missed. The supervisor polls every 0.05
+seconds until the game is confirmed running, and during cleanup.
+After the final result it gives the helper up to 0.25 seconds to end by itself,
+because shutting Wine down while the helper is leaving takes longer.
+
 Controlled Wine fixtures exercise these handoffs and cleanup rules. They do not
 replace qualification with the real TMLoader, original launcher and game.
 

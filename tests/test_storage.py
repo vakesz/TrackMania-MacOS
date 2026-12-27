@@ -74,6 +74,8 @@ class StorageTests(unittest.TestCase):
             self.file(self.cache / "tmnationsforever_setup.exe"),
             self.file(self.cache / "tmnationsforever_setup.exe.partial.AbC123"),
             self.file(self.cache / "games/tmu/tmunitedforever_setup.exe"),
+            # The name download_verified resumes from.
+            self.file(self.cache / "games/tmu/tmunitedforever_setup.exe.partial.0a1b2c"),
             self.file(self.cache / "games/tmu/tmunitedforever_setup.inner/Setup.exe"),
             self.file(self.cache / "directx_Jun2010_redist.exe"),
             self.file(self.cache / "TMLoader-1.0.3.zip"),
@@ -149,7 +151,7 @@ class StorageTests(unittest.TestCase):
         self.file(eswc / "TmNationsESWC_Setup.exe", "1234")
         self.file(eswc / "tmnationseswc_175_to_179_setup.exe", "12")
         self.file(eswc / "Win10Patch.tar.gz", "123")
-        self.file(eswc / "Win10Patch.tar.gz.partial.AbC123", "1")
+        self.file(eswc / "Win10Patch.tar.gz.partial.0a1b2c", "1")
         downloads = storage.preview()["downloads"]
         self.assertEqual(
             {item["label"]: item["bytes"] for item in downloads["items"]},

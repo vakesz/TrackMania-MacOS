@@ -20,12 +20,14 @@ import time
 from pathlib import Path
 
 try:
+    from .child_wait import ChildWait
     from .managed_paths import safe_path
     from .. import legacy, markers
 except ImportError:
     # Script mode; managed_paths puts the package on the path on import.
     from managed_paths import safe_path  # type: ignore[import-not-found,no-redef]
     from trackmania_mac import legacy, markers  # type: ignore[no-redef]
+    from trackmania_mac.guard.child_wait import ChildWait  # type: ignore[no-redef]
 
 
 TOKEN = "TRACKMANIA_MAC_OPERATION_FD"
@@ -724,6 +726,7 @@ def app_run(prefix, command):
 def _run(command, tokens, grace=INTERRUPT_GRACE):
     handlers: dict = {}
     interrupted: list[int] = []
+    waiter = None
 
     def interrupt(signum, frame):
         if not interrupted:
@@ -738,6 +741,7 @@ def _run(command, tokens, grace=INTERRUPT_GRACE):
         child = subprocess.Popen(
             command, env=env, pass_fds=tuple(tokens.values()), start_new_session=True
         )
+        waiter = ChildWait(child.pid)
         while True:
             if interrupted:
                 # Keep the leader unreaped until the final group signal, so its
@@ -766,8 +770,10 @@ def _run(command, tokens, grace=INTERRUPT_GRACE):
                 if interrupted:
                     return 128 + interrupted[0]
                 return status if status >= 0 else 128 - status
-            time.sleep(0.05)
+            waiter.wait()
     finally:
+        if waiter is not None:
+            waiter.close()
         for signum, handler in handlers.items():
             signal.signal(signum, handler)
 

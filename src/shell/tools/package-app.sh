@@ -23,15 +23,13 @@ HUB_NAME="TrackMania Mac"
 APP_DIR="${PROJECT_DIR}/.build/app/${HUB_NAME}.app"
 DIST_DIR="${PROJECT_DIR}/.build/dist"
 ZIP_NAME="TrackMania-Mac-${VERSION}.app.zip"
-BUNDLE_ID="${TRACKMANIA_MAC_HUB_BUNDLE_ID:-local.trackmania-mac.hub}"
+BUNDLE_ID=local.trackmania-mac.hub
 BUNDLED_PYTHON_VERSION="${TRACKMANIA_MAC_BUNDLED_PYTHON_VERSION:-3.12.14}"
 HUB_ICON_SOURCE="${PROJECT_DIR}/assets/branding/AppIcon.icon"
 HUB_MIN_MACOS=14.0
 
 # shellcheck source=src/shell/lib/apps/payload.sh
 . "${PROJECT_DIR}/src/shell/lib/apps/payload.sh"
-# shellcheck source=src/shell/lib/plist.sh
-. "${PROJECT_DIR}/src/shell/lib/plist.sh"
 
 # Scratch directories this process created, removed on any exit including
 # die(). Each subcommand starts with its own empty list: build-unsigned and
@@ -45,7 +43,6 @@ cleanup() {
 trap cleanup EXIT
 
 TITLES_ART_DIR="${PROJECT_DIR}/assets/titles"
-TITLE_ART_PX=512
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
@@ -63,8 +60,6 @@ bundled_python_root() {
     root="$("$python" -c 'import sys; print(sys.base_prefix)')" \
       || die "Cannot resolve the managed Python runtime root."
   fi
-  test -x "${root}/bin/python3" \
-    || die "Bundled Python root must contain bin/python3: $root"
   "${root}/bin/python3" -c 'import hashlib, ssl, sys; assert sys.version_info >= (3, 12)' \
     || die "Bundled Python is not a usable Python 3.12+ runtime: $root"
   printf '%s\n' "$root"
@@ -137,12 +132,6 @@ build_hub_binary() {
   printf '%s\n' "${bin_dir}/TrackManiaHub"
 }
 
-svg_to_png() {
-  local source="$1" side="$2" out="$3"
-  sips -s format png -z "$side" "$side" "$source" --out "$out" >/dev/null \
-    || die "Cannot rasterize $source"
-}
-
 # Compile the Icon Composer document into the bundle. actool writes Assets.car,
 # which macOS 26 and later read for the layered icon and its dark, tinted and
 # clear variants, and AppIcon.icns, the flat icon earlier systems show.
@@ -161,23 +150,16 @@ stage_hub_icon() {
 }
 
 # Rasterize assets/titles/<id>.svg into <launcher>/assets/titles/<id>.png.
-# The SVG set must match config/titles/*.json exactly.
 stage_title_art() {
   local launcher="$1" config svg id out
   out="${launcher}/assets/titles"
   mkdir -p "$out"
   for config in "${PROJECT_DIR}/config/titles/"*.json; do
     id="$(basename "$config" .json)"
-    test -f "${TITLES_ART_DIR}/${id}.svg" \
-      || die "Title '${id}' has no art: ${TITLES_ART_DIR}/${id}.svg"
-  done
-  for svg in "${TITLES_ART_DIR}/"*.svg; do
-    test -f "$svg" || die "No title art found in ${TITLES_ART_DIR}"
-    id="$(basename "$svg" .svg)"
-    [[ "$id" =~ ^[a-z0-9_-]+$ ]] || die "Invalid title art name: $id"
-    test -f "${PROJECT_DIR}/config/titles/${id}.json" \
-      || die "Title art ${id}.svg has no config/titles/${id}.json"
-    svg_to_png "$svg" "$TITLE_ART_PX" "${out}/${id}.png"
+    svg="${TITLES_ART_DIR}/${id}.svg"
+    test -f "$svg" || die "Title '${id}' has no art: $svg"
+    sips -s format png -z 512 512 "$svg" --out "${out}/${id}.png" >/dev/null \
+      || die "Cannot rasterize $svg"
   done
 }
 
@@ -203,10 +185,9 @@ write_runtime_pin() {
 }
 
 build_appbundle() {
-  local contents launcher binary bundle_id name version
+  local contents launcher binary
   contents="${APP_DIR}/Contents"
   rm -rf "$APP_DIR"
-  rm -rf "${DIST_DIR}/${HUB_NAME}.app"
   mkdir -p "${contents}/MacOS" "${contents}/Resources"
   launcher="${contents}/Resources/launcher"
   stage_launcher_payload "$PROJECT_DIR" "$launcher"
@@ -218,22 +199,18 @@ build_appbundle() {
   stage_hub_icon "$contents"
   binary="$(build_hub_binary)"
   cp "$binary" "${contents}/MacOS/${HUB_NAME}"
-  [[ "$BUNDLE_ID" =~ ^[A-Za-z0-9.-]+$ ]] || die "Invalid bundle identifier: $BUNDLE_ID"
-  bundle_id="$(xml_escape "$BUNDLE_ID")"
-  name="$(xml_escape "$HUB_NAME")"
-  version="$(xml_escape "$VERSION")"
   cat >"${contents}/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleExecutable</key><string>${name}</string>
+  <key>CFBundleExecutable</key><string>${HUB_NAME}</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleIconName</key><string>AppIcon</string>
-  <key>CFBundleIdentifier</key><string>${bundle_id}</string>
-  <key>CFBundleName</key><string>${name}</string>
+  <key>CFBundleIdentifier</key><string>${BUNDLE_ID}</string>
+  <key>CFBundleName</key><string>${HUB_NAME}</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>${version}</string>
-  <key>CFBundleVersion</key><string>${version}</string>
+  <key>CFBundleShortVersionString</key><string>${VERSION}</string>
+  <key>CFBundleVersion</key><string>${VERSION}</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.games</string>
   <key>LSMinimumSystemVersion</key><string>${HUB_MIN_MACOS}</string>
 </dict></plist>
@@ -298,7 +275,6 @@ build_zip() {
   local zip="${DIST_DIR}/${ZIP_NAME}"
   mkdir -p "$DIST_DIR"
   rm -f "$zip"
-  test -d "$APP_DIR" || die "Build the app bundle first."
   # ditto preserves symlinks; --norsrc omits AppleDouble Finder metadata that
   # normal unzip(1) would materialize inside the sealed app and invalidate its
   # signature. --keepParent keeps the top-level .app folder inside the archive.
@@ -330,8 +306,7 @@ main() {
     build-unsigned) build_appbundle ;;
     sign) sign_appbundle; build_zip ;;
     appbundle) build_appbundle; sign_appbundle ;;
-    zip) build_appbundle; sign_appbundle; build_zip ;;
-    all) build_appbundle; sign_appbundle; build_zip ;;
+    zip|all) build_appbundle; sign_appbundle; build_zip ;;
     -h|--help) say 'Usage: package-app.sh [build-unsigned|sign|appbundle|zip|all]' ;;
     *) die "Unknown package-app command: $command" ;;
   esac

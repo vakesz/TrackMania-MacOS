@@ -1,5 +1,5 @@
 #!/bin/bash
-# Shared by app wrapper installation and hub packaging.
+# Used by app wrapper installation.
 
 # xml_escape VALUE — escape the five XML special characters for plist text.
 xml_escape() {

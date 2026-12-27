@@ -15,12 +15,10 @@ from hang_guard import SUBPROCESS_TIMEOUT
 
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURES = ROOT / "tests/fixtures/tls"
-ARCHITECTURES = ("i686", "x86_64")
 TLS_SERVER = runpy.run_path(str(ROOT / "src/python/trackmania_mac/probes/tls_test_server.py"))
 
 
-def fixture_environment(runtime, home, prefix, nonce):
+def fixture_environment(runtime, home, prefix):
     # Construct, do not filter, the environment. In particular no inherited Wine
     # overrides, prefix, Rosetta hook, DYLD settings, proxies, or real HOME.
     return {
@@ -32,9 +30,8 @@ def fixture_environment(runtime, home, prefix, nonce):
         "WINEPREFIX": str(prefix),
         "WINESERVER": str(runtime / "bin/wineserver"),
         "WINEARCH": "win64",
-        "WINEDEBUG": "-all,warn+winhttp",
+        "WINEDEBUG": "-all",
         "WINEDLLOVERRIDES": "mscoree,mshtml=",
-        "TRACKMANIA_MAC_DISPOSABLE_TEST": nonce,
     }
 
 
@@ -62,49 +59,12 @@ def run(command, env, timeout=SUBPROCESS_TIMEOUT):
         return result.returncode, output.read()
 
 
-def check_owned_prefix(root, prefix, identity):
-    if (
-        root.resolve() != root
-        or prefix.parent != root
-        or prefix.resolve() != prefix
-        or prefix.name not in {"prefix-" + arch for arch in ARCHITECTURES}
-        or (prefix.stat().st_dev, prefix.stat().st_ino) != identity
-    ):
-        raise AssertionError("refusing to operate on unowned prefix: " + str(prefix))
-
-
-def cleanup_prefixes(runtime, scratch, root_identity, owned):
-    errors = []
-    if (
-        scratch.resolve() != scratch
-        or (scratch.stat().st_dev, scratch.stat().st_ino) != root_identity
-    ):
-        raise AssertionError("scratch directory identity changed; refusing cleanup")
-    for prefix, identity, env in owned:
-        try:
-            check_owned_prefix(scratch, prefix, identity)
-            if env["WINEPREFIX"] != str(prefix) or Path(env["HOME"]).parent != scratch:
-                raise AssertionError("cleanup environment does not belong to scratch")
-        except (OSError, AssertionError) as error:
-            errors.append(str(error))
-            continue
-        for option in ("-k", "-w"):
-            try:
-                code, output = run(
-                    [runtime / "bin/wineserver", option], env, timeout=SUBPROCESS_TIMEOUT
-                )
-                # -k returns 1 when no server is running. Always require -w to
-                # succeed, even if -k failed, before considering deletion.
-                if code not in ((0, 1) if option == "-k" else (0,)):
-                    raise AssertionError(f"wineserver {option} exited {code}: {output}")
-            except (OSError, AssertionError) as error:
-                errors.append(str(error))
-    if errors:
-        raise AssertionError(
-            "cleanup failed; scratch retained at {}: {}".format(scratch, "; ".join(errors))
-        )
-    shutil.rmtree(scratch)
-    print("TLS cleanup: owned wineservers stopped; scratch removed", flush=True)
+def stop_prefix(runtime, env):
+    # -k returns 1 when no server is running; -w must succeed before deletion.
+    for option, accepted in (("-k", (0, 1)), ("-w", (0,))):
+        code, output = run([runtime / "bin/wineserver", option], env)
+        if code not in accepted:
+            raise AssertionError(f"wineserver {option} exited {code}, scratch retained: {output}")
 
 
 class LegacyTLS10Account(unittest.TestCase):
@@ -128,14 +88,11 @@ class LegacyTLS10Account(unittest.TestCase):
         except TLS_SERVER["TLS10Unavailable"] as error:
             self.skipTest(str(error))
         scratch = Path(tempfile.mkdtemp(prefix="trackmania-mac-tls10-")).resolve()
-        owned = []
+        prefix, home = scratch / "prefix-i686", scratch / "home-i686"
+        (home / "tmp").mkdir(parents=True)
+        prefix.mkdir()
+        env = fixture_environment(runtime, home, prefix)
         try:
-            prefix, home = scratch / "prefix-i686", scratch / "home-i686"
-            (home / "tmp").mkdir(parents=True)
-            prefix.mkdir()
-            env = fixture_environment(runtime, home, prefix, "a" * 64)
-            env["WINEDEBUG"] = "-all"
-            owned.append((prefix, (prefix.stat().st_dev, prefix.stat().st_ino), env))
             probe = scratch / "inet_legacy.exe"
             subprocess.run(
                 [compiler, "-O2", "-Wall", "-Wextra", "-Werror", str(ROOT / "tests/inet_legacy.c")]
@@ -160,11 +117,8 @@ class LegacyTLS10Account(unittest.TestCase):
                 self.assertIn(cipher, TLS_SERVER["LEGACY_TLS10_CIPHERS"].split(":"))
         finally:
             server.__exit__(None, None, None)
-            if owned:
-                root_identity = (scratch.stat().st_dev, scratch.stat().st_ino)
-                cleanup_prefixes(runtime, scratch, root_identity, owned)
-            else:
-                shutil.rmtree(scratch)
+            stop_prefix(runtime, env)
+            shutil.rmtree(scratch)
 
 
 if __name__ == "__main__":

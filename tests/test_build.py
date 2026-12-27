@@ -3,8 +3,10 @@
 # ruff: noqa: B023
 import concurrent.futures
 import contextlib
+import difflib
 import fcntl
 import io
+import itertools
 import json
 import os
 import shutil
@@ -192,6 +194,100 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(before, build.build_inputs())
         self.assertTrue(build.project_excluded(relative))
         self.assertFalse(build.project_excluded(Path("config/sources.json")))
+
+    def patch_series(self):
+        """Three wine patches and the trees they give, from none applied to all."""
+        self.no_commands.stop()
+        original = "".join(f"line {number}\n" for number in range(1, 13))
+        added = original.replace("line 2\n", "line 2\nfirst\n")
+        states = [
+            {"source.c": original},
+            {"source.c": added, "new.c": "one\ntwo\n"},
+            # Edits what the first patch added.
+            {"source.c": added.replace("first", "second"), "new.c": "one\nmiddle\ntwo\n"},
+            {
+                "source.c": added.replace("first", "second").replace("line 11", "third"),
+                "new.c": "one\nmiddle\ntwo\n",
+            },
+        ]
+        (self.root / "patches/wine").mkdir()
+        for number, (before, after) in enumerate(itertools.pairwise(states), 1):
+            text = ""
+            for name, new in after.items():
+                old = before.get(name)
+                if old == new:
+                    continue
+                text += f"diff --git a/{name} b/{name}\n"
+                text += "" if old is not None else "new file mode 100644\n"
+                text += "".join(
+                    difflib.unified_diff(
+                        (old or "").splitlines(True),
+                        new.splitlines(True),
+                        f"a/{name}" if old is not None else "/dev/null",
+                        f"b/{name}",
+                    )
+                )
+            (self.root / f"patches/wine/{number:04}.patch").write_text(text)
+        return states
+
+    def fetch_shipped(self, files):
+        """fetch() of wine from a source archive that ships FILES; the prepared files."""
+        for folder in (self.root / "upstream/wine", build.SOURCES / "wine"):
+            if folder.exists():
+                shutil.rmtree(folder)
+        (self.root / "upstream/wine").mkdir(parents=True)
+        for name, text in files.items():
+            (self.root / "upstream/wine" / name).write_text(text)
+        with contextlib.redirect_stdout(io.StringIO()):
+            source = build.fetch("wine")
+        return {p.name: p.read_text() for p in source.iterdir() if p.suffix == ".c"}
+
+    def test_a_source_archive_gets_only_the_patches_it_lacks(self):
+        states = self.patch_series()
+        # The last but one is a released archive with one new patch added to it.
+        for applied, files in enumerate(states):
+            with self.subTest(applied=applied):
+                self.assertEqual(self.fetch_shipped(files), states[-1])
+        # git skips patches for a folder inside another repository unless told not to.
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        self.assertEqual(self.fetch_shipped(states[0]), states[-1])
+
+    def test_a_partly_patched_or_drifted_source_is_refused_unchanged(self):
+        states = self.patch_series()
+        original, last = states[0]["source.c"], states[-1]
+        for name, files in {
+            "only the last patch": {"source.c": original.replace("line 11", "third")},
+            "half of the first patch": {"source.c": original, "new.c": "one\ntwo\n"},
+            "no second patch": {
+                "source.c": states[1]["source.c"].replace("line 11", "third"),
+                "new.c": "one\ntwo\n",
+            },
+            "drifted": {**last, "source.c": last["source.c"].replace("second", "edited")},
+        }.items():
+            with self.subTest(name):
+                with self.assertRaisesRegex(
+                    RuntimeError, "neither unpatched nor patched.*Delete .*/upstream/wine and"
+                ):
+                    self.fetch_shipped(files)
+                self.assertFalse((build.SOURCES / "wine").exists())
+                partial = build.SOURCES / "wine.partial"
+                self.assertEqual({p.name: p.read_text() for p in partial.iterdir()}, files)
+
+    def test_every_loaded_project_module_is_a_loaded_input(self):
+        script = (
+            "import sys; from trackmania_mac.build import runtime_builder as b; "
+            "print(*sorted({m.__file__ for n, m in sys.modules.items() "
+            "if n.partition('.')[0] == 'trackmania_mac'} "
+            "- {str(b.ROOT / name) for name in b.LOADED_PYTHON_INPUTS}))"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", script],
+            env={**os.environ, "PYTHONPATH": str(ROOT / "src/python")},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertEqual(result.stdout, "\n")
 
     def test_prepared_identity_binds_ordered_patch_paths_and_hashes(self):
         patches = self.root / "patches/wine"
@@ -1386,7 +1482,7 @@ class BuildTests(unittest.TestCase):
             names = tar.getnames()
             for relative in excluded:
                 self.assertNotIn("trackmania-mac/upstream/" + relative, names)
-            self.assertNotIn("tmnf/src/python/trackmania_mac/build/__pycache__", names)
+            self.assertNotIn("trackmania-mac/src/python/trackmania_mac/build/__pycache__", names)
             self.assertNotIn("trackmania-mac/upstream/wine/.trackmania-mac-source.json", names)
             for relative in ("src/c/session.c", "src/nested/protocol.h"):
                 self.assertEqual(

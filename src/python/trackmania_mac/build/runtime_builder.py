@@ -33,6 +33,9 @@ RELEASE_NAME = "trackmania-mac"
 LOADED_PYTHON_INPUTS = {
     name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
     for name in (
+        "src/python/trackmania_mac/__init__.py",
+        "src/python/trackmania_mac/legacy.py",
+        "src/python/trackmania_mac/markers.py",
         "src/python/trackmania_mac/build/__init__.py",
         "src/python/trackmania_mac/build/runtime_builder.py",
         "src/python/trackmania_mac/build/game_profile.py",
@@ -506,17 +509,40 @@ def stale_component_work(previous, identity):
 
 
 def apply_patches(name, source):
-    for patch in sorted((ROOT / "patches" / name).glob("*.patch")):
-        reverse = subprocess.run(
-            ["git", "apply", "--reverse", "--check", str(patch)],
+    """Apply the patches that SOURCE lacks. A released source archive holds patched trees,
+    so SOURCE may already have the first patches of the series, up to all of them."""
+    patches = sorted((ROOT / "patches" / name).glob("*.patch"))
+    # Without the ceiling, git skips every patch when SOURCE is inside another repository.
+    env = dict(ENV, GIT_CEILING_DIRECTORIES=str(source.parent))
+
+    def check(stack, *options):
+        # As one stream: a later patch may edit lines that an earlier one added.
+        return subprocess.run(
+            ["git", "apply", "--check", *options, "-"],
             cwd=source,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            env=env,
+            input=b"".join(patch.read_bytes() for patch in stack),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
             check=False,
         )
-        if reverse.returncode:
-            run("git", "apply", "--check", patch, cwd=source, quiet=True)
-            run("git", "apply", patch, cwd=source, title=f"{name}: applying {patch.name}")
+
+    applied = len(patches)
+    while applied and check(patches[:applied], "--reverse").returncode:
+        applied -= 1
+    missing = patches[applied:]
+    if not missing:
+        return
+    result = check(missing)
+    if result.returncode:
+        shipped = ROOT / "upstream" / name
+        raise RuntimeError(
+            f"{name}: the source is neither unpatched nor patched with the first patches of "
+            f"patches/{name}. Delete {shipped if shipped.is_dir() else source} and run again.\n"
+            + result.stdout.decode(errors="replace").strip()
+        )
+    for patch in missing:
+        run("git", "apply", patch, cwd=source, env=env, title=f"{name}: applying {patch.name}")
 
 
 def fetch(name):

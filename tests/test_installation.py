@@ -934,6 +934,134 @@ install_directx_runtime"""
         )
         self.assertEqual(list((self.home / "cache").glob("directx-extract.*")), [])
 
+    # What wineserver writes after configure_connect_prefix's six `reg add`s.
+    CONNECT_USER_REG = (
+        "WINE REGISTRY Version 2\n"
+        ";; All keys relative to \\\\User\\\\S-1-5-21-0-0-0-1000\n\n"
+        "#arch=win64\n\n"
+        "[Software\\\\Wine\\\\AppDefaults\\\\Trackmania.exe\\\\DllOverrides] 1798330396\n"
+        '#time=1dd959711fe9b52\n"d3d11"="native"\n"dxgi"="native"\n\n'
+        "[Software\\\\Wine\\\\AppDefaults\\\\UplayWebCore.exe\\\\DllOverrides] 1798330395\n"
+        '#time=1dd95971120dc4a\n"d3d11"="native"\n"dxgi"="native"\n\n'
+        "[Software\\\\Wine\\\\Direct3D] 1798330392\n"
+        '#time=1dd95970fce7898\n"renderer"="gl"\n\n'
+        "[Software\\\\Wine\\\\WineDbg] 1798330393\n"
+        '#time=1dd959710463964\n"ShowCrashDialog"=dword:00000000\n\n'
+        "[Volatile Environment] 1798329765\n"
+        '#time=1dd95959a273d10\n"HOMEDRIVE"="C:"\n'
+    )
+
+    def connect_writes(self, user_reg):
+        """The (key, value) pairs one configure_connect_prefix writes over USER_REG."""
+        self.prefix.mkdir(parents=True, exist_ok=True)
+        registry = self.prefix / "user.reg"
+        registry.unlink(missing_ok=True)
+        if user_reg is not None:
+            registry.write_text(user_reg)
+        result = self.shell(
+            ". ./src/shell/cli/install.sh; configure_connect_prefix", TRACKMANIA_MAC_TITLE="tm-2020"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, "")
+        calls = self.log.read_text().splitlines() if self.log.exists() else []
+        written = [json.loads(call)["args"] for call in calls]
+        for args in written:
+            self.assertEqual(args[:2], ["reg", "add"])
+        return [(args[2].rsplit("\\Wine\\", 1)[1], args[4]) for args in written]
+
+    def test_connect_settings_in_place_start_no_wine(self):
+        self.assertEqual(self.connect_writes(self.CONNECT_USER_REG), [])
+        # Registry names ignore case, and a real registry has thousands of keys.
+        self.assertEqual(
+            self.connect_writes(self.CONNECT_USER_REG.replace("Direct3D", "direct3d")), []
+        )
+        self.assertEqual(
+            self.connect_writes(self.CONNECT_USER_REG.replace('"renderer"', '"Renderer"')), []
+        )
+        other = "".join(
+            f'[Software\\\\Classes\\\\Key{n}] 1\n"renderer"="no"\n\n' for n in range(5000)
+        )
+        self.assertEqual(
+            self.connect_writes(self.CONNECT_USER_REG.replace("[Volatile", other + "[Volatile")), []
+        )
+
+    def test_connect_settings_the_user_changed_stay(self):
+        for old, new in (
+            ('"renderer"="gl"', '"renderer"="vulkan"'),
+            ('"renderer"="gl"', '"renderer"=""'),
+            ('"renderer"="gl"', '"renderer"="a \\"b\\" C:\\\\x"'),
+            ('ShowCrashDialog"=dword:00000000', 'ShowCrashDialog"=dword:00000001'),
+        ):
+            with self.subTest(new=new):
+                self.assertIn(old, self.CONNECT_USER_REG)
+                self.assertEqual(self.connect_writes(self.CONNECT_USER_REG.replace(old, new)), [])
+
+    def test_connect_settings_missing_or_unusable_are_written(self):
+        overrides = [
+            (f"AppDefaults\\{exe}\\DllOverrides", dll)
+            for exe in ("UplayWebCore.exe", "Trackmania.exe")
+            for dll in ("d3d11", "dxgi")
+        ]
+        everything = [("Direct3D", "renderer"), ("WineDbg", "ShowCrashDialog"), *overrides]
+        registry = self.CONNECT_USER_REG
+        for name, text, expected in (
+            ("no file", None, everything),
+            ("empty file", "", everything),
+            ("deleted value", registry.replace('"renderer"="gl"\n', ""), everything[:1]),
+            ("other type", registry.replace('"gl"', "dword:00000001"), everything[:1]),
+            ("other type", registry.replace("dword:00000000", '"0"'), everything[1:2]),
+            ("cut inside a value", registry.split('gl"')[0], everything[:2]),
+            (
+                "cut before a key",
+                registry.split("[Software\\\\Wine\\\\Direct3D]")[0],
+                everything[:2],
+            ),
+            (
+                "value under a longer key",
+                registry.replace("Wine\\\\Direct3D]", "Wine\\\\Direct3D\\\\Sub]"),
+                everything[:1],
+            ),
+        ):
+            with self.subTest(name):
+                self.assertEqual(self.connect_writes(text), expected)
+        (self.prefix / "user.reg").write_text(registry)
+        (self.prefix / "user.reg").chmod(0)
+        result = self.shell(
+            ". ./src/shell/cli/install.sh; configure_connect_prefix", TRACKMANIA_MAC_TITLE="tm-2020"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(self.log.read_text().splitlines()), len(everything))
+
+    def test_connect_setting_that_cannot_be_written_stops_play(self):
+        self.prefix.mkdir(parents=True)
+        result = self.shell(
+            ". ./src/shell/cli/install.sh; connect_wine() { return 5; }; "
+            "configure_connect_prefix; echo carried-on",
+            TRACKMANIA_MAC_TITLE="tm-2020",
+        )
+        self.assertEqual(result.returncode, 5, result.stderr)
+        self.assertNotIn("carried-on", result.stdout)
+
+    def test_connect_doctor_tells_set_from_missing_settings(self):
+        self.prefix.mkdir(parents=True)
+        (self.prefix / "system.reg").touch()
+        command = (
+            ". ./src/shell/cli/install.sh; . ./src/shell/lib/commands/connect.sh; "
+            "connect_python() { :; }; doctor_connect || true"
+        )
+        for text, note in (
+            (self.CONNECT_USER_REG, "set"),
+            (self.CONNECT_USER_REG.replace('"renderer"="gl"\n', ""), "set at the next Play"),
+        ):
+            with self.subTest(note):
+                (self.prefix / "user.reg").write_text(text)
+                result = self.shell(command, TRACKMANIA_MAC_TITLE="tm-2020")
+                self.assertIn(
+                    f"Wine settings for Connect and the game: {note}\n",
+                    result.stdout,
+                    result.stderr,
+                )
+
     def test_mod_readiness_is_distinct_from_payload(self):
         project, _, loader, _, target, _ = self.modded_fixture()
         for yaml in (

@@ -30,12 +30,12 @@ order to the exact revisions in `config/sources.json`.
 | Wine 0019 | Start a program through an app bundle named for it, so the Dock shows that name instead of "wine" (see [Names in the Dock](#names-in-the-dock)) | 32-bit and 64-bit parent and child started through their bundles, and a bundle for a different loader ignored (`smoke-app-bundles.sh`) |
 | D9VK 0003 | Correct promoted volume-texture destination slice stride | Manual GPU volume red/green and packed-format readback probe; no automated test |
 | D9VK 0004 | Preserve the eye vector in `texm3x3vspec` | Manual GPU volume/cube reflection check; no automated test |
-| D9VK 0005 | Let asynchronous compilation work for render targets that every frame clears, such as the back buffers, instead of freezing the frame (see [Settings that matter](#settings-that-matter)) | `smoke-async-compile.sh`: new shaders on one to three back buffers, on offscreen targets and on targets that keep their contents, against the synchronous image |
 | DXVK 0001 (dxvk-x32 and dxvk-x64) | Copy the whole adapter description instead of half of it | `tests/dxgi-adapter.c` checks the full name through the 32-bit DLLs |
 | DXVK 0002 (dxvk-x64 only) | Avoid two shader forms Metal rejects | No automated test; see [Trackmania (2020)](#trackmania-2020) |
 | DXVK 0003 (dxvk-x64 only) | Stand-in vertex shaders for two geometry shaders | No automated test; source in `patches/dxvk-x64/standin-shaders.c` |
 | DXVK 0004 (dxvk-x64 only) | Fetch descriptor sets in batches | No automated test; see [Trackmania (2020)](#trackmania-2020) |
 | MoltenVK 0001 | Reuse the dependency sources supplied in a source release | Source archive preparation |
+| MoltenVK 0003 | Let `MVK_DEFER_PIPELINE_COMPILES` compile new shaders on several cores while the frame that needs them waits (see [Parallel shader compiles](#parallel-shader-compiles)) | `tests/d3d9-parallel-compile.c` draws the same image with the switch on and off, in less time with it on (`smoke-parallel-compile.sh`) |
 | x87sidecar 0001 | Scoped PC24/PC53 arithmetic and float-store rounding within a binary64-backed implementation | Bit-exact numeric, allocator, host-state and interruption probes |
 | x87sidecar 0002 | Skip the scoped FPCR write when the guest rounds to nearest and the host FPCR already gives the same results | The same probes in all translator modes |
 | x87sidecar 0003 | Skip the f32 operand check for values loaded from a 32-bit float | The same probes in all translator modes |
@@ -156,16 +156,7 @@ hub's Frame rate preset sets one (see [Display presets](#display-presets)). Shad
 caches persist in the Wine prefix. Diagnostics are off during ordinary play.
 
 Async compilation can skip draws whose pipelines are not ready, temporarily
-omitting geometry or effects instead of blocking the render thread. D9VK does so
-only when every render target of the draw was bound anew in more than five frames
-in a row, so that a target drawn once is complete. That never holds for a target
-that stays bound, nor for the back buffers of a swap chain with more than one, so
-new shaders drawn straight to the screen froze the frame until all of them were
-compiled. D9VK 0005 also allows it when the frame clears the whole target and the
-frames before it did too. A target that is not cleared keeps what an earlier frame
-left, so it still waits. The remaining cost is that a game which
-draws a new shader to the screen in one last frame and then stops presenting, for
-example before a long load, shows that frame without it. Dynamic-buffer
+omitting geometry or effects instead of blocking the render thread. Dynamic-buffer
 caching requests host-cached memory for host-visible buffers and drops their
 device-local requirement. Device-local constants request a Vulkan memory property,
 not dedicated VRAM on Apple Silicon's unified memory. Neither flag establishes
@@ -265,6 +256,25 @@ These are API and timing checks, not proof of audible output or correct position
 mixing. Listen in game to verify those. x87sidecar runs
 with FMA contraction and fast rounding disabled. It uses cooperative attachment;
 no system Rosetta files, privileged service or debugger entitlement is needed.
+
+### Parallel shader compiles
+
+Applies to: every title that renders through D9VK. Trackmania (2020) keeps
+MoltenVK's own behaviour.
+
+The first race after an install or a macOS update needs dozens of shaders that
+macOS has not compiled before. D9VK asked for them one after the other, and
+MoltenVK's pipeline cache allowed only one compile at a time, so the first frame of
+the race froze for the sum of them. With MoltenVK 0003 up to six threads compile
+them. Drawing still waits for each shader, so the switch itself leaves nothing out
+of the picture.
+
+Play sets `MVK_DEFER_PIPELINE_COMPILES` to 1 for D9VK. A value you set yourself
+wins, and 0 gives the old behaviour. On an M1 Pro with macOS 27.3 that other work
+kept busy, with an empty Metal cache, the freeze in a Nations Forever race went from
+18.2 s to 2.5 s, 6.6 s to 1.8 s and 7.1 s to 1.6 s in three rounds. Loading the race
+before it takes as long as before, and so does everything once macOS has cached the
+shaders. A shader that Metal rejects is logged and its draws are skipped, as before.
 
 ### Competition Patch and CoreMod downloads
 

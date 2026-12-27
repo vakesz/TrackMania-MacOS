@@ -1,0 +1,387 @@
+Subject: Let MVK_DEFER_PIPELINE_COMPILES compile graphics pipelines in parallel.
+
+D9VK creates the pipelines of new shaders one by one on the thread that records
+commands, and vkCreateGraphicsPipelines compiles each one before it returns. A
+race that starts with dozens of new shaders freezes for the sum of them. Creating
+them on several threads does not help: the pipeline cache holds its lock while a
+shader compiles.
+
+With MVK_DEFER_PIPELINE_COMPILES=1, vkCreateGraphicsPipelines copies the create
+info, retains what it refers to and returns, and up to six threads compile the
+pipelines. Encoding a command buffer waits for each pipeline when it is bound, so
+every draw is done and the picture is the same. The pipeline cache then releases
+its lock during a compile, and only a second request for the same shader waits.
+
+Unset or 0, nothing changes. A pipeline with tessellation, creation flags or
+feedback, dynamic rendering, no rasterization or an extension struct that is not
+copied is compiled as before. If a deferred pipeline fails to compile, creation
+has already succeeded: the error is logged and its draws are skipped, which is
+also what D9VK does with a pipeline that failed.
+
+--- a/MoltenVK/MoltenVK/Commands/MVKCommandEncoderState.mm
++++ b/MoltenVK/MoltenVK/Commands/MVKCommandEncoderState.mm
+@@ -1763,6 +1763,7 @@
+ }
+ 
+ void MVKCommandEncoderState::bindGraphicsPipeline(MVKGraphicsPipeline* pipeline) {
++	pipeline->waitUntilCompiled();
+ 	_mtlGraphics.changePipeline(_vkGraphics._pipeline, pipeline);
+ 	_vkGraphics._pipeline = pipeline;
+ 	MVKPipelineLayout* layout = pipeline->getLayout();
+--- a/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.h
++++ b/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.h
+@@ -249,6 +249,9 @@
+ 
+ 	/** Returns whether this pipeline has tessellation shaders. */
+ 	bool isTessellationPipeline() { return _isTessellationPipeline; }
++
++	/** Waits until a deferred compile of this pipeline is done. Until then, only the members that MVKPipeline sets can be read. */
++	void waitUntilCompiled() { if ( !_isCompiled.load(std::memory_order_acquire) ) { [_compileOperation waitUntilFinished]; } }
+ 
+ 	/** Returns the number of output tessellation patch control points. */
+ 	uint32_t getOutputControlPointCount() { return _outputControlPointCount; }
+@@ -337,6 +340,8 @@
+     id<MTLComputePipelineState> getOrCompilePipeline(MTLComputePipelineDescriptor* plDesc, id<MTLComputePipelineState>& plState, const char* compilerType);
+ 	bool compileTessVertexStageState(MTLComputePipelineDescriptor* vtxPLDesc, MVKMTLFunction* pVtxFunctions, VkPipelineCreationFeedback* pVertexFB);
+ 	bool compileTessControlStageState(MTLComputePipelineDescriptor* tcPLDesc, VkPipelineCreationFeedback* pTessCtlFB);
++	void init(const VkGraphicsPipelineCreateInfo* pCreateInfo);
++	bool deferInit(const VkGraphicsPipelineCreateInfo* pCreateInfo);
+ 	void initDynamicState(const VkGraphicsPipelineCreateInfo* pCreateInfo);
+ 	void initSampleLocations(const VkGraphicsPipelineCreateInfo* pCreateInfo);
+     void initMTLRenderPipelineState(const VkGraphicsPipelineCreateInfo* pCreateInfo, const mvk::SPIRVTessReflectionData& reflectData, VkPipelineCreationFeedback* pPipelineFB, const VkPipelineShaderStageCreateInfo* pVertexSS, VkPipelineCreationFeedback* pVertexFB, const VkPipelineShaderStageCreateInfo* pTessCtlSS, VkPipelineCreationFeedback* pTessCtlFB, const VkPipelineShaderStageCreateInfo* pTessEvalSS, VkPipelineCreationFeedback* pTessEvalFB, const VkPipelineShaderStageCreateInfo* pFragmentSS, VkPipelineCreationFeedback* pFragmentFB);
+@@ -394,6 +399,9 @@
+ 	id<MTLComputePipelineState> _mtlTessControlStageState = nil;
+ 	id<MTLRenderPipelineState> _mtlPipelineState = nil;
+ 
++	NSOperation* _compileOperation = nil;
++	std::atomic<bool> _isCompiled = true;
++
+ 	MVKShaderImplicitRezBinding _reservedVertexAttributeBufferCount;
+ 	VkPrimitiveTopology _vkPrimitiveTopology;
+ 	uint32_t _outputControlPointCount;
+@@ -510,6 +518,11 @@
+ 	MVKShaderLibraryCache* getShaderLibraryCache(MVKShaderModuleKey smKey);
+ 	void readData(const VkPipelineCacheCreateInfo* pCreateInfo);
+ 	void writeData(std::ostream& outstream, bool isCounting = false);
++	MVKShaderLibrary* getShaderLibraryConcurrently(mvk::SPIRVToMSLConversionConfiguration* pContext,
++												   MVKShaderModule* shaderModule,
++												   MVKPipeline* pipeline,
++												   VkPipelineCreationFeedback* pShaderFeedback,
++												   uint64_t startTime);
+ 	MVKShaderLibrary* getShaderLibraryImpl(mvk::SPIRVToMSLConversionConfiguration* pContext,
+ 										   MVKShaderModule* shaderModule,
+ 										   MVKPipeline* pipeline,
+@@ -522,6 +535,8 @@
+ 	std::unordered_map<MVKShaderModuleKey, MVKShaderLibraryCache*> _shaderCache;
+ 	size_t _dataSize = 0;
+ 	std::mutex _shaderCacheLock;
++	std::condition_variable _shaderCompiled;
++	std::unordered_set<MVKShaderModuleKey> _compilingShaders;
+ 	bool _isExternallySynchronized = false;
+ 	bool _isMergeInternallySynchronized = false;
+ };
+--- a/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.mm
++++ b/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.mm
+@@ -699,14 +699,204 @@
+ 		if (usesConstantColor(attachment.dstAlphaBlendFactor)) return true;
+ 	}
+ 	return false;
++}
++
++/** Whether graphics pipelines are compiled on other threads, see MVKGraphicsPipeline::deferInit(). */
++static bool shouldDeferPipelineCompiles() {
++	static bool shouldDefer = mvkGetEnvVarNumber("MVK_DEFER_PIPELINE_COMPILES", 0) != 0;
++	return shouldDefer;
++}
++
++/** The threads that compile deferred pipelines. Leaves some cores to the app, as it keeps running meanwhile. */
++static NSOperationQueue* getPipelineCompileQueue() {
++	static NSOperationQueue* queue = [] {
++		NSOperationQueue* q = [NSOperationQueue new];	// retained
++		q.name = @"MoltenVK pipeline compiles";
++		q.qualityOfService = NSQualityOfServiceUserInitiated;
++		q.maxConcurrentOperationCount = mvkClamp<NSInteger>(NSProcessInfo.processInfo.activeProcessorCount - 2, 1, 6);
++		return q;
++	}();
++	return queue;
+ }
++
++/** A deep copy of pipeline create info that outlives vkCreateGraphicsPipelines(). */
++class MVKGraphicsPipelineCreateInfoCopy {
++
++public:
++	VkGraphicsPipelineCreateInfo info;
++
++	/** Returns a copy, or null if the info has anything that is not copied here. */
++	static MVKGraphicsPipelineCreateInfoCopy* create(const VkGraphicsPipelineCreateInfo* pCreateInfo) {
++		auto* copy = new MVKGraphicsPipelineCreateInfoCopy();
++		if (copy->init(pCreateInfo)) { return copy; }
++		delete copy;
++		return nullptr;
++	}
++
++protected:
++	template <typename T>
++	T* copyOf(const T* src, size_t count = 1) {
++		if ( !src || !count ) { return nullptr; }
++		_blocks.emplace_back(new char[sizeof(T) * count]);
++		memcpy(_blocks.back().get(), src, sizeof(T) * count);
++		return (T*)_blocks.back().get();
++	}
++
++	// Replaces a chain by a copy. Returns whether all of it could be copied.
++	bool copyChain(const void*& pNext) {
++		const void** pLink = &pNext;
++		while (auto* next = (const VkBaseInStructure*)*pLink) {
++			VkBaseInStructure* copy;
++			switch (next->sType) {
++				case VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_DIVISOR_STATE_CREATE_INFO: {
++					auto* pDivisors = copyOf((const VkPipelineVertexInputDivisorStateCreateInfo*)next);
++					pDivisors->pVertexBindingDivisors = copyOf(pDivisors->pVertexBindingDivisors, pDivisors->vertexBindingDivisorCount);
++					copy = (VkBaseInStructure*)pDivisors;
++					break;
++				}
++				case VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_STREAM_CREATE_INFO_EXT:
++					copy = (VkBaseInStructure*)copyOf((const VkPipelineRasterizationStateStreamCreateInfoEXT*)next);
++					break;
++				case VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_CONSERVATIVE_STATE_CREATE_INFO_EXT:
++					copy = (VkBaseInStructure*)copyOf((const VkPipelineRasterizationConservativeStateCreateInfoEXT*)next);
++					break;
++				case VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_DEPTH_CLIP_STATE_CREATE_INFO_EXT:
++					copy = (VkBaseInStructure*)copyOf((const VkPipelineRasterizationDepthClipStateCreateInfoEXT*)next);
++					break;
++				default:
++					return false;
++			}
++			*pLink = copy;
++			pLink = (const void**)&copy->pNext;
++		}
++		return true;
++	}
+ 
++	bool init(const VkGraphicsPipelineCreateInfo* pCreateInfo) {
++		info = *pCreateInfo;
++
++		// Without rasterization, or dynamically so, pointers to state that is not used may be invalid.
++		if (info.pNext || info.flags || !info.renderPass || !info.pVertexInputState || !info.pInputAssemblyState ||
++			!info.pRasterizationState || info.pRasterizationState->rasterizerDiscardEnable) { return false; }
++
++		auto* pStages = copyOf(info.pStages, info.stageCount);
++		info.pStages = pStages;
++		for (uint32_t i = 0; i < info.stageCount; i++) {
++			auto& stage = pStages[i];
++			if (stage.pNext || stage.flags || !stage.module || !mvkIsAnyFlagEnabled(stage.stage, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT)) { return false; }
++			stage.pName = copyOf(stage.pName, strlen(stage.pName) + 1);
++			if (auto* pSpec = copyOf(stage.pSpecializationInfo)) {
++				pSpec->pMapEntries = copyOf(pSpec->pMapEntries, pSpec->mapEntryCount);
++				pSpec->pData = copyOf((const char*)pSpec->pData, pSpec->dataSize);
++				stage.pSpecializationInfo = pSpec;
++			}
++		}
++
++		auto* pVI = copyOf(info.pVertexInputState);
++		if ( !copyChain(pVI->pNext) ) { return false; }
++		pVI->pVertexBindingDescriptions = copyOf(pVI->pVertexBindingDescriptions, pVI->vertexBindingDescriptionCount);
++		pVI->pVertexAttributeDescriptions = copyOf(pVI->pVertexAttributeDescriptions, pVI->vertexAttributeDescriptionCount);
++		info.pVertexInputState = pVI;
++
++		auto* pIA = copyOf(info.pInputAssemblyState);
++		if ( !copyChain(pIA->pNext) ) { return false; }
++		info.pInputAssemblyState = pIA;
++
++		info.pTessellationState = nullptr;
++
++		auto* pRS = copyOf(info.pRasterizationState);
++		if ( !copyChain(pRS->pNext) ) { return false; }
++		info.pRasterizationState = pRS;
++
++		bool hasDynamicViewports = false;
++		bool hasDynamicScissors = false;
++		if (auto* pDS = copyOf(info.pDynamicState)) {
++			if ( !copyChain(pDS->pNext) ) { return false; }
++			pDS->pDynamicStates = copyOf(pDS->pDynamicStates, pDS->dynamicStateCount);
++			info.pDynamicState = pDS;
++			for (VkDynamicState s : MVKArrayRef(pDS->pDynamicStates, pDS->dynamicStateCount)) {
++				if (s == VK_DYNAMIC_STATE_RASTERIZER_DISCARD_ENABLE) { return false; }
++				hasDynamicViewports |= getRenderStateFlags(s).has(MVKRenderStateFlag::Viewports);
++				hasDynamicScissors |= getRenderStateFlags(s).has(MVKRenderStateFlag::Scissors);
++			}
++		}
++
++		if (auto* pVP = copyOf(info.pViewportState)) {
++			if ( !copyChain(pVP->pNext) ) { return false; }
++			pVP->pViewports = hasDynamicViewports ? nullptr : copyOf(pVP->pViewports, pVP->viewportCount);
++			pVP->pScissors = hasDynamicScissors ? nullptr : copyOf(pVP->pScissors, pVP->scissorCount);
++			info.pViewportState = pVP;
++		}
++
++		if (auto* pMS = copyOf(info.pMultisampleState)) {
++			if ( !copyChain(pMS->pNext) ) { return false; }
++			pMS->pSampleMask = copyOf(pMS->pSampleMask, (pMS->rasterizationSamples + 31) / 32);
++			info.pMultisampleState = pMS;
++		}
++
++		// As above, these may be invalid if the subpass does not have the attachments.
++		const VkPipelineRenderingCreateInfo* pRendInfo = getRenderingCreateInfo(&info);
++		bool usesDS = pRendInfo->depthAttachmentFormat || pRendInfo->stencilAttachmentFormat;
++		info.pDepthStencilState = usesDS ? copyOf(info.pDepthStencilState) : nullptr;
++		if (info.pDepthStencilState && info.pDepthStencilState->pNext) { return false; }
++
++		auto* pCB = mvkHasColorAttachments(pRendInfo) ? copyOf(info.pColorBlendState) : nullptr;
++		if (pCB) {
++			if ( !copyChain(pCB->pNext) ) { return false; }
++			pCB->pAttachments = copyOf(pCB->pAttachments, pCB->attachmentCount);
++		}
++		info.pColorBlendState = pCB;
++
++		return true;
++	}
++
++	std::vector<std::unique_ptr<char[]>> _blocks;
++};
++
+ MVKGraphicsPipeline::MVKGraphicsPipeline(MVKDevice* device,
+ 										 MVKPipelineCache* pipelineCache,
+ 										 MVKPipeline* parent,
+ 										 const VkGraphicsPipelineCreateInfo* pCreateInfo) :
+ 	MVKPipeline(device, pipelineCache, (MVKPipelineLayout*)pCreateInfo->layout, getPipelineCreateFlags(pCreateInfo), parent)
+ {
++	if ( !(shouldDeferPipelineCompiles() && deferInit(pCreateInfo)) ) { init(pCreateInfo); }
++}
++
++// Initializes this pipeline on another thread, so that pipelines compile in parallel while the app
++// records commands that use them. Encoding those commands waits for the pipeline, so nothing is left out.
++// Returns false, without doing anything, if the pipeline uses something that can't be deferred.
++// If a deferred pipeline fails to compile, the error is logged, and draws that use it are skipped.
++bool MVKGraphicsPipeline::deferInit(const VkGraphicsPipelineCreateInfo* pCreateInfo) {
++	auto* copy = MVKGraphicsPipelineCreateInfoCopy::create(pCreateInfo);
++	if ( !copy ) { return false; }
++
++	// Encoding a render pass without attachments reads this, maybe before it encodes any pipeline.
++	auto* renderPass = (MVKRenderPass*)copy->info.renderPass;
++	if (copy->info.pMultisampleState) {
++		renderPass->getSubpass(copy->info.subpass)->setDefaultSampleCount(copy->info.pMultisampleState->rasterizationSamples);
++	}
++
++	// The app may destroy these as soon as the pipeline is created.
++	renderPass->retain();
++	if (_pipelineCache) { _pipelineCache->retain(); }
++	for (uint32_t i = 0; i < copy->info.stageCount; i++) { ((MVKShaderModule*)copy->info.pStages[i].module)->retain(); }
++
++	_isCompiled.store(false, std::memory_order_relaxed);
++	_compileOperation = [[NSBlockOperation blockOperationWithBlock: ^{
++		@autoreleasepool {
++			init(&copy->info);
++			for (uint32_t i = 0; i < copy->info.stageCount; i++) { ((MVKShaderModule*)copy->info.pStages[i].module)->release(); }
++			if (_pipelineCache) { _pipelineCache->release(); }
++			renderPass->release();
++			delete copy;
++		}
++		_isCompiled.store(true, std::memory_order_release);		// This pipeline may be deleted from here on
++	}] retain];		// retained
++	[getPipelineCompileQueue() addOperation: _compileOperation];
++	return true;
++}
++
++void MVKGraphicsPipeline::init(const VkGraphicsPipelineCreateInfo* pCreateInfo) {
+ 	// Extract dynamic state first, as it can affect many configurations.
+ 	initDynamicState(pCreateInfo);
+ 
+@@ -791,10 +981,10 @@
+ 		}
+ 	}
+ 
+-	_vertexModule = getOrCreateShaderModule(device, pVertexSS, _ownsVertexModule);
+-	_tessCtlModule = getOrCreateShaderModule(device, pTessCtlSS, _ownsTessCtlModule);
+-	_tessEvalModule = getOrCreateShaderModule(device, pTessEvalSS, _ownsTessEvalModule);
+-	_fragmentModule = getOrCreateShaderModule(device, pFragmentSS, _ownsFragmentModule);
++	_vertexModule = getOrCreateShaderModule(_device, pVertexSS, _ownsVertexModule);
++	_tessCtlModule = getOrCreateShaderModule(_device, pTessCtlSS, _ownsTessCtlModule);
++	_tessEvalModule = getOrCreateShaderModule(_device, pTessEvalSS, _ownsTessEvalModule);
++	_fragmentModule = getOrCreateShaderModule(_device, pFragmentSS, _ownsFragmentModule);
+ 
+ 	warnIfUnsupportedRobustnessEnabled(this, pVertexSS);
+ 	warnIfUnsupportedRobustnessEnabled(this, pTessCtlSS);
+@@ -2322,6 +2512,8 @@
+ }
+ 
+ MVKGraphicsPipeline::~MVKGraphicsPipeline() {
++	waitUntilCompiled();
++	[_compileOperation release];
+ 	@synchronized (getMTLDevice()) {
+ 		[_mtlTessVertexStageState release];
+ 		[_mtlTessVertexStageIndex16State release];
+@@ -2504,12 +2696,53 @@
+ 													 uint64_t startTime) {
+ 	if (_isExternallySynchronized) {
+ 		return getShaderLibraryImpl(pContext, shaderModule, pipeline, pShaderFeedback, startTime);
++	} else if (shouldDeferPipelineCompiles()) {
++		return getShaderLibraryConcurrently(pContext, shaderModule, pipeline, pShaderFeedback, startTime);
+ 	} else {
+ 		lock_guard<mutex> lock(_shaderCacheLock);
+ 		return getShaderLibraryImpl(pContext, shaderModule, pipeline, pShaderFeedback, startTime);
+ 	}
+ }
+ 
++// Like getShaderLibraryImpl(), but does not hold the lock during a compile, so different shaders can compile
++// at the same time. A thread that needs a shader that is being compiled waits, as it can likely use the result.
++MVKShaderLibrary* MVKPipelineCache::getShaderLibraryConcurrently(SPIRVToMSLConversionConfiguration* pContext,
++																 MVKShaderModule* shaderModule,
++																 MVKPipeline* pipeline,
++																 VkPipelineCreationFeedback* pShaderFeedback,
++																 uint64_t startTime) {
++	MVKShaderModuleKey smKey = shaderModule->getKey();
++	MVKShaderLibrary* shLib = nullptr;
++
++	unique_lock<mutex> lock(_shaderCacheLock);
++	MVKShaderLibraryCache* slCache = getShaderLibraryCache(smKey);
++	_shaderCompiled.wait(lock, [&]{
++		shLib = slCache->findShaderLibrary(pContext, pShaderFeedback, startTime);
++		return shLib || !_compilingShaders.count(smKey);
++	});
++	if (shLib || pipeline->shouldFailOnPipelineCompileRequired()) {
++		if (pShaderFeedback) { mvkEnableFlags(pShaderFeedback->flags, VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT); }
++		return shLib;
++	}
++	_compilingShaders.insert(smKey);
++	lock.unlock();
++
++	SPIRVToMSLConversionResult conversionResult;
++	if (shaderModule->convert(pContext, conversionResult)) {
++		shLib = new MVKShaderLibrary(this, conversionResult);
++		if (pShaderFeedback) { pShaderFeedback->duration += mvkGetElapsedNanoseconds(startTime); }
++	}
++
++	lock.lock();
++	_compilingShaders.erase(smKey);
++	if (shLib) {
++		slCache->_shaderLibraries.emplace_back(*pContext, shLib);
++		markDirty();
++	}
++	_shaderCompiled.notify_all();
++	return shLib;
++}
++
+ MVKShaderLibrary* MVKPipelineCache::getShaderLibraryImpl(SPIRVToMSLConversionConfiguration* pContext,
+ 														 MVKShaderModule* shaderModule,
+ 														 MVKPipeline* pipeline,
+--- a/MoltenVK/MoltenVK/GPUObjects/MVKShaderModule.h
++++ b/MoltenVK/MoltenVK/GPUObjects/MVKShaderModule.h
+@@ -159,6 +159,7 @@
+ 	bool _maySpecializeWithMacro;
+ 	/** Can only be populated when _maySpecializeWithMacro is true */
+ 	std::map<std::vector<std::pair<uint32_t, MVKShaderMacroValue>>, MVKShaderLibrary *> _specializationVariants;
++	std::mutex _specializationVariantsLock;
+ };
+ 
+ 
+--- a/MoltenVK/MoltenVK/GPUObjects/MVKShaderModule.mm
++++ b/MoltenVK/MoltenVK/GPUObjects/MVKShaderModule.mm
+@@ -98,6 +98,7 @@
+ 		if (!spec_list.empty()) {
+ 			// Sort the specialization list before it is used as a key to index the variants
+ 			std::sort(spec_list.begin(), spec_list.end());
++			lock_guard<mutex> lock(_specializationVariantsLock);
+ 			auto entry = _specializationVariants.find(spec_list);
+ 			if (entry != _specializationVariants.end()) {
+ 				lib = entry->second->_mtlLibrary;

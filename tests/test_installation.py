@@ -990,6 +990,7 @@ install_directx_runtime"""
             ('"renderer"="gl"', '"renderer"="vulkan"'),
             ('"renderer"="gl"', '"renderer"=""'),
             ('"renderer"="gl"', '"renderer"="a \\"b\\" C:\\\\x"'),
+            ('"renderer"="gl"', '"renderer"="C:\\\\"'),
             ('ShowCrashDialog"=dword:00000000', 'ShowCrashDialog"=dword:00000001'),
         ):
             with self.subTest(new=new):
@@ -1011,6 +1012,12 @@ install_directx_runtime"""
             ("other type", registry.replace('"gl"', "dword:00000001"), everything[:1]),
             ("other type", registry.replace("dword:00000000", '"0"'), everything[1:2]),
             ("cut inside a value", registry.split('gl"')[0], everything[:2]),
+            (
+                "cut after an escaped quote",
+                registry.split('gl"')[0] + 'gl\\"',
+                everything[:2],
+            ),
+            ("ends in an escaped quote", registry.replace('"gl"', '"gl\\"'), everything[:1]),
             (
                 "cut before a key",
                 registry.split("[Software\\\\Wine\\\\Direct3D]")[0],

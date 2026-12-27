@@ -115,7 +115,7 @@ connect_reg_present() {
   REG_SECTION="[${key}]" REG_NAME="\"$2\"=" REG_KIND="${3:-REG_SZ}" awk '
     BEGIN {
       section = tolower(ENVIRON["REG_SECTION"]); name = tolower(ENVIRON["REG_NAME"])
-      data = ENVIRON["REG_KIND"] == "REG_DWORD" ? "^dword:[0-9a-f]+$" : "^\".*\"$"
+      data = ENVIRON["REG_KIND"] == "REG_DWORD" ? "^dword:[0-9a-f]+$" : "^\"([^\"\\\\]|\\\\.)*\"$"
     }
     index($0, "[") == 1 { inside = (tolower(substr($0, 1, length(section))) == section) }
     inside && tolower(substr($0, 1, length(name))) == name { found = (substr($0, length(name) + 1) ~ data) }

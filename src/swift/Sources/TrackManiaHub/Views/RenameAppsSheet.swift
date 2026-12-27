@@ -1,9 +1,5 @@
 import SwiftUI
 
-extension HubAppNames: Identifiable {
-    var id: String { name }
-}
-
 /// The text of the rename sheet and what its buttons may do. Swift only trims; the backend validates.
 struct RenameAppsDraft: Equatable {
     let current: String

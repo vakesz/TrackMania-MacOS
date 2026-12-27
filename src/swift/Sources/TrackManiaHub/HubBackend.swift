@@ -14,23 +14,6 @@ struct HubCommandResult: Sendable {
     }
 }
 
-private final class HubOutputCollector: @unchecked Sendable {
-    private let lock = NSLock()
-    private var data = Data()
-
-    func append(_ chunk: Data) {
-        lock.lock()
-        data.append(chunk)
-        lock.unlock()
-    }
-
-    func value() -> Data {
-        lock.lock()
-        defer { lock.unlock() }
-        return data
-    }
-}
-
 /// Lets callers cancel a running command from any thread. Commands run in their own session,
 /// so cancelling signals the whole process group: SIGTERM first, SIGKILL after a grace period.
 final class HubCommandHandle: @unchecked Sendable {
@@ -134,6 +117,15 @@ enum HubBackendError: LocalizedError {
 /// What `hub clean` can delete.
 enum HubCleanKind: String, Sendable {
     case downloads, runtimes, logs
+
+    /// The button that starts the clean, also named when it has finished.
+    var label: String {
+        switch self {
+        case .downloads: String(localized: "Clear Downloads")
+        case .runtimes: String(localized: "Remove Old Runtimes")
+        case .logs: String(localized: "Clear Logs")
+        }
+    }
 }
 
 final class HubBackend: Sendable {
@@ -171,8 +163,7 @@ final class HubBackend: Sendable {
 
     static func runArguments(titleID: String, actionID: String, source: URL? = nil,
                              runtime: RuntimeSource? = nil, includeSaves: Bool = false,
-                             windowSize: String? = nil, audio: Bool? = nil, x87: Bool? = nil,
-                             resolution: String? = nil, frameRate: String? = nil,
+                             defaults: GameDefaultsChanges = .init(),
                              appName: String? = nil, resetAppName: Bool = false,
                              trackPack: Bool? = nil, openplanet: Bool? = nil) -> [String] {
         var arguments = ["hub", "run", titleID, actionID]
@@ -185,8 +176,7 @@ final class HubBackend: Sendable {
         if includeSaves {
             arguments.append("--include-saves")
         }
-        arguments += launchArguments(windowSize: windowSize, audio: audio, x87: x87,
-                                     resolution: resolution, frameRate: frameRate)
+        arguments += launchArguments(defaults)
         if let appName {
             // One argument, so a name that starts with "-" cannot be read as an option.
             arguments.append("--app-name=\(appName)")
@@ -204,14 +194,13 @@ final class HubBackend: Sendable {
     }
 
     /// The set-defaults flags for the values given; the backend checks them.
-    static func launchArguments(windowSize: String?, audio: Bool?, x87: Bool?, resolution: String?,
-                                frameRate: String?) -> [String] {
+    static func launchArguments(_ defaults: GameDefaultsChanges) -> [String] {
         var arguments: [String] = []
-        if let windowSize { arguments += ["--window-size", windowSize] }
-        if let audio { arguments += ["--audio", audio ? "on" : "off"] }
-        if let x87 { arguments += ["--x87", x87 ? "on" : "off"] }
-        if let resolution { arguments += ["--resolution", resolution] }
-        if let frameRate { arguments += ["--frame-rate", frameRate] }
+        if let windowSize = defaults.windowSize { arguments += ["--window-size", windowSize] }
+        if let audio = defaults.audio { arguments += ["--audio", audio ? "on" : "off"] }
+        if let x87 = defaults.x87 { arguments += ["--x87", x87 ? "on" : "off"] }
+        if let resolution = defaults.resolution { arguments += ["--resolution", resolution] }
+        if let frameRate = defaults.frameRate { arguments += ["--frame-rate", frameRate] }
         return arguments
     }
 
@@ -219,7 +208,6 @@ final class HubBackend: Sendable {
         // Snapshot output is JSON on stdout; stray stderr must not corrupt it.
         let result = try await run(arguments: ["hub", "snapshot"], handle: HubCommandHandle(),
                                    separateStderr: true, onOutput: { _ in })
-        guard result.status == 0 else { throw HubBackendError.commandFailed(result) }
         return try Self.decodeSnapshot(Data(result.output.utf8))
     }
 
@@ -238,36 +226,28 @@ final class HubBackend: Sendable {
 
     func run(titleID: String, actionID: String, source: URL? = nil,
              runtime: RuntimeSource? = nil, includeSaves: Bool = false,
-             windowSize: String? = nil, audio: Bool? = nil, x87: Bool? = nil,
-             resolution: String? = nil, frameRate: String? = nil,
+             defaults: GameDefaultsChanges = .init(),
              appName: String? = nil, resetAppName: Bool = false, trackPack: Bool? = nil,
              openplanet: Bool? = nil,
              handle: HubCommandHandle = HubCommandHandle(),
              onOutput: @escaping @Sendable (String) -> Void = { _ in }) async throws -> HubCommandResult {
-        let result = try await run(
+        try await run(
             arguments: Self.runArguments(titleID: titleID, actionID: actionID, source: source,
                                          runtime: runtime, includeSaves: includeSaves,
-                                         windowSize: windowSize, audio: audio, x87: x87,
-                                         resolution: resolution, frameRate: frameRate,
+                                         defaults: defaults,
                                          appName: appName, resetAppName: resetAppName,
                                          trackPack: trackPack, openplanet: openplanet),
             handle: handle, onOutput: onOutput)
-        guard result.status == 0 else { throw HubBackendError.commandFailed(result) }
-        return result
     }
 
     func clean(_ kind: HubCleanKind, handle: HubCommandHandle = HubCommandHandle(),
                onOutput: @escaping @Sendable (String) -> Void = { _ in }) async throws -> HubCommandResult {
-        let result = try await run(arguments: Self.cleanArguments(kind), handle: handle, onOutput: onOutput)
-        guard result.status == 0 else { throw HubBackendError.commandFailed(result) }
-        return result
+        try await run(arguments: Self.cleanArguments(kind), handle: handle, onOutput: onOutput)
     }
 
     func migrate(handle: HubCommandHandle = HubCommandHandle(),
                  onOutput: @escaping @Sendable (String) -> Void = { _ in }) async throws -> HubCommandResult {
-        let result = try await run(arguments: Self.migrateArguments, handle: handle, onOutput: onOutput)
-        guard result.status == 0 else { throw HubBackendError.commandFailed(result) }
-        return result
+        try await run(arguments: Self.migrateArguments, handle: handle, onOutput: onOutput)
     }
 
     private func run(arguments: [String], handle: HubCommandHandle, separateStderr: Bool = false,
@@ -282,6 +262,7 @@ final class HubBackend: Sendable {
             handle.cancel()
         }
         if result.cancelled { throw HubBackendError.cancelled }
+        guard result.status == 0 else { throw HubBackendError.commandFailed(result) }
         return result
     }
 
@@ -347,7 +328,7 @@ final class HubBackend: Sendable {
             exit.set(raw)
         }
 
-        let collector = HubOutputCollector()
+        var output = Data()
         var buffer = [UInt8](repeating: 0, count: 16 * 1024)
         readLoop: while true {
             let exited = exit.snapshot
@@ -366,7 +347,7 @@ final class HubBackend: Sendable {
             }
             if count == 0 { break readLoop }
             let chunk = Data(buffer[0..<count])
-            collector.append(chunk)
+            output.append(chunk)
             // Lossy on purpose: a chunk can end inside a multi-byte character, and the
             // failable initializer would drop the whole chunk.
             // swiftlint:disable:next optional_data_string_conversion
@@ -384,7 +365,7 @@ final class HubBackend: Sendable {
             .map { String(decoding: $0, as: UTF8.self) } ?? ""
         return HubCommandResult(status: status,
                                 // swiftlint:disable:next optional_data_string_conversion
-                                output: String(decoding: collector.value(), as: UTF8.self),
+                                output: String(decoding: output, as: UTF8.self),
                                 stderr: errorText,
                                 cancelled: handle.isCancelled && status != 0)
     }

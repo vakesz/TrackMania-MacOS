@@ -7,28 +7,22 @@ import Foundation
 struct HubStorageEntry: Decodable, Equatable {
     /// Display name: a download's label or a runtime's version.
     let name: String
-    let path: String
     /// Nil when the backend could not measure it.
-    let bytes: Int64?
+    var bytes: Int64?
+}
 
-    init(name: String, path: String, bytes: Int64? = nil) {
-        self.name = name
-        self.path = path
-        self.bytes = bytes
-    }
-
-    private enum CodingKeys: String, CodingKey { case label, version, path, bytes }
+extension HubStorageEntry {
+    private enum CodingKeys: String, CodingKey { case label, version, bytes }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        let label = (try? c.decodeIfPresent(String.self, forKey: .label)) ?? nil
-        let version = (try? c.decodeIfPresent(String.self, forKey: .version)) ?? nil
+        let label = try? c.decodeIfPresent(String.self, forKey: .label)
+        let version = try? c.decodeIfPresent(String.self, forKey: .version)
         guard let name = label ?? version else {
             throw DecodingError.keyNotFound(
                 CodingKeys.label, .init(codingPath: c.codingPath, debugDescription: "no label or version"))
         }
         self.name = name
-        path = (try? c.decodeIfPresent(String.self, forKey: .path)) ?? ""
         bytes = (try? c.decodeIfPresent(Int64.self, forKey: .bytes)) ?? nil
     }
 }
@@ -37,44 +31,21 @@ struct HubStorageDownloads: Decodable, Equatable {
     let bytes: Int64?
     let items: [HubStorageEntry]
 
-    init(bytes: Int64? = nil, items: [HubStorageEntry] = []) {
-        self.bytes = bytes
-        self.items = items
-    }
-
     private enum CodingKeys: String, CodingKey { case bytes, items }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        bytes = (try? c.decodeIfPresent(Int64.self, forKey: .bytes)) ?? nil
+        bytes = try? c.decodeIfPresent(Int64.self, forKey: .bytes)
         items = c.lossyArray(HubStorageEntry.self, forKey: .items)
     }
 }
 
 struct HubStorageRuntimes: Decodable, Equatable {
-    let current: String
+    var current = ""
     /// Only the runtimes that can be removed.
-    let items: [HubStorageEntry]
-    let inUse: [String]
+    var items: [HubStorageEntry] = []
     /// Why nothing can be removed right now.
-    let blocked: String?
-
-    init(current: String = "", items: [HubStorageEntry] = [], inUse: [String] = [], blocked: String? = nil) {
-        self.current = current
-        self.items = items
-        self.inUse = inUse
-        self.blocked = blocked
-    }
-
-    private enum CodingKeys: String, CodingKey { case current, items, inUse, blocked }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        current = (try? c.decodeIfPresent(String.self, forKey: .current)) ?? ""
-        items = c.lossyArray(HubStorageEntry.self, forKey: .items)
-        inUse = ((try? c.decodeIfPresent([String].self, forKey: .inUse)) ?? nil) ?? []
-        blocked = (try? c.decodeIfPresent(String.self, forKey: .blocked)) ?? nil
-    }
+    var blocked: String?
 
     /// Removing is offered only when something can go and nothing blocks it.
     var canRemove: Bool { !items.isEmpty && blocked == nil }
@@ -86,53 +57,45 @@ struct HubStorageRuntimes: Decodable, Equatable {
     }
 }
 
-struct HubStorageLogs: Decodable, Equatable {
-    let bytes: Int64?
-    let path: String
-
-    init(bytes: Int64? = nil, path: String = "") {
-        self.bytes = bytes
-        self.path = path
-    }
-
-    private enum CodingKeys: String, CodingKey { case bytes, path }
+extension HubStorageRuntimes {
+    private enum CodingKeys: String, CodingKey { case current, items, blocked }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        bytes = (try? c.decodeIfPresent(Int64.self, forKey: .bytes)) ?? nil
-        path = (try? c.decodeIfPresent(String.self, forKey: .path)) ?? ""
+        current = (try? c.decodeIfPresent(String.self, forKey: .current)) ?? ""
+        items = c.lossyArray(HubStorageEntry.self, forKey: .items)
+        blocked = try? c.decodeIfPresent(String.self, forKey: .blocked)
     }
+}
+
+struct HubStorageLogs: Decodable, Equatable {
+    var bytes: Int64?
 }
 
 /// Disk use the backend reports for the Storage settings. Every field is optional so a bad
 /// one costs only itself.
 struct HubStorage: Decodable, Equatable {
-    let downloads: HubStorageDownloads?
-    let runtimes: HubStorageRuntimes?
-    let logs: HubStorageLogs?
-    let error: String?
-
-    init(downloads: HubStorageDownloads? = nil, runtimes: HubStorageRuntimes? = nil, logs: HubStorageLogs? = nil, error: String? = nil) {
-        self.downloads = downloads
-        self.runtimes = runtimes
-        self.logs = logs
-        self.error = error
-    }
-
-    private enum CodingKeys: String, CodingKey { case downloads, runtimes, logs, error }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        downloads = (try? c.decodeIfPresent(HubStorageDownloads.self, forKey: .downloads)) ?? nil
-        runtimes = (try? c.decodeIfPresent(HubStorageRuntimes.self, forKey: .runtimes)) ?? nil
-        logs = (try? c.decodeIfPresent(HubStorageLogs.self, forKey: .logs)) ?? nil
-        error = (try? c.decodeIfPresent(String.self, forKey: .error)) ?? nil
-    }
+    var downloads: HubStorageDownloads?
+    var runtimes: HubStorageRuntimes?
+    var logs: HubStorageLogs?
+    var error: String?
 
     /// "Size unknown" for a size the backend could not measure.
     static func sizeText(_ bytes: Int64?) -> String {
         guard let bytes else { return String(localized: "Size unknown") }
         return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+}
+
+extension HubStorage {
+    private enum CodingKeys: String, CodingKey { case downloads, runtimes, logs, error }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        downloads = try? c.decodeIfPresent(HubStorageDownloads.self, forKey: .downloads)
+        runtimes = try? c.decodeIfPresent(HubStorageRuntimes.self, forKey: .runtimes)
+        logs = try? c.decodeIfPresent(HubStorageLogs.self, forKey: .logs)
+        error = try? c.decodeIfPresent(String.self, forKey: .error)
     }
 }
 
@@ -143,23 +106,14 @@ struct HubAppNames: Decodable, Equatable {
     let name: String
     /// The registry's base name, which Reset restores.
     let defaultName: String
-    let custom: Bool
-    let game: String
-    let editable: Bool
-    let reason: String?
+    var custom = false
+    var editable = true
+    var reason: String?
+}
 
-    init(name: String, defaultName: String, custom: Bool = false, game: String = "",
-         editable: Bool = true, reason: String? = nil) {
-        self.name = name
-        self.defaultName = defaultName
-        self.custom = custom
-        self.game = game
-        self.editable = editable
-        self.reason = reason
-    }
-
+extension HubAppNames {
     private enum CodingKeys: String, CodingKey {
-        case name, defaultName = "default", custom, game, editable, reason
+        case name, defaultName = "default", custom, editable, reason
     }
 
     /// Throws (so the title reports no names) when a name is unreadable; the rest is unaffected.
@@ -168,7 +122,6 @@ struct HubAppNames: Decodable, Equatable {
         name = try c.decode(String.self, forKey: .name)
         defaultName = try c.decode(String.self, forKey: .defaultName)
         custom = (try? c.decodeIfPresent(Bool.self, forKey: .custom)) ?? false
-        game = (try? c.decodeIfPresent(String.self, forKey: .game)) ?? ""
         editable = (try? c.decodeIfPresent(Bool.self, forKey: .editable)) ?? false
         reason = try? c.decodeIfPresent(String.self, forKey: .reason)
     }
@@ -184,76 +137,20 @@ struct HubLaunchOptions: Decodable, Equatable {
     static let frameRates = ["game", "display", "60", "unlimited"]
 
     /// "fullscreen" or "<W>x<H>".
-    let windowSize: String
-    let audio: Bool
-    let x87: Bool
-    let renderer: String
+    var windowSize = HubLaunchOptions.fullscreen
+    var audio = true
+    var x87 = true
+    var renderer = "d9vk"
     /// "game", "native" or "retina": the full-screen resolution preset.
-    let resolution: String
+    var resolution = HubLaunchOptions.gameSetting
     /// "game", "display", "60" or "unlimited": the frame rate preset.
-    let frameRate: String
-    let editable: Bool
-    let reason: String?
+    var frameRate = HubLaunchOptions.gameSetting
+    var editable = true
+    var reason: String?
     /// The backend can change this title's resolution (its settings file is one it understands).
-    let resolutionSupported: Bool
+    var resolutionSupported = true
     /// The installed apps apply the resolution and frame rate; older apps need an update first.
-    let presetsReady: Bool
-
-    init(windowSize: String = HubLaunchOptions.fullscreen, audio: Bool = true, x87: Bool = true,
-         renderer: String = "d9vk", resolution: String = HubLaunchOptions.gameSetting,
-         frameRate: String = HubLaunchOptions.gameSetting, editable: Bool = true, reason: String? = nil,
-         resolutionSupported: Bool = true, presetsReady: Bool = true) {
-        self.windowSize = windowSize
-        self.audio = audio
-        self.x87 = x87
-        self.renderer = renderer
-        self.resolution = resolution
-        self.frameRate = frameRate
-        self.editable = editable
-        self.reason = reason
-        self.resolutionSupported = resolutionSupported
-        self.presetsReady = presetsReady
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case windowSize, audio, x87, renderer, resolution, frameRate, editable, reason, resolutionSupported,
-             presetsReady
-    }
-
-    /// Throws (so the title reports no options) when a value the controls need is unreadable;
-    /// the rest of the snapshot is unaffected.
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        windowSize = try c.decode(String.self, forKey: .windowSize)
-        audio = try Self.onOff(c, .audio)
-        x87 = try Self.onOff(c, .x87)
-        renderer = (try? c.decodeIfPresent(String.self, forKey: .renderer)) ?? ""
-        resolution = try Self.choice(c, .resolution, Self.resolutions)
-        frameRate = try Self.choice(c, .frameRate, Self.frameRates)
-        editable = (try? c.decodeIfPresent(Bool.self, forKey: .editable)) ?? false
-        reason = (try? c.decodeIfPresent(String.self, forKey: .reason)) ?? nil
-        resolutionSupported = (try? c.decodeIfPresent(Bool.self, forKey: .resolutionSupported)) ?? false
-        presetsReady = (try? c.decodeIfPresent(Bool.self, forKey: .presetsReady)) ?? false
-    }
-
-    /// A preset value: "game" when the backend leaves it out, an error when it is not one of `allowed`.
-    private static func choice(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys,
-                               _ allowed: [String]) throws -> String {
-        guard let value = try c.decodeIfPresent(String.self, forKey: key) else { return gameSetting }
-        guard allowed.contains(value) else {
-            throw DecodingError.dataCorruptedError(forKey: key, in: c, debugDescription: "unknown preset")
-        }
-        return value
-    }
-
-    private static func onOff(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) throws -> Bool {
-        switch try c.decode(String.self, forKey: key) {
-        case "on": return true
-        case "off": return false
-        default:
-            throw DecodingError.dataCorruptedError(forKey: key, in: c, debugDescription: "expected on or off")
-        }
-    }
+    var presetsReady = true
 
     var isFullscreen: Bool { windowSize == Self.fullscreen }
 
@@ -275,6 +172,48 @@ struct HubLaunchOptions: Decodable, Equatable {
         guard parts.count == 2, let width = Int(parts[0]), let height = Int(parts[1]),
               width > 0, height > 0 else { return nil }
         return (width, height)
+    }
+}
+
+extension HubLaunchOptions {
+    private enum CodingKeys: String, CodingKey {
+        case windowSize, audio, x87, renderer, resolution, frameRate, editable, reason, resolutionSupported,
+             presetsReady
+    }
+
+    /// Throws (so the title reports no options) when a value the controls need is unreadable;
+    /// the rest of the snapshot is unaffected.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        windowSize = try c.decode(String.self, forKey: .windowSize)
+        audio = try Self.onOff(c, .audio)
+        x87 = try Self.onOff(c, .x87)
+        renderer = (try? c.decodeIfPresent(String.self, forKey: .renderer)) ?? ""
+        resolution = try Self.choice(c, .resolution, Self.resolutions)
+        frameRate = try Self.choice(c, .frameRate, Self.frameRates)
+        editable = (try? c.decodeIfPresent(Bool.self, forKey: .editable)) ?? false
+        reason = try? c.decodeIfPresent(String.self, forKey: .reason)
+        resolutionSupported = (try? c.decodeIfPresent(Bool.self, forKey: .resolutionSupported)) ?? false
+        presetsReady = (try? c.decodeIfPresent(Bool.self, forKey: .presetsReady)) ?? false
+    }
+
+    /// A preset value: "game" when the backend leaves it out, an error when it is not one of `allowed`.
+    private static func choice(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys,
+                               _ allowed: [String]) throws -> String {
+        guard let value = try c.decodeIfPresent(String.self, forKey: key) else { return gameSetting }
+        guard allowed.contains(value) else {
+            throw DecodingError.dataCorruptedError(forKey: key, in: c, debugDescription: "unknown preset")
+        }
+        return value
+    }
+
+    private static func onOff(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) throws -> Bool {
+        switch try c.decode(String.self, forKey: key) {
+        case "on": return true
+        case "off": return false
+        default:
+            throw DecodingError.dataCorruptedError(forKey: key, in: c, debugDescription: "expected on or off")
+        }
     }
 }
 

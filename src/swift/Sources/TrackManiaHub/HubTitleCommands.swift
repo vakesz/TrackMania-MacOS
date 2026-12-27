@@ -211,7 +211,7 @@ extension HubViewModel {
     /// The install sheet asks what the backend flagged (runtime, Openplanet) and shows the title's
     /// sign-in notice once per text.
     func needsInstallSheet(_ action: HubAction, for title: HubTitle) -> Bool {
-        title.needsRuntimeChoice(for: action) || action.openplanetChoice
+        action.runtimeChoice || action.openplanetChoice
             || InstallNotices.needsAcknowledgement(title, defaults: defaults)
     }
 

@@ -15,7 +15,7 @@ struct MigrationView: View {
             } description: {
                 VStack(spacing: 8) {
                     Text(reason)
-                    Text(footer)
+                    Text(Self.footer(for: migration))
                         .foregroundStyle(.secondary)
                 }
             } actions: {
@@ -24,8 +24,6 @@ struct MigrationView: View {
             }
         }
     }
-
-    private var footer: String { Self.footer(for: migration) }
 
     /// Before anything moved, the old apps still find every file; after an interrupted
     /// move they may not, so the hub must finish it first.

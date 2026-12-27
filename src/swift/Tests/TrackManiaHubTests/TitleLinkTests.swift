@@ -2,11 +2,6 @@ import XCTest
 @testable import TrackManiaHub
 
 final class TitleLinkTests: XCTestCase {
-    private func title(_ json: String) throws -> HubTitle {
-        let data = Data(#"{"schema":3,"titles":[\#(json)]}"#.utf8)
-        return try XCTUnwrap(HubBackend.decodeSnapshot(data).titles.first)
-    }
-
     func testDecodesLinkAndOpensOnlyHttps() throws {
         let linked = try title(#"{"id":"x","link":{"label":"Port","url":"https://example.test/port"}}"#)
         XCTAssertEqual(linked.link, HubLink(label: "Port", url: "https://example.test/port"))
@@ -20,12 +15,11 @@ final class TitleLinkTests: XCTestCase {
     }
 
     func testContributionNoteFollowsStatusOnly() {
-        let statuses: [TitleStatus] = [.supported, .provisional, .unsupported, .unknown("beta"), .unknown("")]
+        let statuses: [TitleStatus] = [.supported, .provisional, .unsupported, .unknown]
         let notes = statuses.map { HubTitle(id: "tmnf", name: "X", status: $0).contributionNote }
         XCTAssertNil(notes[0])
         XCTAssertNil(notes[1])
         XCTAssertNotNil(notes[2])
         XCTAssertEqual(notes[2], notes[3])
-        XCTAssertEqual(notes[2], notes[4])
     }
 }

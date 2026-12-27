@@ -62,8 +62,7 @@ final class RenameAppsTests: XCTestCase {
               {"id":"d","name":"D","appNames":{"name":5}}]}
             """.utf8))
         XCTAssertEqual(snapshot.titles[0].appNames, HubAppNames(
-            name: "TMU", defaultName: "TrackMania United Forever", custom: true,
-            game: "TMU.app"))
+            name: "TMU", defaultName: "TrackMania United Forever", custom: true))
         XCTAssertNil(snapshot.titles[1].appNames)
         XCTAssertNil(snapshot.titles[2].appNames)
         XCTAssertNil(snapshot.titles[3].appNames)

@@ -20,7 +20,6 @@ final class HubSnapshotFixtureTests: XCTestCase {
         XCTAssertEqual(snapshot.titles.count, entries.count)
         XCTAssertNotNil(snapshot.migration)
         XCTAssertNotNil(snapshot.storage)
-        XCTAssertNotNil(snapshot.controllers)
         XCTAssertEqual(snapshot.controllers?.devices.count, 1)
         XCTAssertNotNil(snapshot.hubVersion)
         XCTAssertNotNil(snapshot.error)
@@ -40,7 +39,6 @@ final class HubSnapshotFixtureTests: XCTestCase {
         XCTAssertNotNil(installed.appNames)
         let install = try XCTUnwrap(installed.actions.first { $0.id == "install" })
         XCTAssertTrue(install.runtimeChoice)
-        XCTAssertTrue(installed.needsRuntimeChoice(for: install))
 
         let sunrise = try XCTUnwrap(titles["tm-sunrise-extreme"])
         XCTAssertNotNil(sunrise.trackPack)

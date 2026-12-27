@@ -137,7 +137,7 @@ and `null` for the other live fields.
 - `status`, `releaseDate`, `notes`, `link`, `cdKeyHelp`, `installerNote`,
   `requiresSerial`, `sourceSize`, `trackPack`, `includes`: described in
   [Titles](#titles) and at the top of this page.
-- `engine`: the registry's engine name, shown on the title's page.
+- `engine`: the registry's engine name; the hub does not show it.
 - `kind`: the installer kind: `online`, `online-retail`, `online-trial`,
   `steam-copy`, `disk-image`, `archive` or `ubisoft-connect`.
 - `launcher`: `{"label"}` once the Game app is ready, else `null`. `label` names the

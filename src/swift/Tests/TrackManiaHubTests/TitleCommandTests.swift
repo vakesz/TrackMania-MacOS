@@ -10,12 +10,6 @@ final class TitleCommandTests: XCTestCase {
     private let apps = HubApps(game: "/Apps/Game.app")
     private let launcher = HubLauncher(label: "Open Launcher")
 
-    private func model() throws -> HubViewModel {
-        let defaults = try temporaryDefaults()
-        return HubViewModel(backend: HubBackend(launcherURL: URL(fileURLWithPath: "/nonexistent")),
-                            defaults: defaults)
-    }
-
     private func playable(sessionActive: Bool = false, error: String? = nil) -> HubTitle {
         HubTitle(id: "t", name: "T", launcher: launcher, error: error, locations: HubLocations(gameDir: "/g"),
                  sessionActive: sessionActive,
@@ -64,8 +58,6 @@ final class TitleCommandTests: XCTestCase {
         XCTAssertEqual(keyless.launcherCommand, .registerKey)
         // Without a launcher (the Game app is missing) there is nothing to register the key in.
         XCTAssertNil(HubTitle(id: "t", name: "T", requiresSerial: true, state: state).launcherCommand)
-        XCTAssertEqual(TitleCommand.registerKey.label, HubUIText.registerKeyButton)
-        XCTAssertEqual(TitleCommand.openLauncher.label, "Open Launcher")
         XCTAssertFalse(HubViewModel.isEnabled(.play, for: keyless, busy: false, pendingOpens: []))
         XCTAssertEqual(HubViewModel.help(.play, for: keyless), HubUIText.cdKeyRequired)
     }
@@ -130,7 +122,7 @@ final class TitleCommandTests: XCTestCase {
     }
 
     func testUninstallAsksFirst() throws {
-        let model = try model()
+        let model = try hubModel()
         let title = playable()
         model.perform(.action(uninstall), for: title)
         XCTAssertEqual(model.pendingRequest, .uninstall(uninstall, title))
@@ -142,7 +134,7 @@ final class TitleCommandTests: XCTestCase {
     }
 
     func testInstallWithoutRuntimeAsksHowToGetIt() throws {
-        let model = try model()
+        let model = try hubModel()
         // The backend flags the install actions that need a runtime first.
         let install = HubAction(id: "install", label: "Install", primary: true, kind: .install, runtimeChoice: true)
         let title = HubTitle(id: "t", name: "T", actions: [install])
@@ -157,7 +149,7 @@ final class TitleCommandTests: XCTestCase {
     }
 
     func testOtherActionsRunAtOnce() throws {
-        let model = try model()
+        let model = try hubModel()
         let title = playable()
         model.perform(.action(verify), for: title)
         XCTAssertNil(model.pendingRequest)
@@ -166,7 +158,7 @@ final class TitleCommandTests: XCTestCase {
     }
 
     func testRenameAppsOpensTheSheetForThatTitle() throws {
-        let model = try model()
+        let model = try hubModel()
         let title = playable()
         model.perform(.renameApps, for: title)
         XCTAssertEqual(model.pendingRequest, .renameApps(title, names))
@@ -177,7 +169,7 @@ final class TitleCommandTests: XCTestCase {
     }
 
     func testSelectedTitleIsNilWhileFilesMove() throws {
-        let model = try model()
+        let model = try hubModel()
         XCTAssertNil(model.selectedTitle)
         model.apply(HubSnapshot(schema: 1, titles: [playable()], error: nil))
         XCTAssertEqual(model.selectedTitle?.id, "t")
@@ -187,7 +179,7 @@ final class TitleCommandTests: XCTestCase {
     }
 
     func testSelectedTitleFallsBackLikeTheDetailPage() throws {
-        let model = try model()
+        let model = try hubModel()
         model.apply(HubSnapshot(schema: 1, titles: [playable()], error: nil))
         model.selectedTitleID = "gone"
         XCTAssertEqual(model.selectedTitle?.id, "t")

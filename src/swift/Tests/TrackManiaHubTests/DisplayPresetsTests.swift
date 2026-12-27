@@ -5,10 +5,6 @@ import XCTest
 /// the set-defaults arguments, the Settings rules and the title page summary.
 @MainActor
 final class DisplayPresetsTests: XCTestCase {
-    private func decode(_ json: String) throws -> HubSnapshot {
-        try JSONDecoder().decode(HubSnapshot.self, from: Data(json.utf8))
-    }
-
     func testDecodesThePresetsAndTheirDefaults() throws {
         let snapshot = try decode("""
         {"schema":3,"titles":[
@@ -38,7 +34,7 @@ final class DisplayPresetsTests: XCTestCase {
         "productId":2835,"transport":"Bluetooth"},{"vendorId":1},"pad"],"error":null}}
         """)
         XCTAssertEqual(listed.controllers,
-                       HubControllers(devices: [HubController(name: "Xbox Wireless Controller", transport: "Bluetooth")]))
+                       HubControllers(devices: [HubController(name: "Xbox Wireless Controller")]))
         let failed = try decode(#"{"schema":3,"titles":[],"controllers":{"devices":[],"error":"no ioreg"}}"#)
         XCTAssertEqual(failed.controllers?.error, "no ioreg")
         XCTAssertNil(try decode(#"{"schema":3,"titles":[]}"#).controllers)
@@ -46,11 +42,11 @@ final class DisplayPresetsTests: XCTestCase {
     }
 
     func testSetDefaultsArguments() {
-        XCTAssertEqual(HubBackend.runArguments(titleID: "tmnf", actionID: "set-defaults", resolution: "native",
-                                               frameRate: "display"),
+        XCTAssertEqual(HubBackend.runArguments(titleID: "tmnf", actionID: "set-defaults",
+                                               defaults: .init(resolution: "native", frameRate: "display")),
                        ["hub", "run", "tmnf", "set-defaults", "--resolution", "native", "--frame-rate", "display"])
-        XCTAssertEqual(HubBackend.runArguments(titleID: "tmnf", actionID: "set-defaults", audio: false,
-                                               frameRate: "unlimited"),
+        XCTAssertEqual(HubBackend.runArguments(titleID: "tmnf", actionID: "set-defaults",
+                                               defaults: .init(audio: false, frameRate: "unlimited")),
                        ["hub", "run", "tmnf", "set-defaults", "--audio", "off", "--frame-rate", "unlimited"])
     }
 
@@ -94,7 +90,7 @@ final class DisplayPresetsTests: XCTestCase {
     }
 
     func testControllersRowPrefersWhatTheGameCanUse() {
-        let pad = HubController(name: "Xbox Wireless Controller", transport: "Bluetooth")
+        let pad = HubController(name: "Xbox Wireless Controller")
         let game = HubControllers(devices: [pad])
         XCTAssertEqual(GameSettingsCard.controllers(["Xbox Wireless Controller"], game: game),
                        "Xbox Wireless Controller")
@@ -104,6 +100,7 @@ final class DisplayPresetsTests: XCTestCase {
         XCTAssertEqual(GameSettingsCard.controllersNote(["MFi Pad"], game: none),
                        "macOS sees a controller that Wine cannot pass to the game.")
         XCTAssertEqual(GameSettingsCard.controllers([], game: none), "None connected")
+        XCTAssertEqual(GameSettingsCard.controllers([]), "None connected")
         let failed = HubControllers(devices: [], error: "no ioreg")
         XCTAssertEqual(GameSettingsCard.controllers(["MFi Pad"], game: failed), "MFi Pad")
         XCTAssertNil(GameSettingsCard.controllersNote(["MFi Pad"], game: failed))

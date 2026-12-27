@@ -10,12 +10,6 @@ final class InstallSheetTests: XCTestCase {
                                            kind: .install, openplanetChoice: true)
     private let plain = HubAction(id: "install", label: "Install", primary: true, kind: .install)
 
-    private func model() throws -> HubViewModel {
-        let defaults = try temporaryDefaults()
-        return HubViewModel(backend: HubBackend(launcherURL: URL(fileURLWithPath: "/nonexistent")),
-                            defaults: defaults)
-    }
-
     private func title(_ action: HubAction, notice: HubInstallNotice? = nil,
                        openplanet: HubOpenplanet? = HubOpenplanet(enabled: true)) -> HubTitle {
         HubTitle(id: "t", name: "Trackmania (2020)", installNotice: notice, openplanet: openplanet, actions: [action])
@@ -27,13 +21,10 @@ final class InstallSheetTests: XCTestCase {
         XCTAssertEqual(HubBackend.runArguments(titleID: "t", actionID: "install", openplanet: true).suffix(2),
                        ["--openplanet", "on"])
         XCTAssertFalse(HubBackend.runArguments(titleID: "t", actionID: "install").contains("--openplanet"))
-        XCTAssertEqual(HubViewModel.echoedFlags(runtime: .download, includeSaves: false, appName: nil,
-                                                resetAppName: false, trackPack: nil, openplanet: true),
-                       " --runtime download --openplanet on")
     }
 
     func testSheetAppearsForAnyChoiceOrDueNotice() throws {
-        let model = try model()
+        let model = try hubModel()
         XCTAssertTrue(model.needsInstallSheet(both, for: title(both)))
         XCTAssertTrue(model.needsInstallSheet(openplanetOnly, for: title(openplanetOnly)))
         XCTAssertTrue(model.needsInstallSheet(plain, for: title(plain, notice: notice)))
@@ -57,7 +48,7 @@ final class InstallSheetTests: XCTestCase {
     }
 
     func testCancelStartsNothingAndRemembersNothing() throws {
-        let model = try model()
+        let model = try hubModel()
         let title = title(both, notice: notice)
         model.request(both, for: title)
         XCTAssertEqual(model.pendingRequest, .install(both, title))
@@ -68,7 +59,7 @@ final class InstallSheetTests: XCTestCase {
     }
 
     func testInstallRunsAndAcknowledgesTheNoticeOncePerText() throws {
-        let model = try model()
+        let model = try hubModel()
         let title = title(plain, notice: notice)
         model.request(plain, for: title)
         model.resolveInstall(InstallChoices(runtime: nil, openplanet: true), action: plain, title: title)

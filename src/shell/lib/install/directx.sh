@@ -29,11 +29,9 @@ install_directx_runtime() (
   # needs the native components; treat .NET as unavailable for this setup.
   WINEDLLOVERRIDES='mscoree=' run_wine "${extract_dir}/DXSETUP.exe" /silent
 
-  # Refresh Wine's own prefix files and registrations. This does not restore
-  # DLLs DXSETUP replaced: wineboot never overwrites files that are not Wine's,
-  # so repair_runtime_dlls below copies the d3dx9 compilers back explicitly.
-  WINEDLLOVERRIDES='mscoree,mshtml=' run_wine wineboot --update
-
+  # Copy Wine's d3dx9 compilers back over the native ones. `wineboot --update`
+  # cannot: it never overwrites files that are not Wine's, and right after
+  # initialize_prefix it has nothing else to refresh.
   repair_runtime_dlls
 
   printf '%s\n' "$DIRECTX_SHA256" >"$DIRECTX_MARKER"

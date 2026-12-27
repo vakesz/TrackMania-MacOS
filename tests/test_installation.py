@@ -882,17 +882,14 @@ install_directx_runtime"""
         result = self.shell(self.FRESH_DIRECTX)
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = self.fresh_directx_calls()
-        self.assertEqual(
-            [call[0] for call in calls], ["download", "bsdtar", "run_wine", "run_wine"]
-        )
+        self.assertEqual([call[0] for call in calls], ["download", "bsdtar", "run_wine"])
         pins = json.loads((ROOT / "config/pins.json").read_text())
         self.assertEqual(calls[0][1], pins["directx_url"])
         self.assertEqual(calls[0][3], pins["directx_sha256"])
-        setup, boot = calls[2], calls[3]
+        setup = calls[2]
         self.assertTrue(setup[2].startswith(str(self.home / "cache/directx-extract.")), setup)
         self.assertTrue(setup[2].endswith("/DXSETUP.exe /silent"), setup)
         self.assertEqual(setup[1], "mscoree=")
-        self.assertEqual(boot[1:], ["mscoree,mshtml=", "wineboot --update"])
         self.assertEqual(marker.read_text(), pins["directx_sha256"] + "\n")
         # Wine's own d3dx9 replaces whatever DXSETUP left behind.
         for arch, directory in (("i386", "syswow64"), ("x86_64", "system32")):

@@ -13,7 +13,7 @@ from trackmania_mac.guard import operation_guard as guard
 from trackmania_mac.hub import registry
 from trackmania_mac.install import version as project_version
 from hang_guard import SUBPROCESS_TIMEOUT
-from helpers import wait_for
+from helpers import scratch_checkout, wait_for
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,11 +24,7 @@ class AppInstallTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory(prefix="trackmania-mac-app-", dir="/private/tmp")
         self.addCleanup(temporary.cleanup)
         self.home = Path(temporary.name)
-        self.project = self.home / "current project"
-        self.project.mkdir()
-        for name in ("src", "config"):
-            shutil.copytree(ROOT / name, self.project / name)
-        shutil.copy2(ROOT / "pyproject.toml", self.project / "pyproject.toml")
+        self.project = scratch_checkout(self.home / "current project")
         tools = self.home / "tools"
         tools.mkdir()
         (tools / "python3").symlink_to(sys.executable)
@@ -449,11 +445,7 @@ class AppRenameTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory(prefix="trackmania-mac-rename-", dir="/private/tmp")
         self.addCleanup(temporary.cleanup)
         self.home = Path(temporary.name).resolve()
-        self.project = self.home / "project"
-        self.project.mkdir()
-        for name in ("src", "config"):
-            shutil.copytree(ROOT / name, self.project / name)
-        shutil.copy2(ROOT / "pyproject.toml", self.project / "pyproject.toml")
+        self.project = scratch_checkout(self.home / "project")
         tools = self.home / "tools"
         tools.mkdir()
         (tools / "python3").symlink_to(sys.executable)

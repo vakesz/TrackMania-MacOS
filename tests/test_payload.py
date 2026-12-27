@@ -108,12 +108,13 @@ class BuildRevisionRecord(unittest.TestCase):
         (self.project / "pyproject.toml").write_text('[project]\nversion = "9.9.9"\n')
         self.assertEqual(self.stage(name="dirty").read_text(), revision + "\ndirty\n")
 
-    def test_game_settings_are_staged_for_settings_seeding(self):
-        # install seeds title settings (game_profile, system_config) from it.
+    def test_pins_and_game_settings_are_staged(self):
+        # install seeds title settings (game_profile, system_config) from game-settings.json.
         self.commit()
-        staged = self.stage().parent / "game-settings.json"
-        source = self.project / "config/game-settings.json"
-        self.assertEqual(staged.read_bytes(), source.read_bytes())
+        staged = self.stage().parent
+        for name in ("pins.json", "game-settings.json"):
+            source = self.project / "config" / name
+            self.assertEqual((staged / name).read_bytes(), source.read_bytes(), name)
 
     def test_pinned_roots_are_staged_for_installer_checks(self):
         # install/authenticode.py finds its root under config/trust in launchers and the hub.

@@ -1,24 +1,20 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
+
+from trackmania_mac.guard.managed_paths import save_dir_names
+from trackmania_mac.hub import paths as hub_paths
+from trackmania_mac.hub import registry
 from hang_guard import SUBPROCESS_TIMEOUT
 
 ROOT = Path(__file__).resolve().parents[1]
 TITLES = ROOT / "config/titles"
-
-
-def load_registry():
-    import sys
-
-    sys.path.insert(0, str(ROOT / "src/python"))
-    from trackmania_mac.hub import registry
-
-    return registry
 
 
 LAYERED_NAMES = (
@@ -61,7 +57,6 @@ def shell_exports():
     global _SHELL_EXPORTS
     if _SHELL_EXPORTS is not None:
         return _SHELL_EXPORTS
-    registry = load_registry()
     script = (
         'for t in "$@"; do ( if test -n "$t"; then export TRACKMANIA_MAC_TITLE="$t"; fi; '
         ". src/shell/lib/common.sh; "
@@ -118,7 +113,6 @@ def _without(data, *keys):
 class TitleRegistryTests(unittest.TestCase):
     def test_allTitle_json_valid(self):
         # The registry module is the only schema; this test does not restate it.
-        registry = load_registry()
         titles = registry.load_all(TITLES)
         self.assertEqual(
             sorted(title.id for title in titles),
@@ -143,7 +137,6 @@ class TitleRegistryTests(unittest.TestCase):
         )
 
     def test_titles_load_oldest_release_first(self):
-        registry = load_registry()
         titles = registry.load_all(TITLES)
         self.assertEqual(
             [title.id for title in titles],
@@ -151,13 +144,6 @@ class TitleRegistryTests(unittest.TestCase):
         )
 
     def test_registry_refuses_colliding_or_nested_roots_at_load_time(self):
-        import shutil
-        import sys
-        import tempfile
-
-        sys.path.insert(0, str(ROOT / "src/python"))
-        from trackmania_mac.hub import registry
-
         self.assertEqual(registry.subdir_conflicts(registry.load_all(TITLES)), {})
         for subdir in ("tmnf", "TMNF/Prefix/x", "tmnf/userdata/x", "tmnf/canyon"):
             with self.subTest(subdir=subdir), tempfile.TemporaryDirectory() as directory:
@@ -173,11 +159,6 @@ class TitleRegistryTests(unittest.TestCase):
                     registry.load_all(titles)
 
     def test_registry_refuses_ids_that_differ_only_in_case(self):
-        import sys
-
-        sys.path.insert(0, str(ROOT / "src/python"))
-        from trackmania_mac.hub import registry
-
         titles = registry.load_all(TITLES)
         twin = titles[0]._replace(id=titles[0].id.upper(), legacy_prefix_subdir=None)
         conflicts = registry.subdir_conflicts([*titles, twin])
@@ -186,11 +167,6 @@ class TitleRegistryTests(unittest.TestCase):
 
     def test_shell_and_python_read_the_same_release_pins(self):
         """config/pins.json is the only home: shell and Python must agree on it."""
-        import sys
-
-        sys.path.insert(0, str(ROOT / "src/python"))
-        from trackmania_mac.hub import registry
-
         pins = registry.pins()
         self.assertEqual(pins, json.loads((ROOT / "config/pins.json").read_text()))
         names = " ".join(f'"${key.upper()}"' for key in pins)
@@ -206,7 +182,7 @@ class TitleRegistryTests(unittest.TestCase):
 
     def test_modloader_layout_is_unchanged_and_defined_once(self):
         """The shell's ModLoader paths come from trackmania_mac.install.modloader, byte for byte."""
-        pins = load_registry().pins()
+        pins = registry.pins()
         result = run_common(
             'printf "%s\\n" "$TMLOADER_DIR" "$TMLOADER_EXE" "$TMCOMP_DLL" '
             '"$TMLOADER_GAME_EXE" "$TMLOADER_COREMOD_DLL" "$TMLOADER_SETTINGS" '
@@ -243,30 +219,6 @@ class TitleRegistryTests(unittest.TestCase):
             self.assertNotIn("database/TmForever", (ROOT / source).read_text(), source)
             self.assertNotIn('"database"', (ROOT / source).read_text(), source)
 
-    def test_staged_payload_contains_pins(self):
-        import tempfile
-
-        with tempfile.TemporaryDirectory() as directory:
-            result = subprocess.run(
-                [
-                    "/bin/bash",
-                    "-euc",
-                    ". src/shell/lib/common.sh; "
-                    ". src/shell/lib/apps/payload.sh; "
-                    f'stage_launcher_payload "$PWD" "{directory}/p"',
-                ],
-                cwd=ROOT,
-                text=True,
-                capture_output=True,
-                timeout=SUBPROCESS_TIMEOUT,
-                env={"PATH": "/usr/bin:/bin", "HOME": "/tmp"},
-            )
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(
-                (Path(directory) / "p/config/pins.json").read_text(),
-                (ROOT / "config/pins.json").read_text(),
-            )
-
     def test_a_custom_root_keeps_its_saves_beside_the_prefix(self):
         script = 'printf "%s\\n" "$TRACKMANIA_MAC_USERDATA"'
         for environment, expected in (
@@ -278,9 +230,6 @@ class TitleRegistryTests(unittest.TestCase):
                 self.assertEqual(result.stdout.strip(), expected)
 
     def test_shell_and_hub_agree_on_custom_app_names(self):
-        registry = load_registry()
-        from trackmania_mac.hub import paths as hub_paths
-
         script = 'printf "%s\\n" "$TRACKMANIA_MAC_APP"'
         with tempfile.TemporaryDirectory(dir="/private/tmp") as directory:
             home = Path(directory)
@@ -437,7 +386,6 @@ class TitleRegistryTests(unittest.TestCase):
         self.assertTrue(values["TRACKMANIA_MAC_ROOT"].endswith("/games/tmnf"))
 
     def test_layered_downloads_are_exported(self):
-        registry = load_registry()
         for title in registry.load_all(TITLES):
             with self.subTest(title=title.id):
                 values = shell_exports()[title.id]
@@ -475,7 +423,7 @@ class TitleRegistryTests(unittest.TestCase):
                 )
 
     def test_shell_components_match_python(self):
-        for title in load_registry().load_all(TITLES):
+        for title in registry.load_all(TITLES):
             with self.subTest(title=title.id):
                 self.assertEqual(tuple(shell_exports()[title.id]["components"]), title.components)
 
@@ -486,11 +434,6 @@ class TitleRegistryTests(unittest.TestCase):
 
     def test_save_dirs_are_declared_for_every_guarded_name(self):
         """managed_paths.save_dir_names() must stay a superset of the registry."""
-        import sys
-
-        sys.path.insert(0, str(ROOT / "src/python"))
-        from trackmania_mac.guard.managed_paths import save_dir_names
-
         guarded = set(save_dir_names())
         for path in sorted(TITLES.glob("*.json")):
             data = json.loads(path.read_text())
@@ -580,11 +523,6 @@ class TitleConditionalTests(unittest.TestCase):
 
 class RegistryValidationTests(unittest.TestCase):
     def setUp(self):
-        import sys
-
-        sys.path.insert(0, str(ROOT / "src/python"))
-        from trackmania_mac.hub import registry
-
         self.registry = registry
         self.data = json.loads((TITLES / "tmu.json").read_text())
 
@@ -1593,7 +1531,6 @@ class RegistryValidationTests(unittest.TestCase):
                 self.assertIn(component, pairs["TRACKMANIA_MAC_TITLE_COMPONENTS"].split())
 
     def test_every_game_exe_patch_file_exists(self):
-        registry = load_registry()
         for title in registry.load_all(TITLES):
             if title.game_exe_patch is not None:
                 with self.subTest(title=title.id):
@@ -1720,8 +1657,6 @@ class RegistryValidationTests(unittest.TestCase):
             self.validate(source_url="http://example.test/x.exe", source_sha256=None)
 
     def test_export_round_trips_hostile_but_valid_values(self):
-        import tempfile
-
         with tempfile.TemporaryDirectory() as directory:
             hostile = dict(
                 self.data,
@@ -1763,7 +1698,7 @@ class ConnectRegistryTests(unittest.TestCase):
     """Installer kind ubisoft-connect and the fields that go with it."""
 
     def setUp(self):
-        self.registry = load_registry()
+        self.registry = registry
         self.data = json.loads((TITLES / "tm-2020.json").read_text())
 
     def validate(self, data=None, **changes):

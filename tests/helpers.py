@@ -6,6 +6,7 @@ a fixed sleep, and give up only after hang_guard.SUBPROCESS_TIMEOUT.
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 import sys
 import time
@@ -16,6 +17,8 @@ from typing import Any
 
 from hang_guard import SUBPROCESS_TIMEOUT
 from trackmania_mac.install import system_config
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def wait_for(
@@ -60,6 +63,15 @@ def unrelated_sleeper(test_case: unittest.TestCase) -> subprocess.Popen:
 
     test_case.addCleanup(stop)
     return process
+
+
+def scratch_checkout(project: Path) -> Path:
+    """A copy of the checkout's code and configuration in the new folder PROJECT."""
+    project.mkdir()
+    for name in ("src", "config"):
+        shutil.copytree(ROOT / name, project / name)
+    shutil.copy2(ROOT / "pyproject.toml", project / "pyproject.toml")
+    return project
 
 
 # Synthetic stand-in for a registered key: the shape the launcher writes (23

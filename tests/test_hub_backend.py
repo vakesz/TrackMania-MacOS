@@ -1105,7 +1105,7 @@ class HubBackendTests(unittest.TestCase):
                     result = self.run_hub(*arguments, home=home)
                     self.assertNotEqual(result.returncode, 0)
                     self.assertTrue(result.stderr.strip())
-                    self.assertFalse((home / "Games").exists())
+                    self.assertFalse((home / "Library/TrackManiaMacOS/games").exists())
 
     def test_a_title_before_any_install(self):
         with tempfile.TemporaryDirectory() as directory:

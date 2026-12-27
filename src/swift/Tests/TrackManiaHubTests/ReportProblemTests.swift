@@ -82,6 +82,20 @@ final class ReportProblemTests: XCTestCase {
         XCTAssertNil(HubViewModel.failureHint(in: ""))
     }
 
+    func testFailureHintSearchesBytes() {
+        let signature = "Missing required runtime file"
+        // A combining mark or prepended sign joins the neighbouring grapheme; the signature is still there.
+        for output in [signature, signature + "\u{301}", "\u{600}" + signature, "e\u{301}🏎️\(signature)🏁"] {
+            XCTAssertNotNil(HubViewModel.failureHint(in: output), output.debugDescription)
+        }
+        let invalid = [0xFF, 0xC3] + Array(signature.utf8) + [0x80]
+        // swiftlint:disable:next optional_data_string_conversion
+        XCTAssertNotNil(HubViewModel.failureHint(in: String(decoding: invalid, as: UTF8.self)))
+        let long = String(repeating: "Extracting a file, please wait\n", count: 20_000)
+        XCTAssertNil(HubViewModel.failureHint(in: long + String(signature.dropLast())))
+        XCTAssertNotNil(HubViewModel.failureHint(in: long + signature))
+    }
+
     func testInstallLogNameMirrorsTheBackend() {
         XCTAssertEqual(HubViewModel.installLogName(titleID: "tmnf"), "install.log")
         XCTAssertEqual(HubViewModel.installLogName(titleID: "tmu"), "tmu-install.log")

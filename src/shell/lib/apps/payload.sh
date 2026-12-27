@@ -33,7 +33,8 @@ stage_launcher_payload() {
       "${project}/src/python/trackmania_mac/${module}/"*.py \
       "${destination}/src/python/trackmania_mac/${module}/"
   done
-  # Bytecode never ships: the launcher must run installed sources as-is.
+  # Bytecode is never copied: the launcher must run installed sources as-is. It
+  # only gets bytecode compiled from the copy (compile_payload_sources).
   find "${destination}/src" \( -name '__pycache__' -o -name '*.pyc' \) -prune -exec rm -rf {} +
   cp "${project}/config/dxvk.conf" "${project}/config/pins.json" "${project}/config/game-settings.json" \
     "${destination}/config/"
@@ -76,6 +77,22 @@ stage_launcher_payload() {
   if test -d "${project}/python"; then
     test -x "${project}/python/bin/python3" \
       || die "Bundled Python is invalid: ${project}/python/bin/python3"
-    cp -R "${project}/python" "${destination}/"
+    # An APFS clone is faster and shares the disk space. It keeps the source's
+    # modes where cp -R applies the umask, so only under the default one. Older
+    # macOS cp -c fails across volumes instead of copying: then cp -R.
+    { test "$(umask)" = 0022 && cp -cR "${project}/python" "${destination}/" 2>/dev/null; } \
+      || cp -R "${project}/python" "${destination}/"
   fi
+}
+
+# compile_payload_sources PAYLOAD MODE — compile PAYLOAD/src/python with the
+# payload's own Python, so a start does not compile the project's modules again
+# (both the app and the wrappers' Python run without writing bytecode). MODE is
+# the pyc invalidation mode: unchecked-hash inside a sealed app, checked-hash
+# where a source can still be edited, so that the edit is never ignored. The
+# files record paths relative to PAYLOAD. -I keeps the working folder and the
+# environment (PYTHONPYCACHEPREFIX among it) out of the compile.
+compile_payload_sources() {
+  "$1/python/bin/python3" -I -m compileall -q \
+    --invalidation-mode "$2" -s "$1" -p launcher "$1/src/python"
 }

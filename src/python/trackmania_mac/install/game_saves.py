@@ -82,8 +82,11 @@ def _matches(folder: Path, name: str) -> list[str]:
     except OSError:
         return []
     wanted = _fold(name)
-    found = sorted(child for child in children if _fold(child) == wanted)
-    return sorted(found, key=lambda child: child != name)
+    return _ordered([child for child in children if _fold(child) == wanted], name)
+
+
+def _ordered(found: typing.Iterable[str], name: str) -> list[str]:
+    return sorted(sorted(found), key=lambda child: child != name)
 
 
 def _spelled(folder: Path, name: str) -> str:
@@ -92,7 +95,12 @@ def _spelled(folder: Path, name: str) -> str:
     Refuses (Skipped) a name that several entries match in different cases:
     which one the game uses is unknown, so none is linked or moved.
     """
-    found = _matches(folder, name)
+    return _choose(folder, name, _matches(folder, name))
+
+
+def _choose(folder: Path, name: str, matches: typing.Iterable[str]) -> str:
+    """_spelled, for a caller that already has the entries of FOLDER matching NAME."""
+    found = _ordered(matches, name)
     if len(found) > 1:
         raise Skipped(
             "{} holds {} entries named {} in different cases ({}); keep one".format(

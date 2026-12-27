@@ -28,6 +28,8 @@ order to the exact revisions in `config/sources.json`.
 | Wine 0017 | Read the performance counter from `rdtsc` plus a per-process offset | `tests/qpc-counter.c` passes both ways (`WINE_QPC_NO_TSC` off) |
 | Wine 0018 | Answer an immediate queue wait from shared memory instead of asking wineserver | `tests/message-wait.c` gives the same answers both ways (`WINE_MSGWAIT_ASK_SERVER` off) |
 | Wine 0019 | Start a program through an app bundle named for it, so the Dock shows that name instead of "wine" (see [Names in the Dock](#names-in-the-dock)) | 32-bit and 64-bit parent and child started through their bundles, and a bundle for a different loader ignored (`smoke-app-bundles.sh`) |
+| Wine 0020 | Ask Core Text for the order of the macOS fonts once per session instead of in every process (see [Font list](#font-list)); on for every title, because the order is the one the unchanged code produced | `tests/font-faces.c` picks the same faces in the first process, a later one and with `WINE_FONTS_FROM_DESCRIPTORS` set (`smoke-fonts.sh`) |
+| Wine 0021 | Don't start OpenGL at the first window of a session to list EGL devices, which macOS doesn't have; no switch, because the list was always empty (the patch header has the details) | `smoke-display.sh` checks the display devices and that OpenGL still starts when a program uses it |
 | D9VK 0003 | Correct promoted volume-texture destination slice stride | Manual GPU volume red/green and packed-format readback probe; no automated test |
 | D9VK 0004 | Preserve the eye vector in `texm3x3vspec` | Manual GPU volume/cube reflection check; no automated test |
 | DXVK 0001 (dxvk-x32 and dxvk-x64) | Copy the whole adapter description instead of half of it | `tests/dxgi-adapter.c` checks the full name through the 32-bit DLLs |
@@ -42,6 +44,8 @@ order to the exact revisions in `config/sources.json`.
 | x87sidecar 0004 | Run PC24 IR runs in native single precision, falling back to the exact body on any out-of-range value | The same probes with the fast bodies on and off (`X87_PC24_RUNS=0`) |
 | x87sidecar 0005 | In those single-precision bodies, read a register still in its 80-bit slot directly when it holds a normal f32 value or a zero, and give runs with one arithmetic operation a fast body too | `test_pc24_slot_reads` (every 80-bit encoding class read from a slot, against exact-rational results) in all translator modes |
 | x87sidecar 0006 | Add a PC24 switch (`TEST_PC24=1`) to upstream's cross-reply exactness test, so `fild m64` values kept exact through those single-precision bodies are checked | `test_x87_cross_reply_exact` under PC24 in all translator modes |
+| x87sidecar 0007 | Compute PC24 results that leave the native single-precision path from the exact rounding error instead of writing FPCR | Directed and random cases with fixed seeds, on and off (`X87_PC24_ERROR_TERM=0`), against integer arithmetic (`tests/test_x87_patch.py`); the same comparison through the translator in all modes (`tests/x87-precision.c`); signals inside the new code (`tests/x87-signal-storm.c`) |
+| x87sidecar 0008 | Look up the protection of guest code without having the kernel count the mapping's pages, which took milliseconds per lookup in the macOS shared cache | `test_region_lookup_matches_full_query` compares the lookup with the full query over a whole process |
 
 The filename gaps are intentional. D9VK's two build patches were superseded by
 the pinned upstream update. Rejected experiments are not included in releases.
@@ -76,6 +80,25 @@ maps the title's game executable and `TMLoader.exe` to the game's app name, the
 settings launcher to that name followed by " Launcher", and, for Ubisoft Connect titles,
 `upc.exe`, `ubisoftconnect.exe` and `ubisoftgamelauncher.exe` to "Ubisoft
 Connect". Other programs keep the name "wine".
+
+## Font list
+
+Applies to: every title. Each Wine process that uses fonts lists the macOS fonts when it
+starts. Core Text sorts them, which takes 0.15 to 0.3 seconds of CPU time with about 900
+fonts. The order matters: when several files have the same family and style, or the same
+full name and version, Wine picks the first.
+
+With Wine 0020 only the first process of a Wine session asks Core Text. It stores the order
+in a volatile registry key, `HKCU\Software\Wine\Fonts\Mac Fonts`, and later processes load
+the same files in the same order. They use it only if the list of fonts, the state of every
+font file and the user's languages are byte for byte the same. If the stored order is
+missing, stale or damaged, they ask Core Text as before and store the order again. The key
+is never saved to disk and each prefix has its own, so no session sees another's order.
+
+It has no switch in `lib/common.sh`, because the old behaviour is preserved: the stored
+order is the one the unchanged code produced. `WINE_FONTS_FROM_DESCRIPTORS` (any value) in
+the environment makes every process ask Core Text. `smoke-fonts.sh` checks that Wine picks
+the same faces both ways.
 
 ## Native ARM64 (not used yet)
 
@@ -136,6 +159,21 @@ through the exact body as well. An `fild m64` value that a run only stores with
 value; 0004's bodies narrow and widen those bits exactly or leave for the exact
 body, so the integer comes out bit for bit. Patch 0006 makes upstream's test check
 that under PC24.
+
+PC24 operations that do not fit those single-precision paths, such as one with a
+double constant, and all PC24 operations while the guest rounds in another direction
+than to nearest, used to write FPCR and FPSR twice each. Patch 0007 instead computes
+the operation rounded to nearest and its exact rounding error, and derives the same
+24-bit result from the two. It does so only when the result, and for division and
+square root also the first operand, is at least 2^-511 and below 2^513, and the host
+rounds to nearest without flushing subnormals. Everything else takes the earlier path
+from the same FPSR. The results and the FPSR sticky flags are the same with the switch
+on and off.
+
+One PC24 result is known to be wrong, with or without 0007: rounding to nearest, an
+operation on f32 values whose result is one 24-bit unit below 2^-126 gives 2^-126,
+because the native single-precision path of 0001 accepts it as a normal f32.
+
 PC64 remains an approximation; extreme underflow/overflow chains, full x87
 status-word exceptions and unmasked traps are not qualified. A value lost from
 the internal representation cannot be recovered by rounding its final store.
@@ -179,6 +217,10 @@ so installation copies the three files from the runtime into the prefix
 explicitly and Play overrides them to the Wine copies. Other d3dx9 versions stay
 as the installer left them. CoreMod 1.0.12 ships its own `d3dx9_31` and
 `d3dx9_43` copies; the by-name overrides still route both to Wine's builtins.
+
+For titles on the `tmf-classic` engine, whose programs are all 32-bit, DirectX
+setup installs only the 32-bit half of the June 2010 runtimes; `system32` keeps
+Wine's own DLLs. Prefixes set up earlier hold both halves and need no change.
 
 Prefix setup skips optional Mono and Gecko downloads. DirectX setup treats
 .NET as unavailable because the games use the native components. Setup also points
@@ -245,6 +287,14 @@ wineserver shutdown; `stop` is the explicit user-authorized version of that
 operation. Timeout or interruption before completion terminates only the host
 helper, leaving a possible game alive. Use `make stop` if the window remains.
 Known exception-status exits are reported as such, not inferred from a timeout.
+
+While the game runs, the app launcher, the operation guard and the supervisor
+sleep until the kernel reports a child's exit, a signal or, for the supervisor, a
+new result file (`src/python/trackmania_mac/guard/child_wait.py`). They also check
+every 0.25 seconds in case an event is missed. The supervisor polls every 0.05
+seconds until the game is confirmed running, and during cleanup.
+After the final result it gives the helper up to 0.25 seconds to end by itself,
+because shutting Wine down while the helper is leaving takes longer.
 
 Controlled Wine fixtures exercise these handoffs and cleanup rules. They do not
 replace qualification with the real TMLoader, original launcher and game.
@@ -1066,7 +1116,8 @@ links. The log is `tm-2020-connect.log` in the `logs` folder of
 `HKCU\Software\Wine\Direct3D` `renderer=gl`, `HKCU\Software\Wine\WineDbg`
 `ShowCrashDialog=0`, and a native `d3d11` and `dxgi` override under
 `HKCU\Software\Wine\AppDefaults` for `UplayWebCore.exe` and the game's
-executable.
+executable. Install and Play write only the ones the prefix's `user.reg` does not
+hold, so a value you change stays, and one you delete comes back at the next Play.
 
 ## Troubleshooting
 

@@ -196,6 +196,8 @@ def link_openplanet_folder(
     if link.is_symlink():
         if os.readlink(link) != str(target):
             report(f"warning: {link} links elsewhere; it is kept")
+            return
+        target.mkdir(parents=True, exist_ok=True)
         return
     if os.path.lexists(link):
         if not link.is_dir():
@@ -352,8 +354,11 @@ def record_openplanet(
     }
     marker = prefix / markers.OPENPLANET
     staging = prefix / f"{markers.OPENPLANET}.{secrets.token_hex(4)}"
-    staging.write_text(json.dumps(record) + "\n")
-    os.replace(staging, marker)
+    try:
+        staging.write_text(json.dumps(record) + "\n")
+        os.replace(staging, marker)
+    finally:
+        staging.unlink(missing_ok=True)
 
 
 def profile_user_note(prefix: pathlib.Path) -> str | None:

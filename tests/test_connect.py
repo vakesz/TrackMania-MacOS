@@ -186,6 +186,12 @@ class OpenplanetFolderTests(unittest.TestCase):
         self.link()
         self.assertEqual(self.lines, [])
 
+    def test_a_deleted_target_is_created_again(self):
+        self.link()
+        (self.userdata / "OpenplanetNext").rmdir()
+        self.assertTrue(self.link().is_dir())
+        self.assertEqual(self.lines, [])
+
     def test_moves_a_real_folder_once_and_never_overwrites(self):
         real = self.profile / "OpenplanetNext"
         (real / "Plugins").mkdir(parents=True)
@@ -307,6 +313,17 @@ class OpenplanetStateTests(unittest.TestCase):
             self.assertEqual(state(), {"status": "stale", "version": "1.29.14"})
             (prefix / markers.OPENPLANET).write_text("{")
             self.assertEqual(state()["status"], "missing")
+
+    def test_a_failed_marker_write_leaves_no_staging_file(self):
+        with tempfile.TemporaryDirectory(dir="/private/tmp") as folder:
+            prefix = Path(folder)
+            (prefix / "Trackmania.exe").write_bytes(b"MZ")
+            with (
+                mock.patch.object(connect.os, "replace", side_effect=OSError("disk full")),
+                self.assertRaisesRegex(OSError, "disk full"),
+            ):
+                connect.record_openplanet(prefix, prefix, "1.29.14", game_exe="Trackmania.exe")
+            self.assertEqual(os.listdir(prefix), ["Trackmania.exe"])
 
     def test_choice_defaults_to_on(self):
         with tempfile.TemporaryDirectory(dir="/private/tmp") as folder:

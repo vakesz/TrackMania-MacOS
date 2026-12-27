@@ -42,11 +42,12 @@ check_app_target() {
   local path="$1" entry
   local contents="${path}/Contents"
   for entry in "$path" "$contents" "${contents}/MacOS" "${contents}/Resources" "${contents}/Info.plist" "${contents}/${APP_MARKER}" \
-    "${contents}/${LEGACY_APP_MARKER}" "${contents}/MacOS/${WRAPPER_EXECUTABLE}" \
+    "${contents}/${LEGACY_APP_MARKER}" "${contents}/${LEGACY_FIRST_APP_MARKER}" "${contents}/MacOS/${WRAPPER_EXECUTABLE}" \
     "${contents}/MacOS/${LEGACY_WRAPPER_EXECUTABLE}" "${contents}/Resources/AppIcon.icns"; do
     test ! -L "$entry" || die "Refusing a symlink in the managed app: $entry"
   done
-  if test -e "$path" && ! has_marker "$contents" "$APP_MARKER" "$LEGACY_APP_MARKER"; then
+  if test -e "$path" && ! has_marker "$contents" "$APP_MARKER" "$LEGACY_APP_MARKER" \
+    && test ! -f "${contents}/${LEGACY_FIRST_APP_MARKER}"; then
     # Recognize the previous TMNF launcher when upgrading.
     if ! test -f "${contents}/Info.plist" || ! /usr/libexec/PlistBuddy \
       -c 'Print CFBundleIdentifier' "${contents}/Info.plist" 2>/dev/null | grep -Fxq "$LEGACY_LAUNCHER_APP_ID"; then
@@ -122,10 +123,10 @@ write_app() {
 </dict></plist>
 EOF
   publish_file "$tmp" "${contents}/Info.plist"
-  rm -f "${contents}/MacOS/${LEGACY_WRAPPER_EXECUTABLE}"
+  rm -f "${contents}/MacOS/${LEGACY_WRAPPER_EXECUTABLE}" "${contents}/MacOS/${LEGACY_FIRST_WRAPPER_EXECUTABLE}"
   touch "${contents}/${APP_MARKER}" "$path"  # Finder refreshes a touched bundle's icon.
   # Only once this release's marker is in place: the app is ours at every instant.
-  rm -f "${contents}/${LEGACY_APP_MARKER}"
+  rm -f "${contents}/${LEGACY_APP_MARKER}" "${contents}/${LEGACY_FIRST_APP_MARKER}"
   say "Installed $path"
 }
 

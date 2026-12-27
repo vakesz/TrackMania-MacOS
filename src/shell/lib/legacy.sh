@@ -44,6 +44,9 @@ readonly LEGACY_PROFILE_BASELINE=.tmnf-profile-baseline
 readonly LEGACY_DIRECTX_MARKER_NAME=.tmnf-directx-jun2010
 readonly LEGACY_OPENAL_MARKER_NAME=.tmnf-openal
 readonly LEGACY_APP_MARKER=.tmnf-app
+# v0.1.0 to v0.3.0's app marker, an empty file, and the executable beside it.
+readonly LEGACY_FIRST_APP_MARKER=.mactmnf-app
+readonly LEGACY_FIRST_WRAPPER_EXECUTABLE=MacTMNF
 readonly LEGACY_LAUNCHER_MARKER=.tmnf-launcher
 readonly LEGACY_LAUNCHER_APP_ID=local.tmnf.launcher
 # The app wrappers' executable (CFBundleExecutable) before this release.

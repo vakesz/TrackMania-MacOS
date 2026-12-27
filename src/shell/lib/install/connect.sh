@@ -38,10 +38,7 @@ windows_path() {
 
 # connect_wine ARGS... — Wine for a Connect title, with the lock closed.
 connect_wine() {
-  local wine_bin
-  wine_bin="$(wine_binary)" || die "Wine is not installed. Choose Install or Repair in the hub."
-  without_operation_lock env WINEPREFIX="$TRACKMANIA_MAC_PREFIX" WINEDEBUG="${WINEDEBUG:--all}" \
-    WINEDLLOVERRIDES="$CONNECT_DLL_OVERRIDES" "$wine_bin" "$@"
+  WINEDLLOVERRIDES="$CONNECT_DLL_OVERRIDES" run_wine "$@"
 }
 
 connect_wineserver() {
@@ -64,19 +61,15 @@ connect_wine_bounded() {
     if test "$ticks" -ge $((seconds * 10)); then
       connect_wineserver -k || true
       wait "$pid" 2>/dev/null || true
-      connect_wineserver_wait
+      connect_wineserver -w
       return 124
     fi
     sleep 0.1
     ticks=$((ticks + 1))
   done
   wait "$pid" || status=$?
-  connect_wineserver_wait
-  return "$status"
-}
-
-connect_wineserver_wait() {
   connect_wineserver -w
+  return "$status"
 }
 
 # connect_wine_line SECONDS EXE ARGS — connect_wine_bounded for EXE with ARGS as
@@ -90,9 +83,9 @@ connect_wine_line() {
   else
     exe="Z:${exe//\//\\}"
   fi
-  # cmd's own characters stay literal: ^ first, then the rest; % doubles.
+  # cmd's own characters stay literal: ^ first, then the rest; % doubles. EXE is
+  # written in quotes, where cmd keeps a ^ as it is, so it gets only the %.
   for char in '^' '&' '|' '<' '>'; do
-    exe="${exe//"$char"/^$char}"
     args="${args//"$char"/^$char}"
   done
   exe="${exe//%/%%}"
@@ -206,7 +199,7 @@ install_ubisoft_connect() {
     esac
     say "Installing Ubisoft Connect. This takes a few minutes."
     connect_wine start /wait /unix "$installer" /S || warn "Ubisoft Connect's installer reported a problem."
-    connect_wineserver_wait
+    connect_wineserver -w
     test -f "$CONNECT_EXE" || die "Ubisoft Connect did not install; its installer is kept at $installer. Choose Install or Repair to try again."
     rm -f -- "$installer"
   else

@@ -10,11 +10,6 @@ trackmania_mac_title_is_known() {
   test -f "${TRACKMANIA_MAC_TITLES_DIR}/$1.json"
 }
 
-# trackmania_mac_load_title [TITLE] — one Python start defines every TRACKMANIA_MAC_TITLE_* field
-# of TITLE plus the release pins (DIRECTX_*, TMLOADER_*, TMCOMP_*, COREMOD_*,
-# TMFOREVER_*, OPENAL_SOFT_*). Without a
-# title only the pins are defined. The registry validates every value and
-# shell-quotes it, so evaluating the output is safe.
 # title_has COMPONENT — true when the loaded title has this install component.
 # The registry derives the list (Title.components); an unknown name is a bug.
 title_has() {
@@ -28,6 +23,10 @@ title_has() {
   esac
 }
 
+# trackmania_mac_load_title TITLE — one Python start defines every TRACKMANIA_MAC_TITLE_* field
+# of TITLE plus the release pins (DIRECTX_*, TMLOADER_*, TMCOMP_*, COREMOD_*,
+# TMFOREVER_*, OPENAL_SOFT_*). The registry validates every value and
+# shell-quotes it, so evaluating the output is safe.
 trackmania_mac_load_title() {
   local assignments
   assignments="$(TRACKMANIA_MAC_TITLES_DIR="$TRACKMANIA_MAC_TITLES_DIR" trackmania_mac_python -m trackmania_mac.hub.registry export "$@")" \

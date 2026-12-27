@@ -110,13 +110,11 @@ static DWORD test_reentry(void)
     return 0;
 }
 
-static DWORD WINAPI set_kill_worker(void *arg)
+static DWORD set_kill_cycles(struct timer_context *context, int cycles, DWORD quiet_ms)
 {
-    struct timer_context *context = arg;
-    REQUIRE(WaitForSingleObject(workers_start, WAIT_MS) == WAIT_OBJECT_0);
-    for (int i = 0; i < ITERATIONS; ++i)
+    for (int i = 0; i < cycles; ++i)
     {
-        LONG stopped;
+        LONG before = READ(context->calls), stopped;
         UINT timer;
         REQUIRE(ResetEvent(context->fired));
         timer = timeSetEvent(1, 1, count_callback, (DWORD_PTR)context, TIMER_FLAGS);
@@ -124,11 +122,18 @@ static DWORD WINAPI set_kill_worker(void *arg)
         REQUIRE(WaitForSingleObject(context->fired, WAIT_MS) == WAIT_OBJECT_0);
         REQUIRE(timeKillEvent(timer) == TIMERR_NOERROR);
         stopped = READ(context->calls);
+        CHECK(stopped > before);
         REQUIRE(ResetEvent(context->fired));
-        CHECK(WaitForSingleObject(context->fired, 5) == WAIT_TIMEOUT);
+        CHECK(WaitForSingleObject(context->fired, quiet_ms) == WAIT_TIMEOUT);
         CHECK(READ(context->calls) == stopped);
     }
     return 0;
+}
+
+static DWORD WINAPI set_kill_worker(void *arg)
+{
+    REQUIRE(WaitForSingleObject(workers_start, WAIT_MS) == WAIT_OBJECT_0);
+    return set_kill_cycles(arg, ITERATIONS, 5);
 }
 
 static DWORD test_concurrent_set_kill(void)
@@ -219,23 +224,9 @@ static DWORD test_service_restart(void)
     struct timer_context context = {0};
     context.fired = CreateEventA(NULL, TRUE, FALSE, NULL);
     REQUIRE(context.fired != NULL);
-    for (int i = 0; i < 20; ++i)
-    {
-        LONG before = READ(context.calls), stopped;
-        UINT timer;
-        REQUIRE(ResetEvent(context.fired));
-        timer = timeSetEvent(1, 1, count_callback, (DWORD_PTR)&context, TIMER_FLAGS);
-        REQUIRE(timer != 0);
-        REQUIRE(WaitForSingleObject(context.fired, WAIT_MS) == WAIT_OBJECT_0);
-        REQUIRE(timeKillEvent(timer) == TIMERR_NOERROR);
-        stopped = READ(context.calls);
-        CHECK(stopped > before);
-        REQUIRE(ResetEvent(context.fired));
-        /* No timers remain. Allow the service to retire before creating another.
-         * The public API cannot confirm the service thread actually exited. */
-        CHECK(WaitForSingleObject(context.fired, 20) == WAIT_TIMEOUT);
-        CHECK(READ(context.calls) == stopped);
-    }
+    /* No timers remain after a cycle. Allow the service to retire before creating
+     * another. The public API cannot confirm the service thread actually exited. */
+    if (set_kill_cycles(&context, 20, 20)) return 2;
     CloseHandle(context.fired);
     printf("Timer service restart: 20 empty-to-active cycles\n");
     return 0;

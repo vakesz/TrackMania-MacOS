@@ -119,10 +119,11 @@ class NetworkProbe(unittest.TestCase):
                 "prefix",
             ):
                 (root / name).mkdir(parents=True)
-            shutil.copyfile(
-                ROOT / "src/shell/tools/probes/smoke-network.sh",
-                root / "src/shell/tools/probes/smoke-network.sh",
-            )
+            for script in ("setup.sh", "smoke-network.sh"):
+                shutil.copyfile(
+                    ROOT / "src/shell/tools/probes" / script,
+                    root / "src/shell/tools/probes" / script,
+                )
             (root / "prefix/system.reg").touch()
             (root / "src/shell/lib/common.sh").write_text(
                 'have() { command -v "$1" >/dev/null; }\n'
@@ -166,7 +167,7 @@ class NetworkProbe(unittest.TestCase):
                 "WINEPREFIX": "/must-not-use",
             }
             local = ["--local", "https://127.0.0.1:12345/", "https://127.0.0.1:12346/", "expired"]
-            for args in ([], ["--async"], local, ["--async", *local]):
+            for args in ([], ["--async", *local]):
                 with self.subTest(args=args):
                     log.write_text("")
                     result = subprocess.run(
@@ -192,7 +193,7 @@ class NetworkProbe(unittest.TestCase):
 
     def test_invalid_arguments_fail_before_any_runtime_dependency(self):
         good = "https://127.0.0.1:12345/"
-        cases = [["--unknown"], ["--local", good, good, "invalid"]]
+        cases = [["--async"], ["--unknown"], ["--local", good, good, "invalid"]]
         for bad in (
             "https://example.com/",
             "http://127.0.0.1:12345/",

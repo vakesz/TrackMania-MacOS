@@ -630,6 +630,11 @@ runs an official updater twice. A retail import with pinned updates (Sunrise
 eXtreme) records them in the same file, and importing the setup again finishes
 a retail install in the same way.
 
+Running the base setup again clears that record, so the updates run again too.
+Earlier releases kept it: if the game's folder or executable went missing and
+was installed again with one of them, the updates may be missing; uninstall the
+game, which keeps the saves folder unless you choose to remove it, and install it again.
+
 ## Executable patches
 
 Applies to: titles whose registry entry sets `game_exe_patch` (Nations ESWC and
@@ -1025,11 +1030,11 @@ source components, `dxvk-x32` and `dxvk-x64`, so their patches never reach
 
 ### DXVK settings
 
-`config/dxvk.conf` has two sections for this title. `[UplayWebCore.exe]` makes
+`config/dxvk.conf` has one section for this title. `[UplayWebCore.exe]` makes
 Connect's browser report an AMD Radeon RX 6800 XT, and turns the state cache and
 async shader compilation off: Connect's folder is not ours to write in, and async
-would skip WebGL draws during the sign-in check. `[Trackmania.exe]` keeps async on
-for the game, which sees your Mac's real graphics. See
+would skip WebGL draws during the sign-in check. The game keeps async on and sees
+your Mac's real graphics. See
 [About the sign-in](tm-2020.md#about-the-sign-in) for why.
 
 ### Ubisoft Connect idle helper

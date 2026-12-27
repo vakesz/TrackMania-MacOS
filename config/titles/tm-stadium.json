@@ -20,5 +20,5 @@
   "source_sha256": "4339e5b9eca86d1a33015a9ceb9243ec9a8a0c3cbdec14414a10d6a72c239a29",
   "source_size": 94482296,
   "requires_serial": false,
-  "notes": "Official ManiaPlanet trial installer. The Stadium environment is picked or bought inside ManiaPlanet. ManiaPlanet engine is a separate Wine/DX qualification from TMNF; DX11 support is unfinished."
+  "notes": "Official ManiaPlanet trial installer. The Stadium environment is picked or bought inside ManiaPlanet. The game is not expected to run yet, because DirectX 11 support for it is unfinished."
 }

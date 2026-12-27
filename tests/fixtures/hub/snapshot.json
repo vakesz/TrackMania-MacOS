@@ -373,7 +373,7 @@
         "userdata": "/Users/me/Library/TrackManiaMacOS/saves/tmnf"
       },
       "name": "TrackMania Nations Forever",
-      "notes": "Free download from Nadeo CDN. Reference implementation; this registry is the authority for title paths and names.",
+      "notes": "Free download from Nadeo.",
       "openplanet": null,
       "releaseDate": "2008-04-16",
       "removal": {
@@ -554,7 +554,7 @@
         "userdata": "/Users/me/Library/TrackManiaMacOS/saves/tm-canyon"
       },
       "name": "TrackMania 2 Canyon",
-      "notes": "Official ManiaPlanet trial installer (includes the Canyon environment trial). ManiaPlanet engine is a separate Wine/DX qualification from TMNF; DX11 support is unfinished.",
+      "notes": "Official ManiaPlanet trial installer, which includes the Canyon environment trial. The game is not expected to run yet, because DirectX 11 support for it is unfinished.",
       "openplanet": null,
       "releaseDate": "2011-09-14",
       "removal": {
@@ -635,7 +635,7 @@
         "userdata": "/Users/me/Library/TrackManiaMacOS/saves/tm-stadium"
       },
       "name": "TrackMania 2 Stadium",
-      "notes": "Official ManiaPlanet trial installer. The Stadium environment is picked or bought inside ManiaPlanet. ManiaPlanet engine is a separate Wine/DX qualification from TMNF; DX11 support is unfinished.",
+      "notes": "Official ManiaPlanet trial installer. The Stadium environment is picked or bought inside ManiaPlanet. The game is not expected to run yet, because DirectX 11 support for it is unfinished.",
       "openplanet": null,
       "releaseDate": "2013-02-27",
       "removal": {
@@ -716,7 +716,7 @@
         "userdata": "/Users/me/Library/TrackManiaMacOS/saves/tm-valley"
       },
       "name": "TrackMania 2 Valley",
-      "notes": "Official ManiaPlanet trial installer. The Valley environment is picked or bought inside ManiaPlanet. ManiaPlanet engine is a separate Wine/DX qualification from TMNF; DX11 support is unfinished.",
+      "notes": "Official ManiaPlanet trial installer. The Valley environment is picked or bought inside ManiaPlanet. The game is not expected to run yet, because DirectX 11 support for it is unfinished.",
       "openplanet": null,
       "releaseDate": "2013-07-04",
       "removal": {
@@ -797,7 +797,7 @@
         "userdata": "/Users/me/Library/TrackManiaMacOS/saves/tm-turbo"
       },
       "name": "TrackMania Turbo",
-      "notes": "Copy game files from an existing TrackMania Turbo Steam install (pick its steamapps/common/TrackMania Turbo folder). The game is 64-bit Steam DRM; expect extra qualification before it plays under the 32-bit runtime.",
+      "notes": "Copy game files from an existing TrackMania Turbo Steam install (pick its steamapps/common/TrackMania Turbo folder). The game is 64-bit and uses Steam's copy protection, so it is not expected to run yet.",
       "openplanet": null,
       "releaseDate": "2016-03-24",
       "removal": {
@@ -878,7 +878,7 @@
         "userdata": "/Users/me/Library/TrackManiaMacOS/saves/tm-lagoon"
       },
       "name": "TrackMania 2 Lagoon",
-      "notes": "Official ManiaPlanet trial installer. The Lagoon environment is picked or bought inside ManiaPlanet. ManiaPlanet engine is a separate Wine/DX qualification from TMNF; DX11 support is unfinished.",
+      "notes": "Official ManiaPlanet trial installer. The Lagoon environment is picked or bought inside ManiaPlanet. The game is not expected to run yet, because DirectX 11 support for it is unfinished.",
       "openplanet": null,
       "releaseDate": "2017-05-23",
       "removal": {

@@ -46,5 +46,4 @@ if test "${TRACKMANIA_MAC_X87_SOURCE_ONLY:-0}" = 1; then
   exit 0
 fi
 say "Testing automatic Wine integration (32-bit and 64-bit)"
-ROSETTA_X87_PATH="$sidecar" X87_ENABLE_FMA_CONTRACT=0 X87_FAST_ROUND=0 \
-  "${SCRIPT_DIR}/smoke-x87.sh"
+"${SCRIPT_DIR}/smoke-x87.sh"

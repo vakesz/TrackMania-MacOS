@@ -494,8 +494,8 @@ lists what differs in the contract.
 
 **Launcher.** The title's app is **Trackmania (2020)**; its launcher is Ubisoft
 Connect (the registry's `launcher_label`), so the snapshot's `launcher.label` is
-`"Open Ubisoft Connect"`. An earlier release's **Ubisoft Connect** app is
-removed like any Settings app. Renaming the app is not supported for this kind,
+`"Open Ubisoft Connect"`. An earlier release's **Trackmania (2020)
+Settings** app is removed like any Settings app. Renaming the app is not supported for this kind,
 so `appNames` is `null`.
 
 **Install notice.** `installNotice` carries the text of the sign-in notice and a

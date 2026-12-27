@@ -53,6 +53,7 @@ class ImportFlowTests(unittest.TestCase):
     def run_import(self, title, source, home, wine_script, track_pack=None, shipped=False):
         """Import SOURCE for TITLE; PLAIN is the plain copy unless SHIPPED."""
         script = f"""
+        set -o pipefail
         . {str(ROOT / "src/shell/lib/common.sh")!r}
         . {str(ROOT / "src/shell/lib/commands/import.sh")!r}
         validate_launch_options() {{ :; }}
@@ -76,6 +77,8 @@ class ImportFlowTests(unittest.TestCase):
             env["TRACKMANIA_MAC_TITLES_DIR"] = str(plain_titles(home))
         if track_pack is not None:
             env["TRACKMANIA_MAC_TRACK_PACK"] = track_pack
+        drive_c = home / "Games With Spaces" / title / "prefix/drive_c"
+        drive_c.mkdir(parents=True, exist_ok=True)
         return subprocess.run(
             ["/bin/bash", "-euc", script, "import-test", str(source)],
             cwd=ROOT,
@@ -147,11 +150,11 @@ class ImportFlowTests(unittest.TestCase):
         "verify_installed_game() { step verify-game; }; "
         'game_exe_finish_pending() { test -f "$HOME/nx-pending"; }; '
         "sync_game_save_links() { if title_has game-saves; then step save-links; fi; }; "
-        'run_wine() { step setup "$1"; mkdir -p "$(dirname "$GAME_EXE")"; touch "$GAME_EXE"; }; '
+        # Only a silent run carries flags, its last one /DIR.
+        'run_wine() { if test "$#" -gt 1; then step silent "${1##*/}" "${!#}"; return; fi; '
+        'step setup "$1"; mkdir -p "$(dirname "$GAME_EXE")"; touch "$GAME_EXE"; }; '
         "stop_prefix_processes() { step stop; }; "
-        'run_released_installer() { step silent "${1##*/}" "$TRACKMANIA_MAC_INNO_DIR"; '
-        "TRACKMANIA_MAC_INSTALLER_PID=0; }; "
-        'wait_inno_setup() { step wait "$3"; }; '
+        'wait_inno_setup() { wait "$1" || true; step wait "$3"; }; '
         "ensure_title_icon() { :; }; "
     )
 
@@ -171,7 +174,7 @@ class ImportFlowTests(unittest.TestCase):
         source.touch()
         result = self.run_import("tm-sunrise-extreme", source, self.home, self.UPDATE_STUBS)
         self.assertEqual(result.returncode, 0, result.stderr)
-        folder = "C:\\Program Files (x86)\\TrackMania Sunrise"
+        folder = "/DIR=C:\\Program Files (x86)\\TrackMania Sunrise"
         self.assertEqual(
             self.steps(self.home),
             [
@@ -229,7 +232,7 @@ class ImportFlowTests(unittest.TestCase):
         result = self.run_import("tm-sunrise-extreme", source, self.home, self.UPDATE_STUBS)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(
-            "silent TmSunriseExtreme_150_to_151.exe C:\\Program Files (x86)\\TrackMania Sunrise",
+            "silent TmSunriseExtreme_150_to_151.exe /DIR=C:\\Program Files (x86)\\TrackMania Sunrise",
             self.steps(self.home),
         )
 
@@ -260,6 +263,35 @@ class ImportFlowTests(unittest.TestCase):
         self.assertIn("update failed", result.stderr)
         self.assertEqual(self.done_log(self.home).read_text(), self.UPDATE_SHA + "\n")
 
+    def test_a_setup_run_again_repeats_the_updates(self):
+        # The game folder is gone, but the prefix still records both updates, and
+        # the log is the last one's.
+        for label, content in (("inno", self.INNO_MARKER), ("other", b"MZ")):
+            with self.subTest(label), tempfile.TemporaryDirectory() as directory:
+                home = Path(directory)
+                (home / "patch-mode").write_text("ok")
+                source = home / "TmSunriseSetup.exe"
+                source.write_bytes(content)
+                done = self.done_log(home)
+                done.parent.mkdir(parents=True)
+                done.write_text(self.UPDATE_SHA + "\n" + self.PATCH_SHA + "\n")
+                (done.parent / "trackmania-mac-install.log").write_text(
+                    "Original Setup EXE: Z:\\cache\\TmSunriseExtreme_150_to_151.exe\r\n"
+                    "Installation process succeeded.\r\n"
+                )
+                stubs = self.UPDATE_STUBS + self.PATCH_STUBS
+                result = self.run_import("tm-sunrise-extreme", source, home, stubs)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                updates = [step for step in self.steps(home) if "/TmSunriseExtreme_" in step]
+                self.assertEqual(
+                    [step.split(" ", 1)[0] + " " + step.rsplit("/", 1)[1] for step in updates],
+                    [
+                        "silent TmSunriseExtreme_update.exe",
+                        "silent TmSunriseExtreme_150_to_151.exe",
+                    ],
+                )
+                self.assertEqual(done.read_text(), self.UPDATE_SHA + "\n" + self.PATCH_SHA + "\n")
+
     def installed_game(self, home):
         game = (
             home / "Games With Spaces/tm-sunrise-extreme/prefix/drive_c/"
@@ -282,7 +314,9 @@ class ImportFlowTests(unittest.TestCase):
         self.assertIn("already installed", result.stdout)
         self.assertEqual(
             [step for step in steps if step.startswith("silent")],
-            ["silent TmSunriseExtreme_150_to_151.exe C:\\Program Files (x86)\\TrackMania Sunrise"],
+            [
+                "silent TmSunriseExtreme_150_to_151.exe /DIR=C:\\Program Files (x86)\\TrackMania Sunrise"
+            ],
         )
         self.assertEqual(steps[-4:], ["overlay", "nx", "verify-game", "save-links"])
         self.assertEqual(
@@ -514,10 +548,10 @@ class ImportFlowTests(unittest.TestCase):
 
     INNO_STUBS = (
         'step() { printf "%s\\n" "$*" >>"$HOME/steps"; }; '
-        'run_wine() { step run-wine "$1"; }; '
-        'run_interactive_installer() { step interactive "${1##*/}" "$TRACKMANIA_MAC_INNO_DIR"; '
-        'mkdir -p "$(dirname "$GAME_EXE")"; touch "$GAME_EXE"; TRACKMANIA_MAC_INSTALLER_PID=0; }; '
-        'wait_inno_setup() { step wait "${2##*/}" "$4"; }; '
+        'run_wine() { if test "$#" = 1; then step run-wine "$1"; return; fi; '
+        'step setup "${1##*/}" "$2" "${!#}"; '
+        'mkdir -p "$(dirname "$GAME_EXE")"; touch "$GAME_EXE"; }; '
+        'wait_inno_setup() { wait "$1"; step wait "${2##*/}" "$4"; }; '
         "stop_prefix_processes() { step stop; }; "
         "ensure_title_icon() { :; }; "
     )
@@ -531,7 +565,7 @@ class ImportFlowTests(unittest.TestCase):
         self.assertEqual(
             self.steps(self.home),
             [
-                "interactive Setup.exe C:\\Program Files (x86)\\TrackMania",
+                "setup Setup.exe /SP- /DIR=C:\\Program Files (x86)\\TrackMania",
                 "wait trackmania-mac-install.log 3600",
                 "stop",
             ],
@@ -665,6 +699,28 @@ class ImportFlowTests(unittest.TestCase):
         result = self.run_import(PLAIN, disc, self.home, self.UPDATE_STUBS)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("No setup program", result.stderr)
+
+    def test_a_steam_folder_with_links_or_unreadable_folders_says_why(self):
+        def links(folder):
+            # Enough output to outrun a reader that stops after ten lines.
+            for number in range(3000):
+                (folder / f"a link with a long enough name {number}").symlink_to("x")
+
+        for label, prepare, message in (
+            ("links", links, "Refusing a source that contains symlinks:"),
+            ("unreadable", lambda folder: folder.chmod(0), "Cannot read every folder in"),
+        ):
+            with self.subTest(label), tempfile.TemporaryDirectory() as directory:
+                home = Path(directory)
+                source = home / "Turbo"
+                (source / "data").mkdir(parents=True)
+                prepare(source / "data")
+                self.addCleanup(lambda path=source / "data": path.exists() and path.chmod(0o700))
+                result = self.run_import("tm-turbo", source, home, "")
+                (source / "data").chmod(0o700)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(message, result.stderr)
+                self.assertLess(len(result.stderr.splitlines()), 13)
 
     # attach makes the mount point hold a setup program; detach records itself.
     HDIUTIL_STUB = (

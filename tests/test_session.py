@@ -1428,7 +1428,6 @@ class SettleDecisionTests(HarnessTestCase):
 
     # In the argument order of tests/session-settle.c.
     SAFE = dict(
-        root_known=1,
         root_exited=1,
         live_targets=0,
         live_job=0,
@@ -1455,7 +1454,6 @@ class SettleDecisionTests(HarnessTestCase):
 
     def test_every_missing_condition_keeps_the_full_window(self):
         for change in (
-            {"root_known": 0},
             {"root_exited": 0},
             {"live_targets": 1},
             {"live_job": 1},

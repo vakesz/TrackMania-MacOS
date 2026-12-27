@@ -41,8 +41,7 @@ dxvk_config_file() {
 apply_game_resolution() {
   test "$TRACKMANIA_MAC_WINDOW_SIZE" = fullscreen || return 0
   case "$TRACKMANIA_MAC_RESOLUTION" in native|retina) ;; *) return 0 ;; esac
-  TRACKMANIA_MAC_TITLE="$TRACKMANIA_MAC_TITLE" TRACKMANIA_MAC_TITLES_DIR="$TRACKMANIA_MAC_TITLES_DIR" \
-    trackmania_mac_python -m trackmania_mac.install.display_config apply \
+  trackmania_mac_python -m trackmania_mac.install.display_config apply \
     "$GAME_DIR" "$TRACKMANIA_MAC_USERDATA" "$TRACKMANIA_MAC_RESOLUTION" \
     || warn "Could not set the game's resolution; it starts with its own setting."
 }
@@ -72,8 +71,6 @@ play_target() {
   local switch
   local dxvk_config
 
-  validate_launch_options
-  require_owned_prefix || die "A managed Wine prefix is required."
   test -f "$executable" || die "Required executable is missing. Run src/shell/cli/install.sh first: $executable"
   wine_bin="$(wine_binary)" || die "Wine is not installed. Run src/shell/cli/install.sh first."
   helper="$(session_helper "$wine_bin")" || exit 1
@@ -186,7 +183,6 @@ play_target() {
 install_d9vk() {
   local wine_bin
 
-  require_owned_prefix || die "A managed Wine prefix is required."
   test -f "$TRACKMANIA_MAC_D9VK_DLL" || die "D9VK is missing. Run make install (expected $TRACKMANIA_MAC_D9VK_DLL)."
   test -d "${TRACKMANIA_MAC_PREFIX}/drive_c/windows/syswow64" || die "The Wine prefix is missing. Run src/shell/cli/install.sh first."
   wine_bin="$(wine_binary)" || die "Wine is not installed. Run src/shell/cli/install.sh first."

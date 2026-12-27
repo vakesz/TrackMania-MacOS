@@ -25,5 +25,5 @@
   "game_exe_sha256": "3847cf9f20bfc63914450060ed528c12104f743d96ad23d6e76abd178de8c84f",
   "creative_openal_sha256": "26ba695d73fdf78ff133ab9c0e12300c26076441627a25ffba80c8b8aedb10ec",
   "requires_serial": false,
-  "notes": "Free download from Nadeo CDN. Reference implementation; this registry is the authority for title paths and names."
+  "notes": "Free download from Nadeo."
 }

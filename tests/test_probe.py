@@ -198,7 +198,7 @@ class SmokeScripts(unittest.TestCase):
             "source/bin",
         ):
             (self.root / name).mkdir(parents=True)
-        for script in (ROOT / "src/shell/tools/probes").glob("smoke-*.sh"):
+        for script in (ROOT / "src/shell/tools/probes").glob("*.sh"):
             shutil.copy2(script, self.root / "src/shell/tools/probes" / script.name)
         for name in (
             "src/python/trackmania_mac/probes/probe_runner.py",

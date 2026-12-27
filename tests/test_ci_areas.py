@@ -135,13 +135,6 @@ class CiAreaTests(unittest.TestCase):
             with self.subTest(job=job):
                 self.assertIn(f"needs.changes.outputs.{job} == 'true'", workflow)
 
-    def test_the_required_check_covers_both_macos_26_jobs(self):
-        # The branch rules require `check`, which GitHub counts as passed when skipped.
-        workflow = (ROOT / ".github/workflows/check.yml").read_text()
-        job = workflow.split("\n  check:\n")[1].split("\n  c-helpers:")[0]
-        self.assertIn("needs: [scripts, package]", job)
-        self.assertIn("if: ${{ always() }}", job)
-
 
 MERGED, HEAD, TREE = "a" * 40, "b" * 40, "c" * 40
 

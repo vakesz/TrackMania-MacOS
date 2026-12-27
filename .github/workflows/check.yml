@@ -67,7 +67,7 @@ jobs:
           printf '%s\n' "$areas" | tee -a "$GITHUB_OUTPUT"
   # Shell, Python (pytest under xdist) and the CLI integration test
   # (make check-scripts).
-  scripts:
+  check:
     needs: changes
     timeout-minutes: 25
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.scripts == 'true') }}
@@ -126,51 +126,14 @@ jobs:
         # -j2 runs the single-threaded CLI script beside pytest. The tests mostly
         # wait on subprocesses, so there are more workers than the three vCPUs.
         run: make -j2 check-scripts PYTEST_WORKERS=5 PYTEST_FLAGS=--durations=15
-  # Build, sign and zip the hub app as a release does, so a broken package fails
-  # in review instead of at tag-build time. The release build of the hub keeps
-  # every core busy for minutes, so it does not share a runner with the tests.
-  package:
-    needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.package == 'true') }}
-    timeout-minutes: 20
-    # macOS 26 for its Xcode: the Icon Composer icon needs actool from Xcode 26
-    # or later.
-    runs-on: macos-26
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: 0.13.13
-          python-version: "3.12"
-      - name: Package the hub
-        env:
-          TRACKMANIA_MAC_TEST_PACKAGE: "1"
-        run: uv run --frozen --group test pytest -q -rs tests/test_hub_package.py -k test_native_hub_bundle_and_zip
-  # The check the branch rules require. It passes only if the jobs above passed
-  # or were not needed. always(): a skipped required check counts as passed.
-  check:
-    needs: [scripts, package]
-    if: ${{ always() }}
-    timeout-minutes: 5
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Require the scripts and package jobs
-        env:
-          SCRIPTS: ${{ needs.scripts.result }}
-          PACKAGE: ${{ needs.package.result }}
-        run: |
-          set -euo pipefail
-          echo "scripts: $SCRIPTS, package: $PACKAGE"
-          for result in "$SCRIPTS" "$PACKAGE"; do
-            [[ "$result" == success || "$result" == skipped ]]
-          done
-  # SwiftLint and the hub's Swift tests (make check-swift).
+  # SwiftLint and the hub's Swift tests (make check-swift), then the packaged hub.
+  # They share a runner: the account runs only a few macOS jobs at once, so a
+  # third job for each pull request would lengthen everyone's queue.
   swift:
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.swift == 'true') }}
-    timeout-minutes: 15
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.swift == 'true' || needs.changes.outputs.package == 'true') }}
+    timeout-minutes: 20
+    # macOS 15 for its default Xcode 16: the hub must build with it too.
     runs-on: macos-15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -206,6 +169,20 @@ jobs:
             swift-${{ runner.os }}-${{ runner.arch }}-${{ steps.swift.outputs.toolchain }}-
       - name: Validate
         run: make check-swift
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: ${{ needs.changes.result != 'success' || needs.changes.outputs.package == 'true' }}
+        with:
+          version: 0.13.13
+          python-version: "3.12"
+      # Build, sign and zip the hub app as a release does, so a broken package
+      # fails in review instead of at tag-build time. The Icon Composer icon needs
+      # actool from Xcode 26 or later.
+      - name: Package the hub
+        if: ${{ needs.changes.result != 'success' || needs.changes.outputs.package == 'true' }}
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+          TRACKMANIA_MAC_TEST_PACKAGE: "1"
+        run: uv run --frozen --group test pytest -q -rs tests/test_hub_package.py -k test_native_hub_bundle_and_zip
   # The two MinGW helpers are only built by make build, which CI never runs.
   # Compile them with the flags the build and the session monitor use, so a
   # warning fails here and not on a user's machine. Linux runners queue far
@@ -260,7 +237,7 @@ jobs:
   # Every runtime patch applies, in sorted order, to the exact pinned source
   # in config/sources.json. Applying needs only git and Python, so this runs
   # on Linux; fetching the pinned Wine tree dominates its runtime. x87sidecar
-  # is covered by the scripts job above instead.
+  # is covered by the check job above instead.
   patch-apply:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.patch-apply == 'true') }}

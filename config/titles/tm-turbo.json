@@ -22,5 +22,5 @@
   "source_sha256": null,
   "source_size": null,
   "requires_serial": false,
-  "notes": "Copy game files from an existing TrackMania Turbo Steam install (pick its steamapps/common/TrackMania Turbo folder). The game is 64-bit Steam DRM; expect extra qualification before it plays under the 32-bit runtime."
+  "notes": "Copy game files from an existing TrackMania Turbo Steam install (pick its steamapps/common/TrackMania Turbo folder). The game is 64-bit and uses Steam's copy protection, so it is not expected to run yet."
 }

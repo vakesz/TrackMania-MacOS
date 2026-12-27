@@ -1497,6 +1497,17 @@ class RetireSettingsAppTests(unittest.TestCase):
         # Nothing left: nothing to do.
         self.assertFalse(self.retire())
 
+    def test_trackmania_2020s_settings_app_is_removed(self):
+        # The name v0.5.0 to v0.9.0 installed.
+        title = TITLES["tm-2020"]
+        game = make_app(self.fx.apps / title.app_name, title.bundle_id_game)
+        settings = make_app(
+            self.fx.apps / "Trackmania (2020) Settings.app", title.legacy_bundle_ids_settings[0]
+        )
+        with mock.patch.dict(os.environ, TRACKMANIA_MAC_TITLE="tm-2020"):
+            self.assertTrue(self.retire(game))
+        self.assertFalse(os.path.lexists(settings))
+
     def test_a_renamed_settings_app_is_found_by_the_recorded_name(self):
         root = self.fx.root("tmu")
         root.mkdir(parents=True)

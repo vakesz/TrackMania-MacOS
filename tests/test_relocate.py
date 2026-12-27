@@ -197,6 +197,23 @@ class Base(unittest.TestCase):
     def migrate(self, **kwargs):
         return relocate.migrate(home=self.home, report=self.messages.append, **kwargs)
 
+    def crash_at(self, step):
+        """Run the move until the process dies at rename number STEP (1-based)."""
+        dies = failing_at(relocate._move, step, Crash())
+        with (
+            mock.patch.object(relocate, "_move", dies),
+            mock.patch.object(relocate, "_rollback", side_effect=Crash()),
+        ):
+            with self.assertRaises(Crash):
+                self.migrate()
+
+    def clear_home(self):
+        for child in list(self.home.iterdir()):
+            if child.is_dir() and not child.is_symlink():
+                shutil_module.rmtree(child)
+            else:
+                child.unlink()
+
     def install_everything(self):
         for title_id in LEGACY_IDS:
             self.legacy.install(title_id)
@@ -450,36 +467,59 @@ class SavesAreNeverLostTests(Base):
                 self.assertTrue(any("locked" in m or "bad link" in m for m in self.messages))
                 self.reset()
 
-    def test_a_tampered_record_is_refused(self):
-        tamper = {
-            "target outside the data folder": lambda item: item.update(
-                target=str(self.home / "Documents/elsewhere")
-            ),
-            "target of another kind": lambda item: item.update(
-                target=str(self.legacy.data / "logs/x")
-            ),
-            "identity as text": lambda item: item.update(identity=["1", "2"]),
-            "control character": lambda item: item.update(source=item["source"] + "\x01"),
+    def test_an_unusable_record_is_refused_before_anything_moves(self):
+        titles = self.home / "other-titles"
+        shutil_module.copytree(ROOT / "config/titles", titles)
+        (titles / "tmnf.json").unlink()
+        moved = json.loads((titles / "tmu.json").read_text())
+        moved["legacy_prefix_subdir"] = "TMNF/Elsewhere"
+        (titles / "tmu.json").write_text(json.dumps(moved))
+        self.crash_at(2)
+        path = self.legacy.data / relocate.JOURNAL
+        original = path.read_text()
+
+        def saves(data):
+            return next(item for item in data["moves"] if item["kind"] == "saves")
+
+        changes = {
+            "no version": lambda data: data.pop("version"),
+            "no moves": lambda data: data.pop("moves"),
+            "no roots": lambda data: data.pop("roots"),
+            "a root of no title": lambda data: data["roots"][0].__setitem__(0, "/elsewhere"),
+            "unknown kind": lambda data: saves(data).update(kind="other"),
+            "unknown title": lambda data: saves(data).update(title="other"),
+            "no title": lambda data: saves(data).update(title=None),
+            "title as a list": lambda data: saves(data).update(title=["tmnf"]),
+            "identity as text": lambda data: saves(data).update(identity=["1", "2"]),
+            "short identity": lambda data: saves(data).update(identity=[1]),
+            "source as a number": lambda data: saves(data).update(source=1),
+            "another titles folder": lambda data: None,
         }
-        for name, change in tamper.items():
+        for key in ("kind", "source", "target", "nominal", "title", "identity"):
+            changes[f"no {key}"] = lambda data, key=key: saves(data).pop(key)
+        for name, change in changes.items():
             with self.subTest(name=name):
-                with (
-                    mock.patch.object(relocate, "_move", side_effect=Crash()),
-                    mock.patch.object(relocate, "_rollback", side_effect=Crash()),
-                ):
-                    with self.assertRaises(Crash):
-                        self.migrate()
-                path = self.legacy.data / relocate.JOURNAL
-                journal = json.loads(path.read_text())
-                saves = next(item for item in journal["moves"] if item["kind"] == "saves")
-                change(saves)
-                path.write_text(json.dumps(journal))
+                data = json.loads(original)
+                change(data)
+                path.write_text(json.dumps(data))
+                environment = {}
+                if name == "another titles folder":
+                    environment["TRACKMANIA_MAC_TITLES_DIR"] = str(titles)
                 picture = tree(self.home)
-                with self.assertRaisesRegex(relocate.Blocked, "cannot be used"):
-                    self.migrate()
+                with mock.patch.dict(os.environ, environment):
+                    with self.assertRaisesRegex(relocate.Blocked, "cannot be used"):
+                        self.migrate()
+                    status = relocate.status(self.home)
+                self.assertEqual((status["state"], status["partial"]), ("blocked", True))
                 self.assertEqual(tree(self.home), picture)
+        for text in ("", "[]", "3", '{"version": 1, "moves": 3, "roots": []}'):
+            with self.subTest(text=text):
+                path.write_text(text)
                 self.assertEqual(relocate.status(self.home)["state"], "blocked")
-                self.reset()
+        path.write_text(original)
+        self.migrate()
+        self.assert_saves_intact()
+        self.assert_new_layout()
 
     def reset(self):
         """Back to a fresh old layout for the next subtest."""
@@ -593,6 +633,89 @@ class MigrationTests(Base):
         self.assertEqual(
             (profile / "Documents").resolve(), (self.legacy.data / "saves/tmnf").resolve()
         )
+        self.assertEqual(relocate.status(self.home)["state"], "none")
+
+    # What a user may have linked: the folder, and the title installed.
+    LINKED = {
+        "title root": ("Games/TMNF", "tmnf"),
+        "root of another title": ("Games/TMNF", "tmu"),
+        "support": ("Library/Application Support/TMNF", "tmnf"),
+        "cache": ("Library/Caches/TMNF", "tmnf"),
+        "logs": ("Library/Logs/TMNF", "tmnf"),
+    }
+
+    def linked_install(self, folder, title_id):
+        """An old install whose FOLDER is a link; returns (link, what it leads to)."""
+        self.clear_home()
+        self.legacy.install(title_id)
+        self.legacy.shared()
+        link, elsewhere = self.home / folder, self.home / "Elsewhere/old"
+        elsewhere.parent.mkdir()
+        link.rename(elsewhere)
+        link.symlink_to(elsewhere, target_is_directory=True)
+        return link, elsewhere
+
+    def test_a_link_to_an_old_folder_never_dangles_after_the_move(self):
+        for name, arguments in self.LINKED.items():
+            with self.subTest(name=name):
+                link, elsewhere = self.linked_install(*arguments)
+                self.migrate()
+                self.assertTrue(link.is_symlink())
+                self.assertTrue(elsewhere.is_dir())
+                self.assertTrue((self.legacy.data / "logs/play.log").is_file())
+                self.assertTrue((self.legacy.data / "cache/directx_Jun2010_redist.exe").is_file())
+                self.assertEqual(relocate.status(self.home)["state"], "none")
+                self.assertEqual(self.migrate(), 0)
+
+    def test_a_link_an_earlier_version_left_dangling_does_not_block(self):
+        for name, (folder, title_id) in self.LINKED.items():
+            with self.subTest(name=name):
+                link, elsewhere = self.linked_install(folder, title_id)
+                self.migrate()
+                if elsewhere.is_dir():
+                    shutil_module.rmtree(elsewhere)  # As that version did, once it was empty.
+                self.assertFalse(link.exists())
+                self.assertEqual(relocate.status(self.home)["state"], "none")
+                # An uninstall leaves the title root, so the block does not come back.
+                shutil_module.rmtree(self.legacy.data / "games" / title_id / "prefix")
+                shutil_module.rmtree(self.legacy.data / "saves" / title_id)
+                self.assertEqual(relocate.status(self.home)["state"], "none")
+                self.assertTrue(link.is_symlink())
+
+    def test_a_link_to_a_missing_disk_or_folder_still_blocks(self):
+        for name, (folder, title_id) in self.LINKED.items():
+            for target in (
+                Path("/Volumes/Unplugged trackmania-mac disk/TMNF"),
+                Path("/Volumes/Unplugged trackmania-mac disk"),
+                self.home / "Unplugged/TMNF",
+            ):
+                with self.subTest(name=name, target=target):
+                    link, _ = self.linked_install(folder, title_id)
+                    self.migrate()
+                    link.unlink()
+                    link.symlink_to(target)
+                    picture = tree(self.home)
+                    status = relocate.status(self.home)
+                    self.assertEqual(status["state"], "blocked")
+                    self.assertIn("Reconnect the disk", status["reason"])
+                    with self.assertRaises(relocate.Blocked):
+                        self.migrate()
+                    self.assertEqual(tree(self.home), picture)
+        # The folder above it exists, but nothing was ever moved.
+        self.clear_home()
+        (self.home / "Games").mkdir()
+        (self.home / "Games/TMNF").symlink_to(self.home / "gone")
+        self.assertEqual(relocate.status(self.home)["state"], "blocked")
+
+    def test_our_old_app_lock_does_not_keep_a_merged_cache(self):
+        self.legacy.install("tmnf")
+        self.legacy.shared()
+        (self.legacy.cache / relocate.LEGACY_APP_LOCK).touch()
+        (self.legacy.data / "cache").mkdir(parents=True)
+        (self.legacy.data / "cache/other").write_text("new")
+        self.migrate()
+        self.assertFalse(os.path.lexists(self.legacy.cache))
+        self.assertFalse(any("Caches/TMNF (kept" in line for line in self.messages))
 
     def test_custom_support_and_cache_stay_put(self):
         self.legacy.install("tmnf")
@@ -648,6 +771,114 @@ class MigrationTests(Base):
         self.assertEqual((self.legacy.logs / "play.log").read_text(), "log")
         self.assertTrue((self.legacy.data / "runtime/0.4.3/bin/wine").is_file())
         self.assertEqual(relocate.status(self.home)["state"], "none")
+
+
+class FirstReleaseTests(Base):
+    """v0.1.0 to v0.3.0 marked the prefix .mactmnf-prefix, empty before v0.3.0."""
+
+    def setUp(self):
+        super().setUp()
+        self.install()
+
+    def install(self, text="tmnf:1\n"):
+        self.clear_home()
+        self.prefix = self.legacy.install("tmnf")
+        shutil_module.rmtree(self.legacy.support)
+        (self.prefix / ".tmnf-prefix").unlink()
+        (self.prefix / legacy.FIRST_PREFIX_MARKER).write_text(text)
+        (self.prefix.parent / ".prefix.mactmnf-operation.lock").touch()
+        self.identity = relocate._identity(self.prefix)
+        self.saves = fingerprint(self.legacy.userdata("tmnf"))
+        self.new = self.legacy.data / "games/tmnf/prefix"
+        self.messages.clear()
+
+    def assert_moved(self, text="tmnf:1\n"):
+        self.assertEqual(relocate._identity(self.new), self.identity)
+        self.assertEqual((self.new / markers.PREFIX).read_text(), "tmnf:1\n")
+        self.assertEqual((self.new / legacy.FIRST_PREFIX_MARKER).read_text(), text)
+        saves = self.legacy.data / "saves/tmnf"
+        self.assertEqual(fingerprint(saves), self.saves)
+        documents = self.new / "drive_c/users/player/Documents"
+        self.assertEqual(documents.resolve(strict=True), saves)
+        self.assertFalse(os.path.lexists(self.home / "Games"))
+        self.assertTrue(any("Choose Install in the hub" in line for line in self.messages))
+        self.assertTrue(state._prefix_ready(TITLES["tmnf"], self.new).ready)
+        self.assertEqual(relocate.status(self.home)["state"], "none")
+
+    def test_the_prefix_moves_with_its_saves(self):
+        for text in ("", "tmnf:1\n"):
+            with self.subTest(text=text):
+                self.install(text)
+                self.migrate()
+                self.assert_moved(text)
+
+    def test_a_prefix_left_behind_when_its_saves_moved_follows_them(self):
+        target = self.legacy.data / "saves/tmnf"
+        target.parent.mkdir(parents=True)
+        self.legacy.userdata("tmnf").rename(target)
+        self.migrate()
+        self.assert_moved()
+
+    def test_a_kill_between_the_marker_and_the_rename_is_finished(self):
+        self.crash_at(1)
+        self.assertEqual((self.prefix / markers.PREFIX).read_text(), "tmnf:1\n")
+        self.assertEqual((self.prefix / legacy.FIRST_PREFIX_MARKER).read_text(), "tmnf:1\n")
+        self.assertEqual(relocate.status(self.home)["state"], "pending")
+        self.migrate()
+        self.assert_moved()
+
+    def test_a_rollback_takes_the_new_marker_away(self):
+        picture = tree(self.home / "Games")
+        dies = failing_at(relocate._move, 2, OSError(5, "injected failure"))
+        with mock.patch.object(relocate, "_move", dies):
+            with self.assertRaisesRegex(OSError, "put back"):
+                self.migrate()
+        self.assertEqual(
+            {k: v for k, v in tree(self.home / "Games").items() if "lock" not in k},
+            {k: v for k, v in picture.items() if "lock" not in k},
+        )
+        self.migrate()
+        self.assert_moved()
+
+    def test_a_failed_rollback_keeps_both_markers_and_the_record(self):
+        original = managed_paths.rename_exclusive
+
+        def flaky(source, target):
+            # The saves cannot move, and then the prefix cannot go back.
+            if Path(source) in (self.legacy.userdata("tmnf"), self.new):
+                raise OSError(5, "injected failure")
+            return original(source, target)
+
+        with mock.patch.object(managed_paths, "rename_exclusive", flaky):
+            with self.assertRaisesRegex(OSError, "could not be moved back"):
+                self.migrate()
+        self.assertTrue((self.legacy.data / relocate.JOURNAL).is_file())
+        for name in (legacy.FIRST_PREFIX_MARKER, markers.PREFIX):
+            self.assertEqual((self.new / name).read_text(), "tmnf:1\n")
+        self.assertEqual(fingerprint(self.legacy.userdata("tmnf")), self.saves)
+        self.migrate()
+        self.assert_moved()
+
+    def test_what_is_not_safely_its_prefix_stays_and_never_blocks(self):
+        def occupied():
+            (self.new / "drive_c").mkdir(parents=True)
+
+        for name, change in {
+            "setup not finished": (self.prefix / legacy.FIRST_INITIALIZING_MARKER).touch,
+            "another marker text": lambda: (self.prefix / legacy.FIRST_PREFIX_MARKER).write_text(
+                "tmu:1\n"
+            ),
+            "never set up": (self.prefix / "system.reg").unlink,
+            "the hub has a prefix": occupied,
+        }.items():
+            with self.subTest(name=name):
+                self.install()
+                change()
+                self.migrate()
+                self.assertEqual(relocate._identity(self.prefix), self.identity)
+                self.assertFalse(os.path.lexists(self.prefix / markers.PREFIX))
+                self.assertTrue(any(f"Kept {self.prefix} (kept" in m for m in self.messages))
+                self.assertEqual(relocate.status(self.home)["state"], "none")
 
 
 class BlockedTests(Base):
@@ -1564,30 +1795,57 @@ class PortTests(Base):
         self.port.install()
         self.prefix_identity = relocate._identity(self.port.prefix)
 
-    def test_a_tampered_record_is_refused(self):
-        with (
-            mock.patch.object(relocate, "_move", side_effect=Crash()),
-            mock.patch.object(relocate, "_rollback", side_effect=Crash()),
+    def test_a_record_of_v0_10_0_resumes(self):
+        """Its journal also holds ports and shared folders, and may name a user's link."""
+        port, old = self.port, self.legacy
+        old.install("tmnf")
+        old.shared()
+        real_logs = self.home / "Elsewhere/logs"
+        real_logs.parent.mkdir()
+        old.logs.rename(real_logs)
+        old.logs.symlink_to(real_logs, target_is_directory=True)
+        saves = fingerprint(old.userdata("tmnf"))
+        moves = []
+        for kind, source, target, nominal, title in (
+            ("prefix", old.root("tmnf") / "prefix", old.data / "games/tmnf/prefix", None, "tmnf"),
+            ("saves", old.userdata("tmnf"), old.data / "saves/tmnf", None, "tmnf"),
+            ("cache", old.cache, old.data / "cache", None, None),
+            ("logs", real_logs, old.data / "logs", old.logs, None),
+            ("port-prefix", port.prefix, port.new_prefix, None, "tm-2020"),
         ):
-            with self.assertRaises(Crash):
-                self.migrate()
-        path = self.port.data / relocate.JOURNAL
-        original = path.read_text()
-        for name, change in {
-            "target": lambda item, data: item.update(
-                target=str(self.port.data / "games/tmnf/prefix")
-            ),
-            "source": lambda item, data: item.update(source=str(self.home / "Documents")),
-            "title": lambda item, data: item.update(title="tmnf"),
-            "ports": lambda item, data: data.update(ports=[{"title": "tmnf", "marker": True}]),
-        }.items():
-            with self.subTest(name=name):
-                data = json.loads(original)
-                change(data["moves"][0], data)
-                path.write_text(json.dumps(data))
-                with self.assertRaisesRegex(relocate.Blocked, "cannot be used"):
-                    self.migrate()
-                self.assertTrue(self.port.prefix.is_dir())
+            moves.append(
+                {
+                    "kind": kind,
+                    "source": str(source),
+                    "target": str(target),
+                    "nominal": str(nominal or source),
+                    "title": title,
+                    "identity": list(relocate._identity(source)),
+                }
+            )
+        root = str(old.root("tmnf"))
+        journal = {
+            "version": 1,
+            "moves": moves,
+            "roots": [[root, root]],
+            "cache": [str(old.cache), str(old.cache)],
+            "logs": [str(old.logs), str(real_logs)],
+            "ports": [{"title": "tm-2020", "marker": True}],
+        }
+        # It died after the first rename.
+        (old.data / "games/tmnf").mkdir(parents=True)
+        (old.root("tmnf") / "prefix").rename(old.data / "games/tmnf/prefix")
+        (old.data / relocate.JOURNAL).write_text(json.dumps(journal))
+        self.assertEqual(relocate.status(self.home)["state"], "pending")
+        self.assertEqual(self.migrate(), 4)
+        self.assert_moved()
+        self.assertEqual(fingerprint(old.data / "saves/tmnf"), saves)
+        self.assertEqual((old.data / "logs/play.log").read_text(), "log")
+        self.assertTrue((old.data / "cache/directx_Jun2010_redist.exe").is_file())
+        # The support folder was not in that record, so it still waits.
+        self.assertEqual(relocate.status(self.home)["from"], [str(old.support)])
+        self.migrate()
+        self.assertEqual(relocate.status(self.home)["state"], "none")
 
     def test_connect_data_under_another_windows_user_is_reported(self):
         other = self.port.prefix / "drive_c/users/someone"

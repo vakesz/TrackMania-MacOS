@@ -69,6 +69,13 @@ MARKERS = {
     # an old runtime may be removed (guard/storage.py).
     "RUNTIME": ".tmnf-runtime",
 }
+# In a prefix of v0.1.0 to v0.3.0, which only had tmnf: ownership (empty before
+# v0.3.0) and a setup that did not finish. Only guard/relocate.py reads them, to
+# give such a prefix this release's marker as it moves.
+FIRST_TITLE = "tmnf"  # the only one they installed
+FIRST_PREFIX_MARKER = ".mactmnf-prefix"
+FIRST_INITIALIZING_MARKER = ".mactmnf-initializing"
+FIRST_OPERATION_LOCK_SUFFIX = ".mactmnf-operation.lock"
 TOMBSTONE_INFIX = ".tmnf-removing"
 RELINK_INFIX = ".tmnf-relink"
 # A relinked launcher of an earlier release locks its prefix under this name,

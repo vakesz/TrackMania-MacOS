@@ -3,11 +3,6 @@ import XCTest
 
 @MainActor
 final class TrackPackTests: XCTestCase {
-    private func title(_ json: String) throws -> HubTitle {
-        let data = Data(#"{"schema":3,"titles":[\#(json)]}"#.utf8)
-        return try XCTUnwrap(HubBackend.decodeSnapshot(data).titles.first)
-    }
-
     private let pack = HubTrackPack(label: "about 9,000 community tracks", size: 70_062_938)
 
     func testDecodesTrackPackOrNil() throws {
@@ -24,13 +19,6 @@ final class TrackPackTests: XCTestCase {
         XCTAssertEqual(try title(#"{"id":"x"}"#).includes, [])
         XCTAssertEqual(try title(#"{"id":"x","includes":null}"#).includes, [])
         XCTAssertEqual(try title(#"{"id":"x","includes":"CoreMod"}"#).includes, [])
-    }
-
-    func testGameSettingsSummary() {
-        XCTAssertEqual(GameSettingsCard.display(HubLaunchOptions()), "Full screen")
-        XCTAssertEqual(GameSettingsCard.display(HubLaunchOptions(windowSize: "1280x720")), "Window, 1280 × 720")
-        XCTAssertEqual(GameSettingsCard.controllers([]), "None connected")
-        XCTAssertEqual(GameSettingsCard.controllers(["Xbox Wireless Controller"]), "Xbox Wireless Controller")
     }
 
     func testCheckboxNamesTheTracksAndTheDownloadSize() {
@@ -50,25 +38,20 @@ final class TrackPackTests: XCTestCase {
                        ["hub", "run", "tm-original", "import", "--source", source.path])
     }
 
-    private func decodeTitle(_ fields: String) throws -> HubTitle {
-        let json = "{\"id\":\"t\",\"name\":\"T\"\(fields)}"
-        return try JSONDecoder().decode(HubTitle.self, from: Data(json.utf8))
-    }
-
     func testKeyHelpAndInstallerNoteDecodeTolerantly() throws {
-        let full = try decodeTitle(",\"cdKeyHelp\":\"https://example.test/key.md\",\"installerNote\":\"Pick the disc.\"")
+        let full = try title(#"{"id":"t","cdKeyHelp":"https://example.test/key.md","installerNote":"Pick the disc."}"#)
         XCTAssertEqual(full.cdKeyHelp?.absoluteString, "https://example.test/key.md")
         XCTAssertEqual(full.installerNote, "Pick the disc.")
-        let absent = try decodeTitle("")
+        let absent = try title(#"{"id":"t"}"#)
         XCTAssertNil(absent.cdKeyHelp)
         XCTAssertNil(absent.installerNote)
-        let nulls = try decodeTitle(",\"cdKeyHelp\":null,\"installerNote\":null")
+        let nulls = try title(#"{"id":"t","cdKeyHelp":null,"installerNote":null}"#)
         XCTAssertNil(nulls.cdKeyHelp)
         XCTAssertNil(nulls.installerNote)
-        let odd = try decodeTitle(",\"cdKeyHelp\":\"http://example.test/key\",\"installerNote\":\"  \"")
+        let odd = try title(#"{"id":"t","cdKeyHelp":"http://example.test/key","installerNote":"  "}"#)
         XCTAssertNil(odd.cdKeyHelp)
         XCTAssertNil(odd.installerNote)
-        let wrong = try decodeTitle(",\"cdKeyHelp\":5,\"installerNote\":7")
+        let wrong = try title(#"{"id":"t","cdKeyHelp":5,"installerNote":7}"#)
         XCTAssertNil(wrong.cdKeyHelp)
         XCTAssertNil(wrong.installerNote)
     }

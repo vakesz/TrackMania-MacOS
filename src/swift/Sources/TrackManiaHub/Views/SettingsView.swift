@@ -6,7 +6,7 @@ struct SettingsView: View {
     @AppStorage(HubDefaults.settingsTab) private var tab = SettingsTab.general
     @State private var pendingClean: HubCleanKind?
 
-    private var busy: Bool { model.runningAction != nil }
+    private var busy: Bool { model.isBusy }
     private var storage: HubStorage? { model.snapshot?.storage }
 
     var body: some View {
@@ -34,7 +34,7 @@ struct SettingsView: View {
         .frame(width: 480)
         .confirmationDialog(confirmationTitle, isPresented: confirming, titleVisibility: .visible) {
             if let kind = pendingClean {
-                Button(confirmationButton(kind), role: .destructive) { model.clean(kind) }
+                Button(kind.label, role: .destructive) { model.clean(kind) }
             }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -104,7 +104,7 @@ struct SettingsView: View {
             LabeledContent("Logs folder") {
                 HStack {
                     Text(HubStorage.sizeText(storage?.logs?.bytes)).foregroundStyle(.secondary)
-                    Button("Open Logs Folder") { model.openLogsFolder(reportingIn: .storage) }
+                    Button("Open Logs Folder") { model.openLogsFolder() }
                         .disabled(!model.canOpenLogs)
                 }
             }
@@ -163,14 +163,6 @@ struct SettingsView: View {
         case nil: ""
         }
     }
-
-    private func confirmationButton(_ kind: HubCleanKind) -> String {
-        switch kind {
-        case .downloads: String(localized: "Clear Downloads")
-        case .runtimes: String(localized: "Remove Old Runtimes")
-        case .logs: String(localized: "Clear Logs")
-        }
-    }
 }
 
 /// Display mode, resolution, frame rate, sound and x87 acceleration of an installed title.
@@ -206,15 +198,19 @@ struct GameDefaultsSection: View {
     @ViewBuilder
     private func content(title: HubTitle, options: HubLaunchOptions) -> some View {
         let lock = SettingsGate.gameDefaultsLock(options, sessionActive: title.sessionActive)
-        let locked = lock != nil || model.runningAction != nil
+        let locked = lock != nil || model.isBusy
         let current = Binding(get: { draft ?? GameDefaultsDraft(options) }, set: { draft = $0 })
         Section {
             Picker("Game", selection: Binding(get: { title.id }, set: { selectedID = $0; draft = nil })) {
                 ForEach(titles) { Text($0.name).tag($0.id) }
             }
         } footer: {
-            Text(lock ?? String(localized: "Changes apply the next time the game starts."))
-                .font(.callout).foregroundStyle(.secondary)
+            if lock == nil, options.needsRepair, let warning = options.reason {
+                Text(warning).font(.callout).foregroundStyle(.orange)
+            } else {
+                Text(lock ?? String(localized: "Changes apply the next time the game starts."))
+                    .font(.callout).foregroundStyle(.secondary)
+            }
         }
         displaySection(current, options: options, locked: locked)
         audioSection(current, options: options, locked: locked)
@@ -225,7 +221,7 @@ struct GameDefaultsSection: View {
                     .keyboardShortcut(.defaultAction)
                     .disabled(!SettingsGate.canApply(current.wrappedValue, options: options,
                                                      sessionActive: title.sessionActive,
-                                                     busy: model.runningAction != nil))
+                                                     busy: model.isBusy))
             }
             .onChange(of: options) { _, _ in draft = nil }
         }
@@ -305,8 +301,7 @@ struct GameDefaultsSection: View {
     private func apply(title: HubTitle, options: HubLaunchOptions, draft: GameDefaultsDraft) {
         let changes = draft.changes(from: options)
         guard !changes.isEmpty else { return }
-        model.setDefaults(title: title.id, windowSize: changes.windowSize, audio: changes.audio, x87: changes.x87,
-                          resolution: changes.resolution, frameRate: changes.frameRate)
+        model.setDefaults(title: title.id, changes)
     }
 }
 
@@ -367,20 +362,11 @@ struct AboutSection: View {
 /// Formatting helpers for the About tab, kept separate from the view so they are testable.
 enum AboutInfo {
     static func version(bundleVersion: String?, snapshotVersion: String?) -> String {
-        firstNonEmpty(bundleVersion, snapshotVersion) ?? String(localized: "Unknown")
+        [bundleVersion, snapshotVersion].compactMap(\.self).first { !$0.isEmpty } ?? String(localized: "Unknown")
     }
 
     static func runtime(_ current: String?) -> String? {
-        firstNonEmpty(current)
-    }
-
-    private static func firstNonEmpty(_ values: String?...) -> String? {
-        for value in values {
-            if let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty {
-                return trimmed
-            }
-        }
-        return nil
+        current.flatMap { $0.isEmpty ? nil : $0 }
     }
 }
 

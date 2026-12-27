@@ -58,6 +58,8 @@ final class HubViewModel: ObservableObject {
 
     @Published private(set) var snapshot: HubSnapshot?
     @Published private(set) var message: String?
+    /// What the last reload reported; every successful reload replaces or clears it.
+    @Published private(set) var reloadMessage: String?
     @Published private(set) var runningAction: String?
     @Published private(set) var runningTitleID: String?
     @Published private(set) var activityTitleID: String?
@@ -80,7 +82,7 @@ final class HubViewModel: ObservableObject {
     /// Not published by the view model: only views that show output observe it.
     let activity = InstallerActivity()
 
-    /// Called when a run ends and the UI is idle again (the quit flow waits on it).
+    /// Called when a run or the move ends and the UI is idle again (the quit flow waits on it).
     var onIdle: (() -> Void)?
     /// Asks whether to add a title's community tracks: true or false, or nil to cancel the
     /// import. Replaced in tests.
@@ -138,6 +140,7 @@ final class HubViewModel: ObservableObject {
         guard let backend else { return }
         if clearMessage {
             message = nil
+            reloadMessage = nil
         }
         // Only the latest reload may publish; an older one finishing late must not overwrite it.
         reloadTask?.cancel()
@@ -159,8 +162,7 @@ final class HubViewModel: ObservableObject {
                 reloading = false
                 lastReloadFailed = true
                 // Keep any previous snapshot on screen; just report the problem.
-                if snapshot != nil { activityTitleID = selectedTitleID }
-                message = error.localizedDescription
+                reloadMessage = error.localizedDescription
             }
         }
     }
@@ -173,12 +175,11 @@ final class HubViewModel: ObservableObject {
         let resolved = Self.resolvedSelection(
             current: selectedTitleID, stored: defaults.string(forKey: HubDefaults.selectedTitle), in: snapshot.titles)
         if resolved != selectedTitleID { selectedTitleID = resolved }
-        if !snapshot.skippedTitles.isEmpty {
-            let count = snapshot.skippedTitles.count
-            activityTitleID = selectedTitleID
-            message = count == 1
-                ? String(localized: "1 title could not be read and was skipped.")
-                : String(localized: "\(count) titles could not be read and were skipped.")
+        let count = snapshot.skippedTitles.count
+        reloadMessage = switch count {
+        case 0: nil
+        case 1: String(localized: "1 title could not be read and was skipped.")
+        default: String(localized: "\(count) titles could not be read and were skipped.")
         }
     }
 
@@ -204,10 +205,12 @@ final class HubViewModel: ObservableObject {
         let handle = HubCommandHandle()
         commandHandle = handle
         message = nil
+        reloadMessage = nil
         resetLog()
-        let flags = Self.echoedFlags(runtime: runtime, includeSaves: includeSaves, appName: appName,
-                                     resetAppName: resetAppName, trackPack: trackPack, openplanet: openplanet)
-        enqueue("$ trackmania-mac hub run \(title.id) \(action.id)\(flags)\n")
+        let echo = HubBackend.runArguments(titleID: title.id, actionID: action.id, runtime: runtime,
+                                           includeSaves: includeSaves, appName: appName,
+                                           resetAppName: resetAppName, trackPack: trackPack, openplanet: openplanet)
+        enqueue("$ trackmania-mac \(echo.joined(separator: " "))\n")
         Task { [weak self] in
             guard let self else { return }
             var outcome = RunOutcome.succeeded
@@ -300,12 +303,8 @@ final class HubViewModel: ObservableObject {
     var canOpenLogs: Bool { reportedLogsPath.map { FileManager.default.fileExists(atPath: $0) } ?? false }
     var canReload: Bool { backend != nil }
 
-    /// Does nothing when the folder is missing, except in Settings, where `pane` shows why.
-    func openLogsFolder(reportingIn pane: SettingsTab? = nil) {
-        guard let path = reportedLogsPath, FileManager.default.fileExists(atPath: path) else {
-            if let pane { settingsStatus = SettingsStatus(pane: pane, outcome: .failed(String(localized: "There are no logs yet."))) }
-            return
-        }
+    func openLogsFolder() {
+        guard let path = reportedLogsPath, FileManager.default.fileExists(atPath: path) else { return }
         NSWorkspace.shared.open(URL(fileURLWithPath: path))
     }
 
@@ -337,16 +336,15 @@ final class HubViewModel: ObservableObject {
         pendingOutput = ""
     }
 
+    /// An action or the move of an earlier release's files runs, or that move still waits.
+    var isBusy: Bool { runningAction != nil || migrating || snapshot?.migration?.waiting == true }
+
     func isRunning(_ title: HubTitle) -> Bool {
         runningTitleID == title.id
     }
 
-    func hasActivity(for title: HubTitle) -> Bool {
-        activityTitleID == title.id
-    }
-
     func message(for title: HubTitle) -> String? {
-        hasActivity(for: title) ? message : nil
+        (activityTitleID == title.id ? message : nil) ?? reloadMessage
     }
 
     func run(for title: HubTitle) -> RunRecord? {
@@ -357,20 +355,6 @@ final class HubViewModel: ObservableObject {
 // MARK: Import
 
 extension HubViewModel {
-    /// The flags a run echoes in its log line. Built piece by piece: one long
-    /// expression timed out the type checker on CI.
-    static func echoedFlags(runtime: RuntimeSource?, includeSaves: Bool, appName: String?,
-                            resetAppName: Bool, trackPack: Bool?, openplanet: Bool? = nil) -> String {
-        var flags = ""
-        if let runtime { flags += " --runtime \(runtime.rawValue)" }
-        if includeSaves { flags += " --include-saves" }
-        if let appName { flags += " --app-name=\(appName)" }
-        if resetAppName { flags += " --reset-app-name" }
-        if let trackPack { flags += trackPack ? " --track-pack on" : " --track-pack off" }
-        if let openplanet { flags += openplanet ? " --openplanet on" : " --openplanet off" }
-        return flags
-    }
-
     /// False when the title's installer note was shown and the player cancelled.
     func shouldContinueImport(for title: HubTitle) -> Bool {
         guard let note = title.installerNote else { return true }
@@ -589,26 +573,17 @@ extension HubViewModel {
 
     /// Deletes what the backend lists for `kind`, then reloads the snapshot.
     func clean(_ kind: HubCleanKind) {
-        let label: String
-        switch kind {
-        case .downloads: label = String(localized: "Clear Downloads")
-        case .runtimes: label = String(localized: "Remove Old Runtimes")
-        case .logs: label = String(localized: "Clear Logs")
-        }
+        let label = kind.label
         performSettingsOperation(pane: .storage, label: label, done: String(localized: "Finished: \(label)")) { backend, handle in
             try await backend.clean(kind, handle: handle)
         }
     }
 
     /// Sends only the changed defaults through `hub run TITLE set-defaults`.
-    func setDefaults(title: String, windowSize: String? = nil, audio: Bool? = nil, x87: Bool? = nil,
-                     resolution: String? = nil, frameRate: String? = nil) {
-        guard windowSize != nil || audio != nil || x87 != nil || resolution != nil || frameRate != nil else { return }
+    func setDefaults(title: String, _ defaults: GameDefaultsChanges) {
         let label = String(localized: "Apply Game Defaults")
         performSettingsOperation(pane: .games, label: label, done: String(localized: "Game defaults saved.")) { backend, handle in
-            try await backend.run(titleID: title, actionID: "set-defaults", windowSize: windowSize,
-                                  audio: audio, x87: x87, resolution: resolution, frameRate: frameRate,
-                                  handle: handle)
+            try await backend.run(titleID: title, actionID: "set-defaults", defaults: defaults, handle: handle)
         }
     }
 
@@ -616,7 +591,7 @@ extension HubViewModel {
         pane: SettingsTab, label: String, done: String,
         _ command: @escaping @Sendable (HubBackend, HubCommandHandle) async throws -> HubCommandResult
     ) {
-        guard let backend, runningAction == nil else { return }
+        guard let backend, !isBusy else { return }
         runningAction = "settings"
         settingsOperationLabel = label
         runningTitleID = nil
@@ -683,6 +658,7 @@ extension HubViewModel {
             migrating = false
             migrationFailure = failure
             reload(clearMessage: false)
+            onIdle?()
         }
     }
 }
@@ -698,28 +674,13 @@ extension HubViewModel {
             message = String(localized: "This app has not been installed yet.")
             return
         }
-        guard !pendingOpens.contains(path) else { return }
         // The wrappers are scripts that never check in with LaunchServices, so an open can
         // take up to 30 s to report back. It is awaited, so the main actor stays free during
         // that wait, and the key watch starts now rather than after it.
-        pendingOpens.insert(path)
-        var watch: Task<Void, Never>?
-        if title.needsCDKey || title.showsRegisterKey {
-            watchForCDKey(titleID: title.id)
-            watch = keyWatchTask
-        }
         let opener = appOpener
-        Task {
-            defer { pendingOpens.remove(path) }
-            do {
-                try await opener(url)
-            } catch {
-                // Only the watch this open started; a later open may have replaced it.
-                if let watch, keyWatchTask == watch { stopWatchingCDKey() }
-                message = String(localized: "macOS could not open \(url.lastPathComponent).")
-                    + " " + error.localizedDescription
-            }
-        }
+        open(path, for: title, { try await opener(url) }, failure: { error in
+            String(localized: "macOS could not open \(url.lastPathComponent).") + " " + error.localizedDescription
+        })
     }
 
     /// The pending-open key of a title's launcher; app bundles use their path.
@@ -729,8 +690,6 @@ extension HubViewModel {
     /// at once. Like opening an app, it starts the key watch for a title still missing its key.
     func openLauncher(for title: HubTitle) {
         activityTitleID = title.id
-        let key = Self.launcherOpenKey(title.id)
-        guard !pendingOpens.contains(key) else { return }
         let opener: @MainActor (String) async throws -> Void
         if let launcherOpener {
             opener = launcherOpener
@@ -739,6 +698,16 @@ extension HubViewModel {
         } else {
             return
         }
+        open(Self.launcherOpenKey(title.id), for: title, { try await opener(title.id) }, failure: { error in
+            if case let HubBackendError.commandFailed(result) = error { return Self.settingsFailure(result) }
+            return error.localizedDescription
+        })
+    }
+
+    /// Keeps `key` pending while `operation` runs, watching for the CD key meanwhile.
+    private func open(_ key: String, for title: HubTitle, _ operation: @escaping @MainActor () async throws -> Void,
+                      failure: @escaping @MainActor (Error) -> String) {
+        guard !pendingOpens.contains(key) else { return }
         pendingOpens.insert(key)
         var watch: Task<Void, Never>?
         if title.needsCDKey || title.showsRegisterKey {
@@ -748,14 +717,11 @@ extension HubViewModel {
         Task {
             defer { pendingOpens.remove(key) }
             do {
-                try await opener(title.id)
+                try await operation()
             } catch {
+                // Only the watch this open started; a later open may have replaced it.
                 if let watch, keyWatchTask == watch { stopWatchingCDKey() }
-                if case let HubBackendError.commandFailed(result) = error {
-                    message = Self.settingsFailure(result)
-                } else {
-                    message = error.localizedDescription
-                }
+                message = failure(error)
             }
         }
     }

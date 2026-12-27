@@ -2,9 +2,6 @@ import SwiftUI
 
 struct SetupChecklistCard: View {
     let title: HubTitle
-    /// True while an install or repair runs for this title; the bar only shows then.
-    var isInstalling = false
-
     /// The user's choice for this title; nil follows the default.
     @State private var userExpanded: Bool?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -33,7 +30,7 @@ struct SetupChecklistCard: View {
                     summaryRow(summary, complete: complete, expanded: nil)
                 }
                 if expanded {
-                    checklist(items, ready: ready)
+                    checklist(items)
                 }
             }
         }
@@ -66,10 +63,7 @@ struct SetupChecklistCard: View {
     }
 
     @ViewBuilder
-    private func checklist(_ items: [InstallationItem], ready: Int) -> some View {
-        if isInstalling {
-            SetupProgressBar(ready: ready, total: items.count)
-        }
+    private func checklist(_ items: [InstallationItem]) -> some View {
         VStack(alignment: .leading, spacing: HubSpacing.small) {
             ForEach(items) { item in
                 HStack(alignment: .firstTextBaseline, spacing: HubSpacing.small) {
@@ -92,30 +86,5 @@ struct SetupChecklistCard: View {
                 .accessibilityValue(item.ready ? "Ready" : "Not ready")
             }
         }
-    }
-}
-
-/// Steps ready so far, shown during an install. A plain bar instead of ProgressView, whose
-/// linear style keeps a coloured cap at zero and so looks started when nothing is ready.
-private struct SetupProgressBar: View {
-    let ready: Int
-    let total: Int
-
-    var body: some View {
-        let fraction = total > 0 ? Double(ready) / Double(total) : 0
-        GeometryReader { proxy in
-            ZStack(alignment: .leading) {
-                Capsule().fill(.quaternary)
-                if ready > 0 {
-                    Capsule()
-                        .fill(ready == total ? Color.green : Color.accentColor)
-                        .frame(width: max(proxy.size.height, proxy.size.width * fraction))
-                }
-            }
-        }
-        .frame(height: 6)
-        .accessibilityElement()
-        .accessibilityLabel("Setup progress")
-        .accessibilityValue("\(ready) of \(total) ready")
     }
 }

@@ -3,10 +3,6 @@ import XCTest
 
 @MainActor
 final class SelectionRestoreTests: XCTestCase {
-    private func suite() throws -> UserDefaults {
-        try temporaryDefaults()
-    }
-
     private func snapshot() -> HubSnapshot {
         let installed = HubInstallationState(game: true)
         return HubSnapshot(schema: 3, titles: [
@@ -20,7 +16,7 @@ final class SelectionRestoreTests: XCTestCase {
     }
 
     func testRestoresStoredTitle() throws {
-        let defaults = try suite()
+        let defaults = try temporaryDefaults()
         defaults.set("tmnf", forKey: HubDefaults.selectedTitle)
         let model = model(defaults)
         model.apply(snapshot())
@@ -28,7 +24,7 @@ final class SelectionRestoreTests: XCTestCase {
     }
 
     func testStoredTitleMissingFromSnapshotFallsBackToDefault() throws {
-        let defaults = try suite()
+        let defaults = try temporaryDefaults()
         defaults.set("gone", forKey: HubDefaults.selectedTitle)
         let model = model(defaults)
         model.apply(snapshot())
@@ -36,7 +32,7 @@ final class SelectionRestoreTests: XCTestCase {
     }
 
     func testNothingStoredUsesDefaultAndStoresChanges() throws {
-        let defaults = try suite()
+        let defaults = try temporaryDefaults()
         let model = model(defaults)
         model.apply(snapshot())
         XCTAssertEqual(model.selectedTitleID, "tmu")

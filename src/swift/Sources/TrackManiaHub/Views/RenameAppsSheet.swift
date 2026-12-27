@@ -1,18 +1,17 @@
 import SwiftUI
 
-extension HubAppNames: Identifiable {
-    var id: String { name }
-}
-
 /// The text of the rename sheet and what its buttons may do. Swift only trims; the backend validates.
 struct RenameAppsDraft: Equatable {
     let current: String
     let custom: Bool
+    /// What the backend says is wrong with the recorded name, if anything.
+    let warning: String?
     var text: String
 
     init(_ names: HubAppNames) {
         current = names.name
         custom = names.custom
+        warning = names.reason
         text = names.name
     }
 
@@ -46,6 +45,10 @@ struct RenameAppsSheet: View {
                 .textFieldStyle(.roundedBorder)
                 .onSubmit(apply)
             Text(draft.preview).font(.callout).foregroundStyle(.secondary)
+            if let warning = draft.warning {
+                Text(warning).font(.callout).foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack {
                 Button("Reset to Default") { onApply(nil); dismiss() }
                     .disabled(!draft.canReset)

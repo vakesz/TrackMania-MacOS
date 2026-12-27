@@ -7,7 +7,7 @@ struct TitleRequestDialogs: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .sheet(item: installRequest) { request in
+            .sheet(item: sheetRequest) { request in
                 if case let .install(action, title) = request {
                     InstallSheet(
                         content: InstallSheetContent(
@@ -15,10 +15,7 @@ struct TitleRequestDialogs: ViewModifier {
                             noticeDue: InstallNotices.needsAcknowledgement(title, defaults: model.defaults)),
                         onInstall: { model.resolveInstall($0, action: action, title: title) },
                         onCancel: { model.dismissRequest() })
-                }
-            }
-            .sheet(item: renameRequest) { request in
-                if case let .renameApps(title, names) = request {
+                } else if case let .renameApps(title, names) = request {
                     RenameAppsSheet(names: names) { model.resolveRename($0, title: title) }
                 }
             }
@@ -43,15 +40,10 @@ struct TitleRequestDialogs: ViewModifier {
             }
     }
 
-    private var installRequest: Binding<TitleRequest?> {
+    /// Every request but uninstall, which asks in a confirmation dialog.
+    private var sheetRequest: Binding<TitleRequest?> {
         Binding(
-            get: { if case .install = model.pendingRequest { model.pendingRequest } else { nil } },
-            set: { if $0 == nil { model.dismissRequest() } })
-    }
-
-    private var renameRequest: Binding<TitleRequest?> {
-        Binding(
-            get: { if case .renameApps = model.pendingRequest { model.pendingRequest } else { nil } },
+            get: { if case .uninstall = model.pendingRequest { nil } else { model.pendingRequest } },
             set: { if $0 == nil { model.dismissRequest() } })
     }
 
@@ -132,12 +124,7 @@ enum HubUIText {
 
     /// The dialog message: every path the backend reported, then the saves folder.
     static func uninstall(_ title: HubTitle) -> String {
-        guard let removal = title.removal else {
-            let removed = title.locations?.prefix ?? String(localized: "this game's Wine prefix")
-            let kept = title.locations?.userdata.map { String(localized: "your saved data at \($0)") }
-                ?? String(localized: "your saved data")
-            return String(localized: "This removes \(removed). It keeps \(kept) and the runtime.")
-        }
+        let removal = title.removal ?? HubRemoval()
         var parts: [String] = []
         if !removal.items.isEmpty {
             let lines = removal.items.map { "• \($0.label): \(display($0.path))" }

@@ -4,18 +4,14 @@ import XCTest
 @MainActor
 final class KeyRefreshTests: XCTestCase {
     private func model() throws -> HubViewModel {
-        let defaults = try temporaryDefaults()
-        let model = HubViewModel(backend: HubBackend(launcherURL: URL(fileURLWithPath: "/nonexistent")),
-                                 defaults: defaults)
+        let model = try hubModel()
         model.keyPollInterval = .milliseconds(10)
         model.keyPollTimeout = .seconds(5)
         return model
     }
 
     private func snapshot(keyReady: Bool?, titleID: String = "tmu") -> HubSnapshot {
-        var state = HubInstallationState()
-        state.game = HubProbe(ready: true)
-        state.gameApp = HubProbe(ready: true)
+        var state = HubInstallationState(game: true, gameApp: true)
         if let keyReady { state.cdKey = HubProbe(ready: keyReady) }
         let title = HubTitle(id: titleID, name: "U", launcher: HubLauncher(label: "Open Launcher"),
                              requiresSerial: true, state: state)

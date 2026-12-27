@@ -16,18 +16,14 @@ enum InstallNotices {
         return "\(titleID):\(digest)"
     }
 
-    static func isAcknowledged(_ title: HubTitle, defaults: UserDefaults) -> Bool {
-        guard let notice = title.installNotice else { return true }
-        let stored = defaults.stringArray(forKey: HubDefaults.acknowledgedInstallNotices) ?? []
-        return stored.contains(key(titleID: title.id, text: notice.text))
-    }
-
     static func needsAcknowledgement(_ title: HubTitle, defaults: UserDefaults) -> Bool {
-        title.installNotice != nil && !isAcknowledged(title, defaults: defaults)
+        guard let notice = title.installNotice else { return false }
+        let stored = defaults.stringArray(forKey: HubDefaults.acknowledgedInstallNotices) ?? []
+        return !stored.contains(key(titleID: title.id, text: notice.text))
     }
 
     static func acknowledge(_ title: HubTitle, defaults: UserDefaults) {
-        guard let notice = title.installNotice, !isAcknowledged(title, defaults: defaults) else { return }
+        guard let notice = title.installNotice, needsAcknowledgement(title, defaults: defaults) else { return }
         var stored = defaults.stringArray(forKey: HubDefaults.acknowledgedInstallNotices) ?? []
         stored.append(key(titleID: title.id, text: notice.text))
         defaults.set(stored, forKey: HubDefaults.acknowledgedInstallNotices)

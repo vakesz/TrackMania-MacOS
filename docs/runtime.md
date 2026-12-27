@@ -28,6 +28,7 @@ order to the exact revisions in `config/sources.json`.
 | Wine 0017 | Read the performance counter from `rdtsc` plus a per-process offset | `tests/qpc-counter.c` passes both ways (`WINE_QPC_NO_TSC` off) |
 | Wine 0018 | Answer an immediate queue wait from shared memory instead of asking wineserver | `tests/message-wait.c` gives the same answers both ways (`WINE_MSGWAIT_ASK_SERVER` off) |
 | Wine 0019 | Start a program through an app bundle named for it, so the Dock shows that name instead of "wine" (see [Names in the Dock](#names-in-the-dock)) | 32-bit and 64-bit parent and child started through their bundles, and a bundle for a different loader ignored (`smoke-app-bundles.sh`) |
+| Wine 0020 | Ask Core Text for the order of the macOS fonts once per session instead of in every process (see [Font list](#font-list)); on for every title, because the order is the one the unchanged code produced | `tests/font-faces.c` picks the same faces in the first process, a later one and with `WINE_FONTS_FROM_DESCRIPTORS` set (`smoke-fonts.sh`) |
 | Wine 0021 | Don't start OpenGL at the first window of a session to list EGL devices, which macOS doesn't have; no switch, because the list was always empty (the patch header has the details) | `smoke-display.sh` checks the display devices and that OpenGL still starts when a program uses it |
 | D9VK 0003 | Correct promoted volume-texture destination slice stride | Manual GPU volume red/green and packed-format readback probe; no automated test |
 | D9VK 0004 | Preserve the eye vector in `texm3x3vspec` | Manual GPU volume/cube reflection check; no automated test |
@@ -77,6 +78,25 @@ maps the title's game executable and `TMLoader.exe` to the game's app name, the
 settings launcher to that name followed by " Launcher", and, for Ubisoft Connect titles,
 `upc.exe`, `ubisoftconnect.exe` and `ubisoftgamelauncher.exe` to "Ubisoft
 Connect". Other programs keep the name "wine".
+
+## Font list
+
+Applies to: every title. Each Wine process that uses fonts lists the macOS fonts when it
+starts. Core Text sorts them, which takes 0.15 to 0.3 seconds of CPU time with about 900
+fonts. The order matters: when several files have the same family and style, or the same
+full name and version, Wine picks the first.
+
+With Wine 0020 only the first process of a Wine session asks Core Text. It stores the order
+in a volatile registry key, `HKCU\Software\Wine\Fonts\Mac Fonts`, and later processes load
+the same files in the same order. They use it only if the list of fonts, the state of every
+font file and the user's languages are byte for byte the same. If the stored order is
+missing, stale or damaged, they ask Core Text as before and store the order again. The key
+is never saved to disk and each prefix has its own, so no session sees another's order.
+
+It has no switch in `lib/common.sh`, because the old behaviour is preserved: the stored
+order is the one the unchanged code produced. `WINE_FONTS_FROM_DESCRIPTORS` (any value) in
+the environment makes every process ask Core Text. `smoke-fonts.sh` checks that Wine picks
+the same faces both ways.
 
 ## Native ARM64 (not used yet)
 

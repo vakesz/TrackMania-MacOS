@@ -255,6 +255,7 @@ class HubBackendTests(unittest.TestCase):
             pending = game_state()
             self.assertFalse(pending["ready"])
             self.assertIn("official updates are not finished", pending["note"])
+            self.assertIn("Choose Download and Install again", pending["note"])
             done.write_text(title.updates[0].sha256 + "\n")
             self.assertFalse(game_state()["ready"])
             done.write_text("".join(update.sha256 + "\n" for update in title.updates))

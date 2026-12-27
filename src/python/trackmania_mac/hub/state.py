@@ -191,13 +191,18 @@ def _openplanet_ready(title: registry.Title, paths: hub_paths.TitlePaths) -> Pro
 def _game_ready(title: registry.Title, paths: hub_paths.TitlePaths, prefix: pathlib.Path) -> Probe:
     if not paths.game_exe.is_file():
         return Probe(False, f"{title.name} is not installed yet")
+    if title.source_url:
+        again = "Choose Download and Install again"
+    elif title.installer == registry.ARCHIVE_INSTALLER:
+        again = "Install from the archive again"
+    else:
+        again = "Run the retail installer again"
     # A retail import whose official updates stopped: importing again skips
     # the setup and finishes them. The download flow finishes them on install.
     if title.installer == "disk-image" and updates_pending(title, prefix):
         return Probe(
             False,
-            "Installed; the official updates are not finished. "
-            "Run the retail installer again to finish them.",
+            f"Installed; the official updates are not finished. {again} to finish them.",
         )
     # The overlay and NX_COMPAT steps end with the pinned executable; until then
     # importing again finishes them (src/shell/lib/commands/import.sh).
@@ -207,12 +212,6 @@ def _game_ready(title: registry.Title, paths: hub_paths.TitlePaths, prefix: path
         and title.game_exe_sha256
         and not _pin_ok(paths.game_exe, title.game_exe_sha256)
     ):
-        if title.source_url:
-            again = "Choose Download and Install again"
-        elif title.installer == registry.ARCHIVE_INSTALLER:
-            again = "Install from the archive again"
-        else:
-            again = "Run the retail installer again"
         return Probe(
             False,
             f"Installed; the remaining install steps are not finished. {again} to finish them.",

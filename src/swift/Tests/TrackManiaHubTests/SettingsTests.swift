@@ -145,6 +145,26 @@ final class SettingsTests: XCTestCase {
         XCTAssertFalse(SettingsGate.canClearLogs(.init(), busy: true))
     }
 
+    func testInvalidRecordedSettingWarnsAndCanBeApplied() {
+        let broken = HubLaunchOptions(reason: "A recorded setting is not valid (windowSize)")
+        let draft = GameDefaultsDraft(broken)
+        XCTAssertTrue(broken.needsRepair)
+        XCTAssertTrue(SettingsGate.canApply(draft, options: broken, sessionActive: false, busy: false))
+        XCTAssertEqual(draft.changes(from: broken), GameDefaultsChanges(
+            windowSize: "fullscreen", audio: true, x87: true, resolution: "game", frameRate: "game"))
+
+        // Only what the title and its apps support is sent.
+        let limited = HubLaunchOptions(renderer: "wined3d", reason: "invalid", resolutionSupported: false)
+        XCTAssertEqual(GameDefaultsDraft(limited).changes(from: limited),
+                       GameDefaultsChanges(windowSize: "fullscreen", audio: true, x87: true))
+        let old = HubLaunchOptions(reason: "invalid", presetsReady: false)
+        XCTAssertEqual(GameDefaultsDraft(old).changes(from: old),
+                       GameDefaultsChanges(windowSize: "fullscreen", audio: true, x87: true))
+
+        // A lock's reason is not a repair.
+        XCTAssertFalse(HubLaunchOptions(editable: false, reason: "Not ours").needsRepair)
+    }
+
     func testGameDefaultTitlesAndDiagnosticsTitles() {
         let diagnostics = HubAction(id: "diagnostics", label: "Diagnostics", kind: .maintenance)
         let installed = HubInstallationState(game: true)

@@ -257,6 +257,9 @@ struct HubLaunchOptions: Decodable, Equatable {
 
     var isFullscreen: Bool { windowSize == Self.fullscreen }
 
+    /// The backend gives editable options a reason only when a recorded value is not valid.
+    var needsRepair: Bool { editable && reason != nil }
+
     /// The resolution the next start uses: the preset only in full screen, on a title and apps that apply it.
     var effectiveResolution: String {
         isFullscreen && resolutionSupported && presetsReady ? resolution : Self.gameSetting
@@ -306,13 +309,19 @@ struct GameDefaultsDraft: Equatable {
     var isValid: Bool { windowSize != nil }
 
     /// Only the values that differ from `options`; empty when nothing changed or the size is invalid.
+    /// An invalid recorded value is reported as its default, so while one is (`needsRepair`), every
+    /// value the title supports is sent, to replace it.
     func changes(from options: HubLaunchOptions) -> GameDefaultsChanges {
         guard let windowSize else { return GameDefaultsChanges() }
-        return GameDefaultsChanges(windowSize: windowSize == options.windowSize ? nil : windowSize,
-                                   audio: audio == options.audio ? nil : audio,
-                                   x87: x87 == options.x87 ? nil : x87,
-                                   resolution: resolution == options.resolution ? nil : resolution,
-                                   frameRate: frameRate == options.frameRate ? nil : frameRate)
+        let repair = options.needsRepair
+        let resolutionApplies = options.presetsReady && options.resolutionSupported
+        let frameRateApplies = SettingsGate.frameRateLock(options) == nil
+        return GameDefaultsChanges(
+            windowSize: repair || windowSize != options.windowSize ? windowSize : nil,
+            audio: repair || audio != options.audio ? audio : nil,
+            x87: repair || x87 != options.x87 ? x87 : nil,
+            resolution: (repair && resolutionApplies) || resolution != options.resolution ? resolution : nil,
+            frameRate: (repair && frameRateApplies) || frameRate != options.frameRate ? frameRate : nil)
     }
 }
 

@@ -6,7 +6,7 @@ struct SettingsView: View {
     @AppStorage(HubDefaults.settingsTab) private var tab = SettingsTab.general
     @State private var pendingClean: HubCleanKind?
 
-    private var busy: Bool { model.runningAction != nil }
+    private var busy: Bool { model.isBusy }
     private var storage: HubStorage? { model.snapshot?.storage }
 
     var body: some View {
@@ -206,15 +206,19 @@ struct GameDefaultsSection: View {
     @ViewBuilder
     private func content(title: HubTitle, options: HubLaunchOptions) -> some View {
         let lock = SettingsGate.gameDefaultsLock(options, sessionActive: title.sessionActive)
-        let locked = lock != nil || model.runningAction != nil
+        let locked = lock != nil || model.isBusy
         let current = Binding(get: { draft ?? GameDefaultsDraft(options) }, set: { draft = $0 })
         Section {
             Picker("Game", selection: Binding(get: { title.id }, set: { selectedID = $0; draft = nil })) {
                 ForEach(titles) { Text($0.name).tag($0.id) }
             }
         } footer: {
-            Text(lock ?? String(localized: "Changes apply the next time the game starts."))
-                .font(.callout).foregroundStyle(.secondary)
+            if lock == nil, options.needsRepair, let warning = options.reason {
+                Text(warning).font(.callout).foregroundStyle(.orange)
+            } else {
+                Text(lock ?? String(localized: "Changes apply the next time the game starts."))
+                    .font(.callout).foregroundStyle(.secondary)
+            }
         }
         displaySection(current, options: options, locked: locked)
         audioSection(current, options: options, locked: locked)
@@ -225,7 +229,7 @@ struct GameDefaultsSection: View {
                     .keyboardShortcut(.defaultAction)
                     .disabled(!SettingsGate.canApply(current.wrappedValue, options: options,
                                                      sessionActive: title.sessionActive,
-                                                     busy: model.runningAction != nil))
+                                                     busy: model.isBusy))
             }
             .onChange(of: options) { _, _ in draft = nil }
         }

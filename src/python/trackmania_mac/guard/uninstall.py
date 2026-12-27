@@ -256,7 +256,7 @@ def _chain(path: Path) -> set[Identity]:
     for candidate in (path, *path.parents):
         try:
             found.add(_identity(os.stat(candidate)))
-        except OSError:
+        except (FileNotFoundError, NotADirectoryError):
             continue
     return found
 
@@ -279,7 +279,7 @@ class Limits:
         for area in foreign:
             try:
                 self.foreign[_identity(os.stat(area))] = area
-            except OSError:
+            except (FileNotFoundError, NotADirectoryError):
                 continue  # Nothing can be inside an area that does not exist.
 
     def check(self, entry: Entry) -> None:
@@ -684,7 +684,7 @@ def userdata_entries(
         if other.id == title.id:
             continue
         other_prefix = title_root(other, home) / "prefix"
-        if not other_prefix.is_dir():
+        if not managed_paths._exists(other_prefix) or not other_prefix.is_dir():
             continue
         try:
             # Both the profile folders and any user.reg redirection of Documents.
@@ -787,7 +787,7 @@ def _other_titles_documents(
         if other.id == title.id:
             continue
         other_prefix = title_root(other, home) / "prefix"
-        if not other_prefix.is_dir():
+        if not managed_paths._exists(other_prefix) or not other_prefix.is_dir():
             continue
         try:
             documents = list(managed_paths.profile_documents(other_prefix))

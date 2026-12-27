@@ -95,6 +95,36 @@ def _check_owned_directory(path):
         )
 
 
+def _exists(path):
+    """Whether PATH is there, links not followed. Only a missing name means no:
+    any other failure raises, so a check never takes "cannot look" for "absent"."""
+    try:
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    return True
+
+
+def _place(path):
+    """Where the resolved PATH is, however it is spelled: the (device, inode) of its
+    nearest existing ancestor, then the missing names as APFS compares them."""
+    missing = []
+    while True:
+        try:
+            info = os.stat(path)
+        except (FileNotFoundError, NotADirectoryError):
+            missing.insert(0, path.name)
+            path = path.parent
+        else:
+            return (info.st_dev, info.st_ino, *_folded_parts("/".join(missing)))
+
+
+def _holds(folder, path):
+    """Whether the resolved PATH is FOLDER or lies in it."""
+    place = _place(folder)
+    return any(_place(candidate) == place for candidate in (path, *path.parents))
+
+
 def check_layout(values, apps=False):
     if apps and any(not Path(value).is_absolute() for value in values):
         raise ValueError("App destinations must be absolute paths")
@@ -103,7 +133,7 @@ def check_layout(values, apps=False):
     paths = [Path(value).resolve() if apps else safe_path(value) for value in values]
     for index, left in enumerate(paths):
         for right in paths[index + 1 :]:
-            if left == right or left in right.parents or right in left.parents:
+            if _holds(left, right) or _holds(right, left):
                 raise ValueError(f"Managed paths overlap: {left} and {right}")
 
 
@@ -233,9 +263,9 @@ def check_prefix(value, creating=False, title=None):
 
 def existing_directory(path):
     """Allow absent paths, but never mistake a broken link for an absent path."""
-    if not os.path.lexists(path):
+    if not _exists(path):
         for parent in path.parents:
-            if os.path.lexists(parent):
+            if _exists(parent):
                 if not parent.resolve(strict=True).is_dir():
                     raise ValueError(f"Expected a directory: {parent}")
                 break
@@ -465,14 +495,14 @@ def _windows_location(prefix, value):
         current = prefix / "drive_c"
     else:
         drive = prefix / "dosdevices" / (letter + ":")
-        if not os.path.lexists(drive):
+        if not _exists(drive):
             return None
         current = drive.resolve(strict=True)
-    if not os.path.lexists(current):
+    if not _exists(current):
         return None
     for part in parts:
         candidate = current / part
-        if not os.path.lexists(candidate):
+        if not _exists(candidate):
             # Windows names are case-insensitive, and so is Wine's lookup.
             try:
                 names = [name for name in os.listdir(current) if name.casefold() == part.casefold()]
@@ -494,7 +524,7 @@ def redirected_documents(prefix):
     be read or mapped raises ValueError, so callers fail closed.
     """
     registry = prefix / "user.reg"
-    if not os.path.lexists(registry):
+    if not _exists(registry):
         return []
     locations = []
     for value in _personal_values(registry):
@@ -549,6 +579,8 @@ def check_prefix_saves(prefix):
     (check_uninstall checks the marker, an uninstall tombstone has none).
     """
     prefix = Path(prefix)
+    prefix_info = os.stat(prefix)
+    prefix_identity = (prefix_info.st_dev, prefix_info.st_ino)
     entries = 0
 
     def count(depth):
@@ -577,13 +609,15 @@ def check_prefix_saves(prefix):
     def inspect(path, ancestors=(), depth=0):
         """Check a location that may be a link, already counted."""
         resolved = path.resolve(strict=True)
+        inside = _holds(prefix, resolved)
         if resolved.is_dir():
-            inspect_folder(path, resolved, ancestors, depth)
-        elif prefix in resolved.parents:
+            inspect_folder(path, resolved, inside, ancestors, depth)
+        elif inside:
             refuse(path)
 
-    def inspect_folder(path, resolved, ancestors, depth):
-        """Check what the folder PATH holds; RESOLVED is its real path.
+    def inspect_folder(path, resolved, inside, ancestors, depth):
+        """Check what the folder PATH holds; RESOLVED is its real path, INSIDE
+        whether it was reached inside the prefix.
 
         An entry that is not a link resolves to its name below RESOLVED, so one
         lstat settles it. Only links need resolving again. That holds while the
@@ -595,7 +629,7 @@ def check_prefix_saves(prefix):
         identity = folder_identity(path, resolved)
         ancestors += (resolved,)
         depth += 1
-        in_prefix = resolved == prefix or prefix in resolved.parents
+        in_prefix = inside or identity == prefix_identity
         for child in path.iterdir():
             count(depth)
             # lstat below RESOLVED, as resolve() does, so an error names the same path.
@@ -603,7 +637,7 @@ def check_prefix_saves(prefix):
             if stat.S_ISLNK(mode):
                 inspect(child, ancestors, depth)
             elif stat.S_ISDIR(mode):
-                inspect_folder(child, resolved / child.name, ancestors, depth)
+                inspect_folder(child, resolved / child.name, in_prefix, ancestors, depth)
             elif in_prefix:
                 refuse(child)
         if folder_identity(path, resolved) != identity:
@@ -617,14 +651,14 @@ def check_prefix_saves(prefix):
         if resolved in checked:
             return
         checked.add(resolved)
-        if resolved == prefix or prefix in resolved.parents:
+        if _holds(prefix, resolved):
             count(0)
             inspect(documents)
         else:
             # Outside Documents may contain a save-folder alias back into Wine.
             for name in names:
                 child = documents / name
-                if os.path.lexists(child):
+                if _exists(child):
                     count(0)
                     inspect(child)
 

@@ -677,7 +677,7 @@ class RuntimeInstall(unittest.TestCase):
             '#!/bin/bash\nout=\nurl=\nwhile test "$#" -gt 0; do\n'
             '  case "$1" in\n'
             '    --output) out="$2"; shift ;;\n'
-            "    --retry|--connect-timeout|--speed-limit|--speed-time|--max-filesize) shift ;;\n"
+            "    --retry|--continue-at|--connect-timeout|--speed-limit|--speed-time|--max-filesize) shift ;;\n"
             "    --*) ;;\n"
             '    *) url="$1" ;;\n'
             "  esac\n  shift\ndone\n"

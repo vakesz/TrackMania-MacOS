@@ -25,12 +25,12 @@ CASES = [("mat4", "24"), ("sprite", "24"), ("mat4", "53"), ("int", "")]
 SECONDS_PER_RUN = 0.4
 
 
-def measure(env, exe, workload, precision, repeats):
+def measure(env, wine, exe, workload, precision, repeats):
     extra = [precision] if precision else []
 
     def once(iterations):
         status, output = x87_wine.run(
-            env, ["wine", str(exe), workload, str(iterations), *extra], 120
+            env, [str(wine), str(exe), workload, str(iterations), *extra], 120
         )
         for line in output.splitlines():
             parts = line.split()
@@ -82,18 +82,22 @@ def main():
         width = max(12, *(len(name) + 2 for name in labels))
         print(f"ns per iteration, median of {args.repeats}; lower is faster", flush=True)
         print(f"{'case':<12}" + "".join(f"{name:>{width}}" for name in labels), flush=True)
+        status = 0
         for workload, precision in CASES:
             line = f"{workload + ('/pc' + precision if precision else ''):<12}"
             for sidecar in translators:
                 env = x87_wine.environment(prefix, sidecar)
-                env["PATH"] = f"{wine.parent}:{env.get('PATH', '')}"
                 try:
-                    line += f"{measure(env, exe, workload, precision, args.repeats):{width}.1f}"
+                    line += (
+                        f"{measure(env, wine, exe, workload, precision, args.repeats):{width}.1f}"
+                    )
                 except RuntimeError as error:
                     line += f"{'error':>{width}}"
                     print(f"  {error}", file=sys.stderr)
+                    status = 1
             print(line, flush=True)
+    return status
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

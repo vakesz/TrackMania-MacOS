@@ -43,6 +43,7 @@ import hashlib
 import os
 import re
 import secrets
+import shutil
 import stat
 import sys
 import typing
@@ -52,15 +53,14 @@ from pathlib import Path
 from trackmania_mac import markers
 from trackmania_mac.guard import managed_paths
 from trackmania_mac.hub import registry
-from trackmania_mac.install import archives, game_saves
+from trackmania_mac.install import archives, game_saves, pe_flags
 
 # Unpacked bytes may be at most this many times the archive's own size.
 MAX_UNPACK_RATIO = 16
 MAX_ENTRIES = 100_000
 TEMP_PREFIX = markers.TRACK_PACK + ".tmp."
-_TEMP = re.compile(re.escape(TEMP_PREFIX) + r"[0-9a-f]{8}")
+_TEMP = re.compile(re.escape(TEMP_PREFIX) + r"[0-9a-z_]{8}")
 LABEL = "Track pack"
-CHUNK = 1024 * 1024
 # A marker holds a SHA-256 and a newline; more is never read.
 MARKER_MAX = 128
 # Errors that concern one entry's own name, not the destination.
@@ -199,7 +199,7 @@ class _Writer:
         if folder not in self.listings:
             names: dict[str, list[str]] = {}
             for child in os.listdir(folder):
-                names.setdefault(game_saves._fold(child), []).append(child)
+                names.setdefault(archives.fold(child), []).append(child)
             self.listings[folder] = names
         return self.listings[folder]
 
@@ -226,10 +226,10 @@ class _Writer:
             names = self._children(folder)
         except OSError:
             return name
-        return game_saves._choose(folder, name, names.get(game_saves._fold(name), []))
+        return game_saves._choose(folder, name, names.get(archives.fold(name), []))
 
     def _add(self, folder: Path, name: str) -> None:
-        self._listed(folder).setdefault(game_saves._fold(name), [name])
+        self._listed(folder).setdefault(archives.fold(name), [name])
 
     def _folder(self, parts: typing.Sequence[str]) -> Path:
         """DEST/PARTS as real folders, created as needed; _Blocked when one cannot be."""
@@ -264,7 +264,7 @@ class _Writer:
         parts = relative.split("/")
         folder = self._folder(parts[:-1])
         names = self._listed(folder)
-        if game_saves._fold(parts[-1]) in names:
+        if archives.fold(parts[-1]) in names:
             try:
                 existing = folder / self._spelled(folder, parts[-1])
             except game_saves.Skipped as reason:
@@ -279,13 +279,7 @@ class _Writer:
             if source is None:
                 raise ValueError(f"Cannot read track pack entry: {relative}")
             with source, temporary.open("xb") as output:
-                while True:
-                    chunk = source.read(CHUNK)
-                    if not chunk:
-                        break
-                    output.write(chunk)
-                    if output.tell() > entry.size:
-                        break
+                shutil.copyfileobj(source, output)
                 if output.tell() != entry.size:
                     raise ValueError(f"Track pack entry has the wrong size: {relative}")
             temporary.chmod(archives.FILE_MODE)
@@ -314,15 +308,7 @@ def _write_marker(dest: Path, sha256: str) -> None:
         info = None
     if info is not None and not stat.S_ISREG(info.st_mode):
         raise ValueError(f"Not a plain file: {marker}")
-    temporary = dest / (TEMP_PREFIX + secrets.token_hex(4))
-    try:
-        with temporary.open("x", encoding="ascii") as output:
-            output.write(sha256 + "\n")
-        temporary.chmod(archives.FILE_MODE)
-        os.replace(temporary, marker)
-    finally:
-        if os.path.lexists(temporary):
-            temporary.unlink()
+    pe_flags.replace(marker, (sha256 + "\n").encode(), archives.FILE_MODE, TEMP_PREFIX)
 
 
 def apply(
@@ -344,10 +330,7 @@ def apply(
         size = os.fstat(stream.fileno()).st_size
         if size != pack.size:
             raise ValueError("Track pack archive has the wrong size")
-        checksum = hashlib.sha256()
-        for chunk in iter(lambda: stream.read(CHUNK), b""):
-            checksum.update(chunk)
-        if checksum.hexdigest() != pack.sha256:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != pack.sha256:
             raise ValueError("Track pack archive SHA-256 mismatch")
         stream.seek(0)
         if stream.read(len(archives.ZIP_MAGIC)) != archives.ZIP_MAGIC:
@@ -372,10 +355,6 @@ def apply(
     return Result(added, present, skipped, blocked)
 
 
-def _current_title() -> registry.Title:
-    return registry.get(managed_paths._current_title())
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -387,7 +366,7 @@ def main(argv: list[str] | None = None) -> int:
     command.add_argument("userdata")
     args = parser.parse_args(argv)
     try:
-        title = _current_title()
+        title = registry.get(managed_paths._current_title())
         if args.command == "installed":
             return 0 if installed(args.userdata, title) else 1
         result = apply(

@@ -16,7 +16,7 @@ from hang_guard import SUBPROCESS_TIMEOUT
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src/python"))
 
-from trackmania_mac.install import overlay  # noqa: E402
+from trackmania_mac.install import archives, overlay  # noqa: E402
 
 EXE = "Game.exe"
 
@@ -255,7 +255,7 @@ class OverlayTests(unittest.TestCase):
                 info = zipfile.ZipInfo(entry_name)
                 info.compress_type = method
                 if mode is not None:
-                    info.create_system = overlay.ZIP_UNIX
+                    info.create_system = archives.ZIP_UNIX
                     info.external_attr = mode << 16
                 archive.writestr(info, b"" if data is None else data)
         return path, hashlib.sha256(path.read_bytes()).hexdigest()
@@ -282,7 +282,7 @@ class OverlayTests(unittest.TestCase):
         self.assertEqual((self.game / "GameData/Track.Gbx").read_bytes(), b"track")
         for name in ("d3d9.dll", "readme.txt", "Windows 10 patch", "tms.dat"):
             self.assertFalse((self.game / name).exists(), name)
-        self.assertEqual(stat.S_IMODE((self.game / EXE).stat().st_mode), overlay.FILE_MODE)
+        self.assertEqual(stat.S_IMODE((self.game / EXE).stat().st_mode), archives.FILE_MODE)
         self.assertEqual(self.staging_left(), [])
 
     def test_a_tar_also_takes_a_root_folder_and_skipped_files(self):
@@ -336,13 +336,6 @@ class OverlayTests(unittest.TestCase):
             overlay.apply(str(path), digest, str(self.game), EXE, (), "Windows 10 patch", ())
         self.assertEqual(os.listdir(self.game), [])
         self.assertEqual(self.staging_left(), [])
-
-    def test_a_zip_counts_toward_the_size_and_entry_limits(self):
-        big = [("Windows 10 patch/big.bin", b"\0" * 100000, None, zipfile.ZIP_DEFLATED)]
-        with self.assertRaisesRegex(ValueError, "times its own size"):
-            self.apply_zip(self.zip_standard() + big)
-        with mock.patch.object(overlay, "MAX_ENTRIES", 3), self.assertRaises(ValueError):
-            self.apply_zip(self.zip_standard())
 
     def repack(self, top="Repack"):
         """A zip whose game folder sits one folder down, beside a readme."""

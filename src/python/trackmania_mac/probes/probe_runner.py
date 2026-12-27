@@ -63,16 +63,13 @@ def main():
                     # same way the backstop does.
                     try:
                         os.killpg(process.pid, interrupted[0])
-                    except (ProcessLookupError, PermissionError, OSError):
+                    except OSError:
                         pass
                     grace = time.monotonic() + INTERRUPT_GRACE
                     while not exited and time.monotonic() < grace:
-                        try:
-                            exited = bool(
-                                queue.control(None, 1, min(0.1, max(0.0, grace - time.monotonic())))
-                            )
-                        except (OSError, ProcessLookupError):
-                            break
+                        exited = bool(
+                            queue.control(None, 1, min(0.1, max(0.0, grace - time.monotonic())))
+                        )
                     return 128 + interrupted[0]
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:

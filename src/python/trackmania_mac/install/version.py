@@ -1,37 +1,22 @@
 """Read the release version: [project] version in pyproject.toml.
 
 uv.lock mirrors it. src/shell/lib/version.sh reads it the same way, and
-tests/test_project.py checks that both readers agree, so this reads only the
-one key it needs, as the shell does.
+tests/test_project.py checks that both readers agree. The shell reads only that
+line; this one also needs the rest of the file to be valid TOML.
 """
 
 from __future__ import annotations
 
 import pathlib
 import re
+import tomllib
 
 # The value ends up in runtime paths and release URLs.
 _FORMAT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*")
-_HEADER = re.compile(r"\s*\[")
-_KEY = re.compile(r"\s*version\s*=")
-_VALUE = re.compile(r'\s*version\s*=\s*"([^"]*)"\s*(?:#.*)?')
 
 
 class VersionError(ValueError):
     """pyproject.toml has no usable [project] version."""
-
-
-def parse(text: str) -> str | None:
-    """The first version value in the [project] table, if it is a quoted string."""
-    in_project = False
-    for line in text.splitlines():
-        if _HEADER.match(line):
-            in_project = line.split("#", 1)[0].strip() == "[project]"
-            continue
-        if in_project and _KEY.match(line):
-            match = _VALUE.fullmatch(line)
-            return match.group(1) if match else None
-    return None
 
 
 def read(root: str | pathlib.Path) -> str:
@@ -41,7 +26,11 @@ def read(root: str | pathlib.Path) -> str:
     value is missing or not a plain token.
     """
     path = pathlib.Path(root) / "pyproject.toml"
-    version = parse(path.read_text(encoding="utf-8"))
-    if version is None or not _FORMAT.fullmatch(version):
+    try:
+        project = tomllib.loads(path.read_text(encoding="utf-8")).get("project")
+    except tomllib.TOMLDecodeError as error:
+        raise VersionError(f"{path} is not valid TOML: {error}") from error
+    version = project.get("version") if isinstance(project, dict) else None
+    if not isinstance(version, str) or not _FORMAT.fullmatch(version):
         raise VersionError(f"{path} has no valid [project] version (got {version!r})")
     return version

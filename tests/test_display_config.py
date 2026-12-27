@@ -47,7 +47,7 @@ def sunrise_text() -> bytes:
 
 
 def eswc_seed() -> bytes:
-    return system_config.generate("text-2006", SETTINGS)
+    return system_config.text_2006(SETTINGS)
 
 
 def _binary_chunk(ident: int, data: bytes) -> bytes:
@@ -244,6 +244,9 @@ class ApplyTests(unittest.TestCase):
     def test_a_missing_file_is_reported(self):
         self.assertEqual(display_config.apply(self.found, 1512, 982), "missing")
         self.assertEqual(os.listdir(self.folder), [])
+        self.folder.rmdir()
+        self.assertEqual(display_config.apply(self.found, 1512, 982), "missing")
+        self.assertFalse(self.folder.exists())
 
     def test_a_refused_file_is_left_alone_and_not_backed_up(self):
         data = forever_binary().replace(b"BUUR", b"BUCR", 1)

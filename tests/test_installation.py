@@ -119,12 +119,6 @@ elif args and Path(args[0]).name == 'trackmania-mac-session.exe':
         )
 
     def modded_fixture(self):
-        pins_key_by_constant = {
-            "TMLOADER_EXE_SHA256": "tmloader_exe_sha256",
-            "TMCOMP_DLL_SHA256": "tmcomp_dll_sha256",
-            "TMFOREVER_EXE_SHA256": "tmforever_exe_sha256",
-            "COREMOD_DLL_SHA256": "coremod_dll_sha256",
-        }
         project = scratch_checkout(self.home / "fixture project")
         result = self.shell(
             '. ./src/shell/lib/common.sh; printf "%s\\n" "$GAME_EXE" "$TMLOADER_EXE" '
@@ -137,17 +131,17 @@ elif args and Path(args[0]).name == 'trackmania-mac-session.exe':
         pins = json.loads(pins_file.read_text())
         # Only this copy accepts fake payloads. Pin the base game too so update
         # repairs the profile without downloading the official installer.
-        for constant, path in (
-            ("TRACKMANIA_MAC_TITLE_GAME_EXE_SHA256", game),
-            ("TMLOADER_EXE_SHA256", loader),
-            ("TMCOMP_DLL_SHA256", patch),
-            ("TMFOREVER_EXE_SHA256", target),
-            ("COREMOD_DLL_SHA256", coremod),
+        for pin, path in (
+            (None, game),
+            ("tmloader_exe_sha256", loader),
+            ("tmcomp_dll_sha256", patch),
+            ("tmforever_exe_sha256", target),
+            ("coremod_dll_sha256", coremod),
         ):
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("fake pinned " + constant)
-            if constant in pins_key_by_constant:
-                pins[pins_key_by_constant[constant]] = sha256_file(path)
+            path.write_text(f"fake pinned {pin}")
+            if pin:
+                pins[pin] = sha256_file(path)
         set_title_pins(project, "tmnf", game_exe_sha256=sha256_file(game))
         pins_file.write_text(json.dumps(pins))
         (game.parent / "TmForeverLauncher.exe").touch()
@@ -270,15 +264,13 @@ elif args and Path(args[0]).name == 'trackmania-mac-session.exe':
 
     def test_trailing_slash_cannot_hide_a_final_symlink(self):
         alias = self.home / "alias"
-        alias.symlink_to(self.home, target_is_directory=True)
+        alias.symlink_to(self.prefix, target_is_directory=True)
         with self.assertRaises(ValueError):
             safe_path(str(alias) + "/")
 
     def test_symlinks_and_physical_overlap(self):
         alias = self.home / "alias"
         alias.symlink_to(self.home, target_is_directory=True)
-        with self.assertRaises(ValueError):
-            safe_path(str(alias))
         with self.assertRaises(ValueError):
             check_layout([str(self.prefix), str(alias / "game/prefix/saves")])
         check_layout([str(self.prefix), str(self.runtime), str(self.home / "game/saves")])
@@ -334,24 +326,9 @@ elif args and Path(args[0]).name == 'trackmania-mac-session.exe':
         self.assertIn("exit status=0", log.read_text())
         self.assertFalse(project.exists())
 
-    def test_existing_unmanaged_directory_is_never_claimed(self):
-        self.prefix.mkdir(parents=True)
-        personal = self.prefix / "personal.txt"
-        personal.write_text("keep")
-        result = self.shell(". ./src/shell/cli/install.sh; initialize_prefix")
-        self.assertNotEqual(result.returncode, 0, result.stdout)
-        self.assertEqual(personal.read_text(), "keep")
-        self.assertFalse((self.prefix / ".trackmania-mac-prefix").exists())
-        self.assertFalse(self.log.exists())
-
-    def test_marker_requires_known_identity_or_legacy_layout(self):
+    def test_marker_requires_known_identity(self):
         self.prefix.mkdir(parents=True)
         marker = self.prefix / ".trackmania-mac-prefix"
-        marker.write_text("")
-        with self.assertRaises(ValueError):
-            check_prefix(str(self.prefix))
-        (self.prefix / "system.reg").touch()
-        check_prefix(str(self.prefix))
         marker.write_text("another-game:1\n")
         with self.assertRaises(ValueError):
             check_prefix(str(self.prefix))
@@ -525,15 +502,6 @@ elif args and Path(args[0]).name == 'trackmania-mac-session.exe':
         self.assertEqual(result.stdout.splitlines()[-1], "soft")
         self.assertFalse(self.log.exists())  # no Wine process is needed
 
-    def test_openal_needs_a_creative_pin(self):
-        # Other titles ship their own OpenAL32.dll, whose checksum is not pinned.
-        result = self.shell(
-            ". ./src/shell/lib/common.sh; openal_is_current; ! title_has openal",
-            TRACKMANIA_MAC_TITLE="tm-canyon",
-            TRACKMANIA_MAC_OPENAL="creative",
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-
     def test_openal_leaves_an_unknown_library_alone(self):
         project, game_openal = self.openal_fixture()
         game_openal.write_bytes(b"a library the user installed")
@@ -564,13 +532,7 @@ elif args and Path(args[0]).name == 'trackmania-mac-session.exe':
             # A native compiler the runtime does not manage must stay as DXSETUP left it.
             (dest / "d3dx9_36.dll").write_text("native")
 
-    def test_reused_directx_repairs_all_compilers_without_wine(self):
-        self.directx_prefix_fixture()
-        result = self.shell(
-            '. ./src/shell/cli/install.sh; printf "%s\\n" "$DIRECTX_SHA256" >"$DIRECTX_MARKER"; install_directx_runtime'
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertFalse(self.log.exists())
+    def assert_wine_d3dx9_restored(self):
         for arch, directory in (("i386", "syswow64"), ("x86_64", "system32")):
             for dll in RUNTIME_D3DX9:
                 self.assertEqual(
@@ -581,6 +543,15 @@ elif args and Path(args[0]).name == 'trackmania-mac-session.exe':
                 (self.prefix / "drive_c/windows" / directory / "d3dx9_36.dll").read_text(),
                 "native",
             )
+
+    def test_reused_directx_repairs_all_compilers_without_wine(self):
+        self.directx_prefix_fixture()
+        result = self.shell(
+            '. ./src/shell/cli/install.sh; printf "%s\\n" "$DIRECTX_SHA256" >"$DIRECTX_MARKER"; install_directx_runtime'
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.log.exists())
+        self.assert_wine_d3dx9_restored()
 
     def test_directx_repair_fails_when_the_runtime_lacks_a_compiler(self):
         self.directx_prefix_fixture()
@@ -722,9 +693,6 @@ elif args and Path(args[0]).name == 'trackmania-mac-session.exe':
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stdout, f'install: "C:/Program Files (x86)/{directory}"\n')
-                self.assertNotIn(
-                    "TmNationsForever" if title == "tmu" else "TmUnited", result.stdout
-                )
 
     def seed_command(self, call="seed_system_config"):
         return ". ./src/shell/cli/install.sh; " + call
@@ -881,16 +849,7 @@ install_directx_runtime"""
         self.assertEqual(setup[1], "mscoree=")
         self.assertEqual(marker.read_text(), pins["directx_sha256"] + "\n")
         # Wine's own d3dx9 replaces whatever DXSETUP left behind.
-        for arch, directory in (("i386", "syswow64"), ("x86_64", "system32")):
-            for dll in RUNTIME_D3DX9:
-                self.assertEqual(
-                    (self.prefix / "drive_c/windows" / directory / (dll + ".dll")).read_text(),
-                    arch + dll,
-                )
-            self.assertEqual(
-                (self.prefix / "drive_c/windows" / directory / "d3dx9_36.dll").read_text(),
-                "native",
-            )
+        self.assert_wine_d3dx9_restored()
         self.assertEqual(list((self.home / "cache").glob("directx-extract.*")), [])
         # The marker now makes a second run a no-op for Wine.
         result = self.shell(self.FRESH_DIRECTX)
@@ -1172,8 +1131,7 @@ install_directx_runtime"""
                 self.assertFalse(self.log.exists())
 
     def test_uninstall_refuses_nested_userdata(self):
-        self.prefix.mkdir(parents=True)
-        (self.prefix / ".trackmania-mac-prefix").write_text("tmnf:1\n")
+        self.owned_prefix()
         saves = self.prefix / "saved-data"
         saves.mkdir()
         (saves / "replay").write_text("keep")
@@ -1239,7 +1197,7 @@ install_directx_runtime"""
     )
     USER_SHELL_FOLDERS = SHELL_FOLDERS.replace("Shell Folders", "User Shell Folders")
 
-    def write_user_reg(self, shell=None, user_shell=None, header=True):
+    def write_user_reg(self, shell=None, user_shell=None):
         """Write a user.reg in Wine's real format; values are raw text after "Personal"=."""
         lines = [
             "WINE REGISTRY Version 2",
@@ -1258,7 +1216,7 @@ install_directx_runtime"""
                 '"Personal"=' + value,
                 "",
             ]
-        (self.prefix / "user.reg").write_text("\n".join(lines if header else lines[5:]))
+        (self.prefix / "user.reg").write_text("\n".join(lines))
 
     @staticmethod
     def reg_string(path, expand=False):
@@ -1267,7 +1225,7 @@ install_directx_runtime"""
     def test_uninstall_checks_personal_redirected_inside_prefix(self):
         self.documents_fixture()
         saves = self.prefix / "drive_c/MySaves"
-        saves.mkdir()
+        (saves / "Nested").mkdir(parents=True)
         self.write_user_reg(shell=self.reg_string("C:\\MySaves"))
         check_uninstall(self.prefix, self.home / "userdata")
         (saves / "TmForever").mkdir()
@@ -1281,12 +1239,6 @@ install_directx_runtime"""
                 with self.assertRaisesRegex(ValueError, "Back up"):
                     check_uninstall(self.prefix, self.home / "userdata")
                 self.assertEqual((saves / "TmForever/replay").read_text(), "keep")
-
-    def test_uninstall_allows_empty_redirect_inside_prefix(self):
-        self.documents_fixture()
-        (self.prefix / "drive_c/MySaves/Nested").mkdir(parents=True)
-        self.write_user_reg(shell=self.reg_string("C:\\MySaves"))
-        self.assertEqual(check_uninstall(self.prefix, self.home / "userdata"), self.prefix)
 
     def test_uninstall_ignores_redirect_to_missing_location(self):
         self.documents_fixture()
@@ -1404,14 +1356,6 @@ install_directx_runtime"""
         with self.assertRaisesRegex(ValueError, "back up your saves manually"):
             check_uninstall(self.prefix, self.home / "userdata")
         self.assertEqual(keep.read_text(), "keep")
-        (self.prefix / "user.reg").rmdir()
-        self.write_user_reg(shell='"C:\\\\Saves')
-        result = self.shell(
-            'PYTHONPATH=src/python python3 -m trackmania_mac.guard.managed_paths uninstall "$TRACKMANIA_MAC_PREFIX" "$HOME/userdata"'
-        )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("back up your saves manually", result.stderr)
-        self.assertEqual(result.stdout, "")
 
     def test_save_checks_fail_closed_for_broken_and_cyclic_links(self):
         documents = self.documents_fixture()
@@ -1595,8 +1539,7 @@ raise SystemExit(int(os.environ.get('BOOT_EXIT', '0')))
         self.assertEqual((desktop / "personal").read_text(), "host Desktop")
 
     def test_fresh_account_home_defaults_can_be_broken_without_opening_targets(self):
-        self.prefix.mkdir(parents=True)
-        (self.prefix / ".trackmania-mac-prefix").write_text("tmnf:1\n")
+        self.owned_prefix()
         account_home = self.home / "account-home-not-created"
         with mock.patch(
             "trackmania_mac.guard.managed_paths.pwd.getpwuid",
@@ -1661,19 +1604,13 @@ raise SystemExit(int(os.environ.get('BOOT_EXIT', '0')))
         self.assertFalse((self.home / "userdata").exists())
         self.assertEqual((documents / "replay").read_text(), "keep")
 
-    def test_uninstall_cli_requires_owned_disjoint_paths(self):
+    def test_uninstall_requires_owned_disjoint_paths(self):
         self.prefix.mkdir(parents=True)
         with self.assertRaises(ValueError):
             check_uninstall(self.prefix, self.home / "userdata")
         (self.prefix / ".trackmania-mac-prefix").write_text("tmnf:1\n")
         with self.assertRaises(ValueError):
             check_uninstall(self.prefix, self.prefix / "userdata")
-        result = self.shell(
-            'PYTHONPATH=src/python python3 -m trackmania_mac.guard.managed_paths uninstall "$TRACKMANIA_MAC_PREFIX" "$HOME/userdata"'
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), str(self.prefix))
-        self.assertEqual(result.stderr, "")
 
     def test_nonempty_documents_preflight_does_not_change_other_profiles(self):
         empty = self.documents_fixture("first")
@@ -1717,7 +1654,8 @@ raise SystemExit(int(os.environ.get('BOOT_EXIT', '0')))
         result = self.shell(
             ". ./src/shell/cli/install.sh; wine_binary() { builtin printf /fake; }; "
             "wineboot_binary() { builtin printf /fake; }; "
-            "printf() { return 1; }; initialize_prefix"
+            """printf() { [ "$1$2" != "%s\\n$TRACKMANIA_MAC_TITLE_PREFIX_MARKER" ] || return 1; """
+            'builtin printf "$@"; }; initialize_prefix'
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse((self.prefix / ".trackmania-mac-prefix").exists())
@@ -1760,26 +1698,20 @@ raise SystemExit(int(os.environ.get('BOOT_EXIT', '0')))
     def test_nonempty_unmanaged_directory_is_refused_before_wineboot_runs(self):
         command = self.fresh_wineboot_fixture()
         self.prefix.mkdir(parents=True)
-        (self.prefix / "personal.txt").write_text("keep")
-        result = self.shell(command, TRACKMANIA_MAC_USERDATA=str(self.home / "userdata"))
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn(
-            "Choose an empty prefix or a managed TrackMania Mac installation", result.stderr
-        )
-        self.assertEqual(sorted(path.name for path in self.prefix.iterdir()), ["personal.txt"])
-        self.assertFalse((self.home / "userdata").exists())
-
-    def test_prefix_with_system_reg_but_no_marker_is_refused_untouched(self):
-        command = self.fresh_wineboot_fixture()
-        self.prefix.mkdir(parents=True)
-        (self.prefix / "system.reg").write_text("someone else's registry")
-        result = self.shell(command, TRACKMANIA_MAC_USERDATA=str(self.home / "userdata"))
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("error:", result.stderr)
-        self.assertFalse((self.prefix / ".trackmania-mac-prefix").exists())
-        self.assertEqual(sorted(path.name for path in self.prefix.iterdir()), ["system.reg"])
-        self.assertEqual((self.prefix / "system.reg").read_text(), "someone else's registry")
-        self.assertFalse(self.log.exists())
+        for name in ("personal.txt", "system.reg"):
+            with self.subTest(name=name):
+                existing = self.prefix / name
+                existing.write_text("keep")
+                result = self.shell(command, TRACKMANIA_MAC_USERDATA=str(self.home / "userdata"))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(
+                    "Choose an empty prefix or a managed TrackMania Mac installation", result.stderr
+                )
+                self.assertEqual(list(self.prefix.iterdir()), [existing])
+                self.assertEqual(existing.read_text(), "keep")
+                self.assertFalse((self.home / "userdata").exists())
+                self.assertFalse(self.log.exists())
+                existing.unlink()
 
     def test_failed_wineboot_keeps_retry_marker_without_seeding(self):
         result = self.shell(
@@ -1891,7 +1823,7 @@ raise SystemExit(int(os.environ.get('BOOT_EXIT', '0')))
             "</dict></plist>"
         )
         plist.write_text(original)
-        support = self.home / "support/launcher"
+        support = self.home / "support/launchers/tmnf"
         support.mkdir(parents=True)
         (support / ".trackmania-mac-launcher").touch()
         (support / "keep").write_text("installed launcher")

@@ -60,6 +60,7 @@ import typing
 
 from trackmania_mac.guard import managed_paths
 from trackmania_mac.hub import registry
+from trackmania_mac.install import pe_flags
 
 TEMP_PREFIX = ".trackmania-mac-system-config."
 FILE_MODE = 0o644
@@ -111,17 +112,6 @@ def text_2006(settings: typing.Mapping[str, object]) -> bytes:
     tokens += _chunk("b005020", ["False"] + display + [END])
     tokens += [END, ""]
     return TEXT_2006_HEADER + "\r\n".join(tokens).encode("ascii")
-
-
-GENERATORS: dict[str, typing.Callable[[typing.Mapping[str, object]], bytes]] = {
-    "text-2006": text_2006,
-}
-
-
-def generate(format_name: str, settings: typing.Mapping[str, object]) -> bytes:
-    if format_name not in GENERATORS:
-        raise ValueError(f"Unknown settings format: {format_name}")
-    return GENERATORS[format_name](settings)
 
 
 def read_small_file(path: pathlib.Path, limit: int = MAX_READ) -> bytes | None:
@@ -183,16 +173,6 @@ def _game_folder(game_dir: str) -> pathlib.Path:
     return folder
 
 
-def _sweep(folder: pathlib.Path) -> None:
-    """Remove temporary files a killed run left; the prefix lock rules out a live one."""
-    for child in os.listdir(folder):
-        if not child.startswith(TEMP_PREFIX):
-            continue
-        info = os.lstat(folder / child)
-        if stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid():
-            os.unlink(folder / child)
-
-
 def _taken(folder: pathlib.Path, name: str) -> bool:
     # APFS compares names ignoring case; listing also covers a case-sensitive volume.
     wanted = name.casefold()
@@ -204,10 +184,7 @@ def _taken(folder: pathlib.Path, name: str) -> bool:
 def seed(game_dir: str, name: str, data: bytes) -> bool:
     """Write DATA to GAME_DIR/NAME unless that name exists; True when written."""
     folder = _game_folder(game_dir)
-    # The registry's rule for a plain file name in the game folder.
-    if not registry._FILE_NAME.fullmatch(name):
-        raise ValueError(f"Unsafe file name: {name!r}")
-    _sweep(folder)
+    pe_flags.sweep_temporaries(folder, TEMP_PREFIX)
     if _taken(folder, name):
         return False
     descriptor, temporary = tempfile.mkstemp(prefix=TEMP_PREFIX, dir=str(folder))
@@ -243,7 +220,7 @@ def main(argv: list[str] | None = None) -> int:
         settings = json.loads(pathlib.Path(args.settings).read_text())
         if not isinstance(settings, dict):
             raise ValueError(f"{args.settings} must hold a JSON object")
-        data = generate(config.format, settings)
+        data = text_2006(settings)
         target = pathlib.Path(args.game_dir) / config.file
         if seed(args.game_dir, config.file, data):
             print(f"Wrote the default settings to {target}")

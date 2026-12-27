@@ -396,6 +396,18 @@ def _registry_text(registry):
         return data.decode("latin-1")
 
 
+def _registry_lines(text):
+    """The lines of a Wine registry; a long hex value continues after a trailing backslash."""
+    lines: list[str] = []
+    for line in text.split("\n"):
+        line = line.rstrip("\r")
+        if lines and lines[-1].endswith("\\") and not lines[-1].startswith(("[", "#")):
+            lines[-1] = lines[-1][:-1] + line.strip()
+        else:
+            lines.append(line)
+    return lines
+
+
 def _personal_values(registry):
     """Raw 'Personal' values from the Shell Folders sections of a Wine user.reg.
 
@@ -409,16 +421,9 @@ def _personal_values(registry):
         text = _registry_text(registry)
     except UnicodeError as error:
         raise _unreadable_registry(registry, "undecodable file") from error
-    lines: list[str] = []
-    for line in text.split("\n"):
-        line = line.rstrip("\r")
-        if lines and lines[-1].endswith("\\") and not lines[-1].startswith(("[", "#")):
-            lines[-1] = lines[-1][:-1] + line.strip()
-        else:
-            lines.append(line)
     values = []
     section = None
-    for number, line in enumerate(lines, 1):
+    for number, line in enumerate(_registry_lines(text), 1):
         line = line.strip()
         try:
             if line.startswith("["):

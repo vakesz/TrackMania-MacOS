@@ -31,6 +31,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import typing
 
 from trackmania_mac.install import exe_patch
 
@@ -212,25 +213,38 @@ def text_section(coff: bytes) -> bytes:
     return text
 
 
-def patch_document(code: bytes) -> str:
+def serialize_patch(
+    code: bytes,
+    summary: str,
+    source: str,
+    name: str,
+    rva: int,
+    hooks: typing.Sequence[tuple[int, str, int]],
+) -> str:
+    """A patch file as install/exe_patch.py reads it; each hook is va, replaced bytes, target."""
     data = base64.b64encode(code).decode()
     document = {
-        "format": "trackmania-mac-exe-patch",
-        "version": 1,
-        "summary": SUMMARY,
-        "source": str(SOURCE.relative_to(ROOT)),
+        "format": exe_patch.FORMAT,
+        "version": exe_patch.VERSION,
+        "summary": summary,
+        "source": source,
         "section": {
-            "name": SECTION_NAME,
-            "rva": f"{SECTION_RVA:#x}",
+            "name": name,
+            "rva": f"{rva:#x}",
             "data": [data[start : start + 76] for start in range(0, len(data), 76)],
             "sha256": hashlib.sha256(code).hexdigest(),
         },
         "hooks": [
             {"va": f"{va:#x}", "replaces": replaced, "target": f"{target:#x}"}
-            for va, replaced, target in HOOKS
+            for va, replaced, target in hooks
         ],
     }
     return json.dumps(document, indent=2) + "\n"
+
+
+def patch_document(code: bytes) -> str:
+    source = str(SOURCE.relative_to(ROOT))
+    return serialize_patch(code, SUMMARY, source, SECTION_NAME, SECTION_RVA, HOOKS)
 
 
 def main(argv: list[str] | None = None) -> int:

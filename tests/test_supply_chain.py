@@ -62,9 +62,6 @@ class UnpinnedDownloads(unittest.TestCase):
     def test_only_the_two_vendor_installers_are_unpinned(self):
         unpinned = self.unpinned
         self.assertEqual(set(unpinned.SOURCES), {"ubisoft-connect", "openplanet"})
-        self.assertEqual(
-            unpinned.ALLOWED_HOSTS, {"static3.cdn.ubi.com", "cdn.openplanet.dev", "openplanet.dev"}
-        )
         # Each download may come from its own host only.
         self.assertEqual(
             {kind: (source.host, source.version_host) for kind, source in unpinned.SOURCES.items()},

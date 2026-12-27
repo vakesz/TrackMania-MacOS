@@ -1,10 +1,17 @@
-"""Offline checks for trackmania_mac.probes.x87_physics_gate: TmForever.map parsing and call tables.
+"""Offline checks for the x87 probes: TmForever.map parsing, call tables, titles and failures.
 
 Needs no game, Wine or compiler; the names are taken from the game's linker map.
 """
 
+import contextlib
+import io
+import os
+import subprocess
 import unittest
+from pathlib import Path
+from unittest import mock
 
+from trackmania_mac.probes import x87_bench, x87_wine
 from trackmania_mac.probes import x87_physics_gate as gate
 
 MAP = """
@@ -67,6 +74,64 @@ class TableTests(unittest.TestCase):
         self.assertIn("((fn)(c->base + 0x38c540))(c->buf[0], c->buf[1]);", source)
         self.assertIn('{"?SetGmIso3FromSimi2@GmSimi2@@SAXABV1@AAVGmIso3@@@Z", call_0, 2},', source)
         self.assertIn("const int FUNCTION_COUNT = 4;", source)
+
+
+class ProbeRunTests(unittest.TestCase):
+    def test_settings_can_name_the_title(self):
+        with mock.patch.object(
+            x87_wine.subprocess, "run", return_value=subprocess.CompletedProcess([], 1)
+        ) as run:
+            for title, expected in (("tmn-eswc", "tmn-eswc"), (None, "tmu")):
+                with (
+                    self.subTest(title=title),
+                    mock.patch.dict(os.environ, TRACKMANIA_MAC_TITLE="tmu"),
+                    self.assertRaises(SystemExit),
+                ):
+                    x87_wine.settings(title)
+                env = run.call_args.kwargs["env"] or {"TRACKMANIA_MAC_TITLE": "tmu"}
+                self.assertEqual(env["TRACKMANIA_MAC_TITLE"], expected)
+
+    def physics_gate(self):
+        instance = gate.Gate.__new__(gate.Gate)
+        instance.calls, instance.funcs = 1, [("name",)]
+        instance.wine = instance.prefix = instance.exe = Path("/fixture")
+        return instance
+
+    def test_the_physics_gate_runs_the_selected_forever_game(self):
+        with (
+            mock.patch.dict(os.environ, TRACKMANIA_MAC_TITLE="tmu"),
+            mock.patch.object(x87_wine, "run") as run,
+        ):
+            self.physics_gate().run(x87_wine.STOCK, [], 1)
+            self.assertIn("\\TmUnitedForever\\TmForever.exe", run.call_args.args[1][2])
+            os.environ["TRACKMANIA_MAC_TITLE"] = "tm-2020"
+            with self.assertRaisesRegex(SystemExit, "needs a Forever game"):
+                self.physics_gate().run(x87_wine.STOCK, [], 1)
+
+    def test_explain_stops_when_a_run_fails(self):
+        for result in ((1, "ERROR cannot map"), (0, "W pc24-near 0 0 0 0 1\n")):
+            with (
+                self.subTest(result=result),
+                mock.patch.object(x87_wine, "run", return_value=result),
+                contextlib.redirect_stdout(io.StringIO()),
+                self.assertRaisesRegex(SystemExit, "harness failed"),
+            ):
+                gate.explain(self.physics_gate(), x87_wine.STOCK, "name")
+
+    def test_the_benchmark_fails_when_a_measurement_does(self):
+        settings = (Path("/wine"), Path("/prefix"), Path("/sidecar"), Path("/game"))
+        for result, expected in (((1, "boom"), 1), ((0, "mat4 5 x\nsprite 5 x\nint 5 x\n"), 0)):
+            with (
+                self.subTest(expected=expected),
+                mock.patch.object(x87_wine, "settings", return_value=settings),
+                mock.patch.object(x87_wine, "compiler"),
+                mock.patch.object(x87_wine.subprocess, "run"),
+                mock.patch.object(x87_wine, "run", return_value=result),
+                mock.patch("sys.argv", ["x87_bench"]),
+                contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                self.assertEqual(x87_bench.main(), expected)
 
 
 if __name__ == "__main__":

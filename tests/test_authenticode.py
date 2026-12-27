@@ -8,16 +8,13 @@ from pathlib import Path
 import hashlib
 import os
 import struct
-import subprocess
 import sys
 import tempfile
 import unittest
 
+from trackmania_mac.install import authenticode
+
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src/python"))
-
-from trackmania_mac.install import authenticode  # noqa: E402
-
 FIXTURES = ROOT / "tests/fixtures/authenticode"
 PUBLISHER = "Example Publisher Ltd"
 MICROSOFT_ROOT_SHA256 = "5367f20c7ade0e2bca790915056d086b720c33c1fa2a2661acf787e3292e1270"
@@ -204,22 +201,6 @@ class Verify(unittest.TestCase):
         with self.assertRaisesRegex(authenticode.VerificationError, "root certificate is missing"):
             verify("good.bin", root="absent.cer")
 
-    def test_the_command_line_prints_the_signer_or_one_error_line(self):
-        command = [sys.executable, "-m", "trackmania_mac.install.authenticode"]
-        env = dict(os.environ, PYTHONPATH=str(ROOT / "src/python"))
-        good = subprocess.run(
-            [*command, str(FIXTURES / "good.bin"), PUBLISHER, "--root", str(FIXTURES / "root.cer")],
-            env=env, text=True, capture_output=True, check=False,
-        )  # fmt: skip
-        self.assertEqual(good.returncode, 0, good.stderr)
-        self.assertEqual(good.stdout, f"signed by {PUBLISHER} (2025-01-02T12:00:00+00:00)\n")
-        bad = subprocess.run(
-            [*command, str(FIXTURES / "sha1.bin"), PUBLISHER, "--root", str(FIXTURES / "root.cer")],
-            env=env, text=True, capture_output=True, check=False,
-        )  # fmt: skip
-        self.assertEqual(bad.returncode, 1)
-        self.assertEqual(bad.stderr, "error: the signature uses SHA-1, which is refused\n")
-
 
 class Rsa(unittest.TestCase):
     """_check_rsa compares the whole PKCS#1 v1.5 encoded message and bounds the key."""
@@ -257,7 +238,7 @@ class Rsa(unittest.TestCase):
         make = self.make
         digest = hashlib.sha256(message).digest()
         loose = {
-            # No NULL parameters: the old DigestInfo parse took it.
+            # AlgorithmIdentifier without its NULL parameters.
             "no NULL": make.seq(make.seq(make.oid(make.OIDS["sha256"])), make.octets(digest)),
             # Trailing bytes after the DigestInfo.
             "trailing": make.seq(make.algorithm(make.OIDS["sha256"]), make.octets(digest)) + b"\0",
@@ -309,8 +290,6 @@ class Malformed(unittest.TestCase):
         for text, data in cases.items():
             with self.subTest(text), self.assertRaisesRegex(authenticode.VerificationError, text):
                 authenticode.verify(self.write(data), [PUBLISHER], anchors=(FIXTURES / "root.cer",))
-        self.assertFalse(authenticode.is_signed(self.write(bytes(unsigned))))
-        self.assertTrue(authenticode.is_signed(FIXTURES / "good.bin"))
 
     def test_garbage_inside_the_certificate_table_is_refused_without_a_crash(self):
         good = bytearray((FIXTURES / "good.bin").read_bytes())

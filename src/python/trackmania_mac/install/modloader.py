@@ -187,7 +187,6 @@ def pinned_files(pins: typing.Mapping[str, str]) -> list[PinnedFile]:
 
 # A plain YAML scalar that needs no quotes: no leading indicator, no ": ", " #" or ",".
 _PLAIN = re.compile(r"^[A-Za-z0-9^(][A-Za-z0-9 ._^/()-]*$")
-_RESERVED = {"true", "false", "yes", "no", "on", "off", "null", "~"}
 
 
 def _scalar(value: str | bool | int, indent: str) -> str:
@@ -199,12 +198,7 @@ def _scalar(value: str | bool | int, indent: str) -> str:
         return "|-\n" + "\n".join(
             indent + "  " + line if line else "" for line in value.split("\n")
         )
-    if (
-        _PLAIN.fullmatch(value)
-        and value.lower() not in _RESERVED
-        and not value.endswith(" ")
-        and not re.fullmatch(r"[-+0-9.eE]+", value)
-    ):
+    if _PLAIN.fullmatch(value):
         return value
     return "'" + value.replace("'", "''") + "'"
 

@@ -7,7 +7,6 @@ is whatever Connect recorded in the prefix's system.reg. The hub
 always agree.
 
 Usage: python -m trackmania_mac.install.connect game-dir PREFIX GAME_ID FALLBACK
-       python -m trackmania_mac.install.connect profile PREFIX
        python -m trackmania_mac.install.connect profile-note PREFIX
        python -m trackmania_mac.install.connect software-compositing PREFIX
        python -m trackmania_mac.install.connect link-openplanet PREFIX USERDATA
@@ -20,7 +19,6 @@ Usage: python -m trackmania_mac.install.connect game-dir PREFIX GAME_ID FALLBACK
 from __future__ import annotations
 
 import errno
-import hashlib
 import json
 import os
 import pathlib
@@ -35,11 +33,11 @@ import typing
 
 from trackmania_mac import markers
 from trackmania_mac.guard import managed_paths, operation_guard
+from trackmania_mac.install import pe_flags
+from trackmania_mac.install.hashing import sha256_file
 
 CONNECT_DIR = "drive_c/Program Files (x86)/Ubisoft/Ubisoft Game Launcher"
-CONNECT_EXE_WIN = r"C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\UbisoftConnect.exe"
 CONNECT_EXE = "UbisoftConnect.exe"
-WEB_CORE_EXE = "UplayWebCore.exe"
 # Only its status line is read; the body is discarded.
 DOWNLOAD_CHECK_URL = "http://uplaypc-s-ubisoft.cdn.ubi.com/"
 # By absolute path, so a curl earlier in PATH is never run.
@@ -76,21 +74,12 @@ def _install_dir_value(registry: pathlib.Path, game_id: int) -> str | None:
 
     ValueError when the file is there but cannot be read as a Wine registry.
     """
-    text = managed_paths._registry_text(registry)
     section = _INSTALLS_KEY + str(game_id)
     # The section's header as Wine writes it, in any letter case.
     header = "[" + section.replace("\\", "\\\\") + "]"
-    lines: list[str] = []
-    for line in text.split("\n"):
-        line = line.rstrip("\r")
-        # A long hex value continues on the next line after a trailing backslash.
-        if lines and lines[-1].endswith("\\") and not lines[-1].startswith(("[", "#")):
-            lines[-1] = lines[-1][:-1] + line.strip()
-        else:
-            lines.append(line)
     inside = False
     found = None
-    for line in lines:
+    for line in managed_paths._registry_lines(managed_paths._registry_text(registry)):
         line = line.strip()
         if line.startswith("["):
             # Unescaping each of the thousands of headers is slow. A terminated
@@ -196,6 +185,8 @@ def link_openplanet_folder(
     if link.is_symlink():
         if os.readlink(link) != str(target):
             report(f"warning: {link} links elsewhere; it is kept")
+            return
+        target.mkdir(parents=True, exist_ok=True)
         return
     if os.path.lexists(link):
         if not link.is_dir():
@@ -303,14 +294,6 @@ def _exe_identity(exe: pathlib.Path) -> tuple[int, int] | None:
     return info.st_size, info.st_mtime_ns
 
 
-def _sha256(path: pathlib.Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1 << 20), b""):
-            digest.update(block)
-    return digest.hexdigest()
-
-
 def openplanet_state(prefix: pathlib.Path, game_dir: pathlib.Path, *, game_exe: str) -> dict:
     """{"status": current | stale | missing, "version": str | None}.
 
@@ -332,7 +315,7 @@ def openplanet_state(prefix: pathlib.Path, game_dir: pathlib.Path, *, game_exe: 
     if identity == (record.get("exe_size"), record.get("exe_mtime_ns")):
         return {"status": "current", "version": version}
     try:
-        same = _sha256(exe) == record.get("exe_sha256")
+        same = sha256_file(exe) == record.get("exe_sha256")
     except OSError:
         same = False
     return {"status": "current" if same else "stale", "version": version}
@@ -348,12 +331,10 @@ def record_openplanet(
         "version": version,
         "exe_size": info.st_size,
         "exe_mtime_ns": info.st_mtime_ns,
-        "exe_sha256": _sha256(exe),
+        "exe_sha256": sha256_file(exe),
     }
     marker = prefix / markers.OPENPLANET
-    staging = prefix / f"{markers.OPENPLANET}.{secrets.token_hex(4)}"
-    staging.write_text(json.dumps(record) + "\n")
-    os.replace(staging, marker)
+    pe_flags.replace(marker, (json.dumps(record) + "\n").encode(), 0o600)
 
 
 def profile_user_note(prefix: pathlib.Path) -> str | None:
@@ -427,14 +408,7 @@ def software_compositing(prefix: pathlib.Path, report: Report = _stderr) -> bool
     if state.get("hardware_acceleration_mode") == {"enabled": False}:
         return False
     state["hardware_acceleration_mode"] = {"enabled": False}
-    staging = folder / f".{LOCAL_STATE}.{secrets.token_hex(4)}"
-    try:
-        with open(staging, "x", encoding="utf-8") as stream:
-            json.dump(state, stream)
-        os.replace(staging, path)
-    finally:
-        if os.path.lexists(staging):
-            os.unlink(staging)
+    pe_flags.replace(path, json.dumps(state).encode(), 0o600)
     return True
 
 
@@ -489,9 +463,6 @@ def main(argv: list[str] | None = None) -> int:
             print(f"error: the game is {problem}", file=sys.stderr)
             return 1
         print(location)
-        return 0
-    if command == "profile" and len(rest) == 1:
-        print(profile_dir(pathlib.Path(rest[0])))
         return 0
     if command == "profile-note" and len(rest) == 1:
         note = profile_user_note(pathlib.Path(rest[0]))

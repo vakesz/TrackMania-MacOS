@@ -10,8 +10,6 @@ their exact targets against the verified source. No new artifact metadata is use
 
 import argparse
 import contextlib
-import ctypes
-import errno
 import hashlib
 import lzma
 import os
@@ -22,9 +20,9 @@ import stat
 import sys
 import tarfile
 import tempfile
-import unicodedata
 
 from trackmania_mac import markers
+from trackmania_mac.install import archives
 from trackmania_mac.install.hashing import sha256_file
 
 
@@ -53,14 +51,7 @@ REQUIRED_FILES = (
 
 
 def safe_name(name):
-    if (
-        not name
-        or "\\" in name
-        or any(ord(c) < 32 or ord(c) == 127 for c in name)
-        or any(part in ("", ".", "..") for part in name.split("/"))
-    ):
-        raise ValueError(f"Unsafe runtime path: {name!r}")
-    return name
+    return archives.member_name(name, "runtime")
 
 
 def safe_link(name, target):
@@ -81,80 +72,19 @@ def safe_link(name, target):
             parts.append(part)
 
 
-def check_link(root, path, name, allow_dangling=False):
+def check_link(root, path, name):
     """Return the target of a link that stays inside root and resolves to an existing path."""
     target = os.readlink(path)
     safe_link(name, target)
     try:
-        if allow_dangling:
-            if not link_stays_inside(root, path.parent, target):
-                raise ValueError("escapes")
-        else:
-            prefix = path.parent
-            for part in target.split("/"):
-                prefix = prefix / part
-                prefix.resolve(strict=True).relative_to(root)
-            path.stat()  # Also reject invalid kernel paths such as regular-file/..
+        prefix = path.parent
+        for part in target.split("/"):
+            prefix = prefix / part
+            prefix.resolve(strict=True).relative_to(root)
+        path.stat()  # Also reject invalid kernel paths such as regular-file/..
     except (ValueError, RuntimeError, OSError) as exc:
         raise ValueError(f"Broken or escaping runtime link: {name}") from exc
     return target
-
-
-def link_stays_inside(root, directory, target):
-    """Walk target from directory, following existing links, and tolerate a missing tail.
-
-    Upstream trees ship links that a build later materialises. A '..' after a missing
-    component is refused, since that component could become a link out of root.
-    """
-    current = directory
-    missing = False
-    parts = [part for part in target.split("/") if part not in ("", ".")]
-    for part in parts:
-        if not missing and not current.is_dir():
-            return False
-        if part == "..":
-            if missing:
-                return False
-            current = current.parent
-        else:
-            candidate = current / part
-            if missing or not os.path.lexists(candidate):
-                missing = True
-                current = candidate
-            else:
-                current = Path(os.path.realpath(candidate))
-                missing = not os.path.lexists(current)
-        try:
-            current.relative_to(root)
-        except ValueError:
-            return False
-    return True
-
-
-def check_tree_links(root, skip=(), allow_dangling=False):
-    """Reject links under root that escape it (or dangle); skip names directly under root."""
-    root = Path(root)
-    if root.is_symlink() or not root.is_dir():
-        raise ValueError(f"Tree root must be a real directory: {root}")
-    root = root.resolve()
-    pending = [root]
-    while pending:
-        directory = pending.pop()
-        for path in directory.iterdir():
-            if directory == root and path.name in skip:
-                continue
-            name = safe_name(path.relative_to(root).as_posix())
-            mode = path.lstat().st_mode
-            if stat.S_ISLNK(mode):
-                check_link(root, path, name, allow_dangling)
-            elif stat.S_ISDIR(mode):
-                pending.append(path)
-
-
-def safe_root_name(name):
-    if not re.fullmatch(r"[A-Za-z0-9._-]+", name) or name in (".", ".."):
-        raise ValueError(f"Unsafe archive root name: {name!r}")
-    return name
 
 
 def verify_runtime(root, version):
@@ -260,18 +190,15 @@ def seekable_tar(stream, staging):
         yield plain
 
 
-def extract_archive(archive, staging, expected, root_name="runtime"):
+def extract_archive(archive, staging, expected):
     """Validate all headers before writing; never extract through archive links."""
-    safe_root_name(root_name)
+    root_name = "runtime"
     prefix_name = root_name + "/"
     if not re.fullmatch(r"[0-9a-fA-F]{64}", expected):
         raise ValueError("Invalid archive SHA-256")
     # Hash and extract through the same descriptor, not a replaceable cache pathname.
     with Path(archive).open("rb") as stream:
-        checksum = hashlib.sha256()
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            checksum.update(chunk)
-        if checksum.hexdigest() != expected.lower():
+        if hashlib.file_digest(stream, "sha256").hexdigest() != expected.lower():
             raise ValueError("Runtime archive SHA-256 mismatch")
         stream.seek(0)
         with seekable_tar(stream, staging) as source, tarfile.open(fileobj=source) as tar:
@@ -295,7 +222,7 @@ def extract_archive(archive, staging, expected, root_name="runtime"):
                 parts = name.split("/")
                 for index in range(1, len(parts) + 1):
                     prefix = "/".join(parts[:index])
-                    folded = unicodedata.normalize("NFD", prefix).casefold()
+                    folded = archives.fold(prefix)
                     if spellings.setdefault(folded, prefix) != prefix:
                         raise ValueError(f"Colliding archive paths: {name}")
                 if member.issym():
@@ -354,28 +281,14 @@ def publish_runtime(source, destination, version):
     """Publish without replacing even an empty destination; reuse only identical trees."""
     source, destination = Path(source), Path(destination)
     inventory = verify_runtime(source, version)
-    if os.path.lexists(destination):
-        if verify_runtime(destination, version) != inventory:
-            raise ValueError("Existing runtime differs from the verified source")
-        return
-    libc = ctypes.CDLL(None, use_errno=True)
-    rename = libc.renamex_np
-    rename.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
-    rename.restype = ctypes.c_int
-    if rename(os.fsencode(source), os.fsencode(destination), 0x00000004) != 0:  # RENAME_EXCL
-        error = ctypes.get_errno()
-        if error in (errno.EEXIST, errno.ENOTEMPTY):
-            if verify_runtime(destination, version) != inventory:
-                raise ValueError("Concurrently installed runtime differs from the verified source")
-        else:
-            raise OSError(error, os.strerror(error), str(destination))
+    # Not at the top: the builder loads this module, and what it loads keys its compiler cache.
+    from trackmania_mac.guard import managed_paths
 
-
-def cli_root_name(value):
     try:
-        return safe_root_name(value)
-    except ValueError as exc:
-        raise argparse.ArgumentTypeError(str(exc)) from exc
+        managed_paths.rename_exclusive(source, destination)
+    except FileExistsError:
+        if verify_runtime(destination, version) != inventory:
+            raise ValueError("Existing runtime differs from the verified source") from None
 
 
 def main():
@@ -388,11 +301,6 @@ def main():
     extract.add_argument("archive")
     extract.add_argument("staging")
     extract.add_argument("sha256")
-    extract.add_argument("--root", default="runtime", type=cli_root_name)
-    links = commands.add_parser("links")
-    links.add_argument("root")
-    links.add_argument("--skip", action="append", default=[])
-    links.add_argument("--allow-dangling", action="store_true")
     publish = commands.add_parser("publish")
     publish.add_argument("source")
     publish.add_argument("destination")
@@ -401,10 +309,8 @@ def main():
     try:
         if args.command == "verify":
             verify_runtime(args.root, args.version)
-        elif args.command == "links":
-            check_tree_links(args.root, args.skip, args.allow_dangling)
         elif args.command == "extract":
-            extract_archive(args.archive, args.staging, args.sha256, args.root)
+            extract_archive(args.archive, args.staging, args.sha256)
         else:
             publish_runtime(args.source, args.destination, args.version)
     except (ValueError, OSError, tarfile.TarError, UnicodeError) as exc:

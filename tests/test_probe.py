@@ -356,7 +356,7 @@ class SmokeScripts(unittest.TestCase):
             env=self.env,
             capture_output=True,
             text=True,
-            timeout=self.SCRIPT_TIMEOUT,
+            timeout=SUBPROCESS_TIMEOUT,
         )
         calls = [json.loads(line) for line in self.log.read_text().splitlines()]
         others, hooks = self.split_hook_runs(calls)

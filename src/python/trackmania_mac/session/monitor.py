@@ -292,12 +292,18 @@ def main():
     tracker, front = GameTracker(args.game_exe, libproc), FrontTracker()
     focus = power = None
     last_power = last_sample = float("-inf")
+    sampled = None  # the game process `previous` belongs to
     previous: dict = {}
     previous_time = None
     while alive(args.parent):
         now = time.monotonic()
         try:
             game = tracker.poll()
+            if game != sampled:
+                sampled, previous, previous_time = game, {}, None
+                # The helper follows one game process, and gives up when none starts.
+                if game is not None and helper is not None and helper.poll() is not None:
+                    helper = start_state_helper(args.cache, args.prefix, args.wine)
             state = "game" if game is not None and front.pid() == game else "other"
             if state != focus:
                 focus = state

@@ -147,6 +147,37 @@ class MonitorTests(unittest.TestCase):
         )
 
 
+class MonitorLoopTests(unittest.TestCase):
+    def test_a_new_game_process_gets_its_own_samples_and_helper(self):
+        # Thread 1 of process 10, then thread 2 of process 20, each busy half the time.
+        pids = [10, 10, 20, 20]
+        samples = [{1: (0, 31, "a")}, {1: (500_000_000, 31, "a")}]
+        samples += [{2: (0, 31, "b")}, {2: (500_000_000, 31, "b")}]
+        helpers = [mock.Mock(**{"poll.return_value": status}) for status in (None, None)]
+        helpers[0].poll.side_effect = [None, 1]
+        arguments = ["monitor", "--parent", "1", "--prefix", "p", "--wine", "w", "--cache", "c"]
+        with (
+            mock.patch("sys.argv", [*arguments, "--game-exe", "g.exe", "--interval", "0"]),
+            mock.patch.object(monitor, "alive", side_effect=[True] * 4 + [False]),
+            mock.patch.object(monitor.GameTracker, "poll", side_effect=pids),
+            mock.patch.object(monitor.FrontTracker, "pid", return_value=None),
+            mock.patch.object(monitor, "power_state", return_value={}),
+            mock.patch.object(monitor, "threads", side_effect=samples),
+            mock.patch.object(monitor, "start_state_helper", side_effect=helpers) as start,
+            mock.patch.object(monitor.os, "nice"),
+            mock.patch.object(monitor.time, "monotonic", side_effect=[0.0, 1.0, 2.0, 3.0]),
+            mock.patch.object(monitor.time, "sleep"),
+            mock.patch.object(monitor, "emit") as emit,
+        ):
+            monitor.main()
+        found = [call.kwargs for call in emit.call_args_list if call.args == ("sample",)]
+        self.assertEqual([sample["cpu"] for sample in found], ["50%", "50%"])
+        self.assertEqual([sample["top"] for sample in found], ["a:50%@31", "b:50%@31"])
+        self.assertFalse([call for call in emit.call_args_list if call.args == ("error",)])
+        self.assertEqual(start.call_count, 2)
+        helpers[1].terminate.assert_called_once_with()
+
+
 FAKE_COMPILER = """#!/bin/bash
 # Stands in for x86_64-w64-mingw32-gcc: records argv, then behaves like gcc by
 # writing the -o file only when the build succeeds.

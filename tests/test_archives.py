@@ -6,16 +6,11 @@ every rule of install/archives.py is checked here, once.
 
 import io
 import stat
-import sys
 import tarfile
 import unittest
 import zipfile
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src/python"))
-
-from trackmania_mac.install import archives  # noqa: E402
+from trackmania_mac.install import archives
 
 
 def zip_of(name, data=b"x", *, method=zipfile.ZIP_DEFLATED, mode=None, encrypted=False):

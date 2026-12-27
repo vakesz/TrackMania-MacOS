@@ -21,12 +21,12 @@ class BuildRevisionRecord(unittest.TestCase):
         shutil.copytree(ROOT / "config", self.project / "config")
         shutil.copy2(ROOT / "pyproject.toml", self.project / "pyproject.toml")
 
-    def git(self, *arguments):
+    def git(self, *arguments, repo=None):
         return subprocess.run(
             [
                 "git",
                 "-C",
-                str(self.project),
+                str(repo or self.project),
                 "-c",
                 "user.name=t",
                 "-c",
@@ -159,26 +159,8 @@ class BuildRevisionRecord(unittest.TestCase):
     def test_a_parent_repository_is_never_consulted(self):
         parent = self.root / "parent"
         parent.mkdir()
-        subprocess.run(["git", "-C", str(parent), "init", "-q"], env=ENV, check=True)
-        subprocess.run(
-            [
-                "git",
-                "-C",
-                str(parent),
-                "-c",
-                "user.name=t",
-                "-c",
-                "user.email=t@t",
-                "commit",
-                "-q",
-                "--allow-empty",
-                "-m",
-                "x",
-            ],
-            env=ENV,
-            check=True,
-            capture_output=True,
-        )
+        self.git("init", "-q", repo=parent)
+        self.git("commit", "-q", "--allow-empty", "-m", "x", repo=parent)
         nested = parent / "project"
         shutil.move(str(self.project), str(nested))
         self.assertFalse(self.stage(project=nested).exists())

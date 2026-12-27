@@ -4,14 +4,9 @@ from __future__ import annotations
 
 import contextlib
 import io
-import sys
 import unittest
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src" / "python"))
-
-from trackmania_mac.probes import eswc_sse_gate as gate  # noqa: E402
+from trackmania_mac.probes import eswc_sse_gate as gate
 
 
 def line(call=0, sse="a", x87="b", state="c", handed=0, after="1f80"):

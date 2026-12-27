@@ -6,7 +6,7 @@ from pathlib import Path
 from trackmania_mac.build.game_profile import generate
 
 ROOT = Path(__file__).resolve().parents[1]
-# Captured from the generator before field annotations and validation were added.
+# Captured from the generator, not from the game.
 DEFAULT_PROFILE = bytes.fromhex("""
 4742580600425555520050000b0000000001000000000000002050000b50494b53ac000000
 000000000130010b50494b532000000000050000d0020000020000000100000000000000

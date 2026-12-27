@@ -19,8 +19,6 @@ from hang_guard import SUBPROCESS_TIMEOUT
 
 def wait_for(
     target: Path | Callable[[], Any],
-    timeout: float = SUBPROCESS_TIMEOUT,
-    interval: float = 0.01,
     what: str | None = None,
     process: subprocess.Popen | None = None,
 ) -> Any:
@@ -29,7 +27,7 @@ def wait_for(
     With PROCESS, fail at once if it exits first, showing its output.
     """
     label = what or str(target)
-    deadline = time.monotonic() + timeout
+    deadline = time.monotonic() + SUBPROCESS_TIMEOUT
     while True:
         value = target.exists() if isinstance(target, Path) else target()
         if value:
@@ -40,7 +38,7 @@ def wait_for(
             )
         if time.monotonic() > deadline:
             raise AssertionError(f"Timed out waiting for {label}")
-        time.sleep(interval)
+        time.sleep(0.01)
 
 
 def unrelated_sleeper(test_case: unittest.TestCase) -> subprocess.Popen:

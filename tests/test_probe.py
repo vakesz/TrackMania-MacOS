@@ -181,11 +181,6 @@ class ProbeRunner(unittest.TestCase):
 
 
 class SmokeScripts(unittest.TestCase):
-    # A hang guard, not a speed check: one smoke script starts about a hundred
-    # short Python processes (stubs and probe runners), which can take well over
-    # 15 s on a loaded CI runner running the suite in parallel.
-    SCRIPT_TIMEOUT = 120
-
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="trackmania-mac-probe-test-")
         self.addCleanup(self.temp.cleanup)
@@ -205,34 +200,25 @@ class SmokeScripts(unittest.TestCase):
             (self.root / name).mkdir(parents=True)
         for script in (ROOT / "src/shell/tools/probes").glob("smoke-*.sh"):
             shutil.copy2(script, self.root / "src/shell/tools/probes" / script.name)
-        shutil.copy2(RUNNER, self.root / "src/python/trackmania_mac/probes/probe_runner.py")
-        shutil.copy2(
-            ROOT / "src/python/trackmania_mac/__init__.py",
-            self.root / "src/python/trackmania_mac/__init__.py",
-        )
-        shutil.copy2(
-            ROOT / "src/python/trackmania_mac/probes/__init__.py",
-            self.root / "src/python/trackmania_mac/probes/__init__.py",
-        )
-        # The registry export and the ModLoader layout it includes.
-        for module in (
-            "legacy.py",
-            "hub/__init__.py",
-            "hub/registry.py",
-            "install/__init__.py",
-            "install/modloader.py",
+        for name in (
+            "src/python/trackmania_mac/probes/probe_runner.py",
+            "src/python/trackmania_mac/__init__.py",
+            "src/python/trackmania_mac/probes/__init__.py",
+            # The registry export and the ModLoader layout it includes.
+            "src/python/trackmania_mac/legacy.py",
+            "src/python/trackmania_mac/hub/__init__.py",
+            "src/python/trackmania_mac/hub/registry.py",
+            "src/python/trackmania_mac/install/__init__.py",
+            "src/python/trackmania_mac/install/modloader.py",
+            "config/pins.json",
+            "src/shell/lib/common.sh",
+            "src/shell/lib/titles.sh",
+            "src/shell/lib/version.sh",
+            "src/shell/lib/legacy.sh",
+            "config/titles/tmnf.json",
+            "pyproject.toml",
         ):
-            shutil.copy2(
-                ROOT / "src/python/trackmania_mac" / module,
-                self.root / "src/python/trackmania_mac" / module,
-            )
-        shutil.copy2(ROOT / "config/pins.json", self.root / "config/pins.json")
-        shutil.copy2(ROOT / "src/shell/lib/common.sh", self.root / "src/shell/lib/common.sh")
-        shutil.copy2(ROOT / "src/shell/lib/titles.sh", self.root / "src/shell/lib/titles.sh")
-        shutil.copy2(ROOT / "src/shell/lib/version.sh", self.root / "src/shell/lib/version.sh")
-        shutil.copy2(ROOT / "src/shell/lib/legacy.sh", self.root / "src/shell/lib/legacy.sh")
-        shutil.copy2(ROOT / "config/titles/tmnf.json", self.root / "config/titles/tmnf.json")
-        shutil.copy2(ROOT / "pyproject.toml", self.root / "pyproject.toml")
+            shutil.copy2(ROOT / name, self.root / name)
         (self.root / "prefix/system.reg").touch()
         self.log = self.root / "calls.jsonl"
         stub = self.root / "bin/stub"
@@ -283,7 +269,7 @@ class SmokeScripts(unittest.TestCase):
                     env=self.env,
                     capture_output=True,
                     text=True,
-                    timeout=self.SCRIPT_TIMEOUT,
+                    timeout=SUBPROCESS_TIMEOUT,
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 recorded = [json.loads(line) for line in self.log.read_text().splitlines()]
@@ -307,7 +293,7 @@ class SmokeScripts(unittest.TestCase):
                     env=self.env,
                     capture_output=True,
                     text=True,
-                    timeout=self.SCRIPT_TIMEOUT,
+                    timeout=SUBPROCESS_TIMEOUT,
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual("SKIP: source-only" in result.stdout, not source_present)
@@ -363,7 +349,7 @@ class SmokeScripts(unittest.TestCase):
                     env=self.env,
                     capture_output=True,
                     text=True,
-                    timeout=self.SCRIPT_TIMEOUT,
+                    timeout=SUBPROCESS_TIMEOUT,
                 )
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(

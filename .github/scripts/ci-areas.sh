@@ -19,7 +19,7 @@ while IFS= read -r path; do
   case "$path" in
     .github/workflows/check.yml | .github/scripts/*.sh | Makefile)
       every_job ;;
-    # package adds building the app bundle to the Swift job.
+    # package adds building the app bundle to the check job.
     # Python tests read some Swift sources too.
     src/swift/*)
       scripts=true package=true swift=true ;;

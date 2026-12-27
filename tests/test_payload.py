@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -116,7 +117,7 @@ class BuildRevisionRecord(unittest.TestCase):
         result = subprocess.run(
             [str(staged / "src/shell/cli/trackmania-mac"), "hub", "snapshot"],
             cwd=staged,
-            env={**ENV, "HOME": str(home)},
+            env={**ENV, "HOME": str(home), "TRACKMANIA_MAC_PYTHON": sys.executable},
             text=True,
             capture_output=True,
             check=False,

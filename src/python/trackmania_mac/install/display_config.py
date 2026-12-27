@@ -345,8 +345,8 @@ def _read(path: pathlib.Path, missing_ok: bool = False) -> bytes | None:
 
 def apply(found: Target, width: int, height: int) -> str:
     """Set the size in FOUND's file: "written", "unchanged" or "missing"."""
-    folder = _folder(found.path)
     try:
+        folder = _folder(found.path)
         data = _read(found.path, missing_ok=True)
     except FileNotFoundError:
         data = None

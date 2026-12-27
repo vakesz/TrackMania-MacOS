@@ -178,11 +178,14 @@ def prefix_problems(prefix: pathlib.Path) -> list[str]:
     problems = []
     system = _read_reg(prefix / "system.reg")
     if system is not None:
-        winebus = _section(system, "System\\\\CurrentControlSet\\\\Services\\\\WineBus")
-        if winebus.get("disablehidraw", "").lower() not in ("", "dword:00000000"):
-            problems.append(
-                "Wine's controller support is turned off in this prefix (WineBus DisableHidraw)."
-            )
+        # Wine makes CurrentControlSet a link to ControlSet001 in a new prefix.
+        for control_set in ("ControlSet001", "CurrentControlSet"):
+            winebus = _section(system, f"System\\\\{control_set}\\\\Services\\\\WineBus")
+            if winebus.get("disablehidraw", "").lower() not in ("", "dword:00000000"):
+                problems.append(
+                    "Wine's controller support is turned off in this prefix (WineBus DisableHidraw)."
+                )
+                break
     user = _read_reg(prefix / "user.reg")
     if user is not None:
         overrides = _section(user, "Software\\\\Wine\\\\DllOverrides")

@@ -1129,6 +1129,9 @@ class SessionTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 124, result.stderr)
                 self.assertIn("target status 0x00000025 (37)", result.stderr)
                 self.assertEqual([call["option"] for call in self.server_calls()], expected)
+                # SIGTERM or SIGKILL ends each of them, so none is reported as still running.
+                self.assertNotRegex(result.stderr, r"PID \d+ has not ended")
+                self.assert_no_results()
 
     def test_cleanup_budget_is_shared_between_server_calls(self):
         # 0.35 s + 1.0 s of server calls exceed one shared 1.2 s budget; separate

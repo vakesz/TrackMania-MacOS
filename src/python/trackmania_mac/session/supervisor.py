@@ -33,6 +33,8 @@ from trackmania_mac.guard.managed_paths import check_prefix, safe_path
 POLL_SECONDS = 0.05
 # How long the helper may take to end by itself after its final result.
 HELPER_EXIT_SECONDS = 0.25
+# How long a process may take to end once it is told to.
+KILL_SECONDS = 1.0
 # Exit status of run after the helper stopped a --redirect process and the
 # prefix was shut down. Distinct from target status 0/1, errors (2), timeouts
 # (124) and signals (128+n).
@@ -317,26 +319,6 @@ def _update_retina_marker(prefix, action):
         _log(f"cannot {action} the Retina mode marker: {error}")
 
 
-def _wait_for_server(server, env, deadline, interrupted):
-    """Wait until the prefix's wineserver, started by a registry write, has exited."""
-    process = subprocess.Popen(
-        [str(server), "-w"],
-        env=env,
-        close_fds=True,
-        start_new_session=True,
-        stdin=subprocess.DEVNULL,
-    )
-    try:
-        status = _wait(process, deadline, interrupted, "Wine preparation deadline expired")
-    finally:
-        if process.poll() is None:
-            process.kill()
-            process.wait()
-    # As in _cleanup: 1 also means no server was running.
-    if status not in (0, 1):
-        raise ValueError(f"wineserver -w failed with status {status}")
-
-
 def _unapplied(prefix, preparation):
     """Drop `reg add` commands whose value user.reg already holds, exactly."""
     wanted = [(args, _user_reg_expectation(args)) for args in preparation]
@@ -395,25 +377,46 @@ def _wait(process, deadline, interrupted, error_label="Cleanup deadline expired"
         time.sleep(min(POLL_SECONDS, remaining))
 
 
-def _terminate(process, deadline):
+def _terminate(process):
     """Stop only this host PID. Never signal a process group or Windows job."""
     if process.poll() is not None:
         return True
     # Report retained results before the operation guard's two-second SIGKILL.
-    deadline = min(deadline, time.monotonic() + 1.0)
     try:
         process.terminate()
-        remaining = max(0, deadline - time.monotonic())
         try:
-            process.wait(timeout=min(0.5, remaining / 2))
+            process.wait(timeout=KILL_SECONDS / 2)
         except subprocess.TimeoutExpired:
             process.kill()
-            process.wait(timeout=max(0, deadline - time.monotonic()))
-    except subprocess.TimeoutExpired:
-        return process.poll() is not None
-    except ProcessLookupError:
+            process.wait(timeout=KILL_SECONDS / 2)
+    except (subprocess.TimeoutExpired, ProcessLookupError):
         return process.poll() is not None
     return True
+
+
+def _wineserver(server, option, env, deadline, interrupted, error_label="Cleanup deadline expired"):
+    process = subprocess.Popen(
+        [str(server), option],
+        env=env,
+        close_fds=True,
+        start_new_session=True,
+        stdin=subprocess.DEVNULL,
+    )
+    try:
+        status = _wait(process, deadline, interrupted, error_label)
+    finally:
+        if process.poll() is None:
+            # A timed-out command is not permission to kill other host PIDs.
+            process.kill()
+            try:
+                process.wait(timeout=KILL_SECONDS)
+            except subprocess.TimeoutExpired:
+                _log(f"wineserver {option} PID {process.pid} has not ended")
+    # Wine returns 1 for both -k and -w when no server exists in some
+    # lifestyles of the pinned runtime (documented success is 0; the
+    # lock probe after a cleanup still confirms shutdown before counting success).
+    if status not in (0, 1):
+        raise ValueError(f"wineserver {option} failed with status {status}")
 
 
 def _cleanup(server, env, deadline, interrupted):
@@ -421,28 +424,7 @@ def _cleanup(server, env, deadline, interrupted):
         _check_interrupt(interrupted)
         if time.monotonic() >= deadline:
             raise TimeoutError("Cleanup deadline expired")
-        process = subprocess.Popen(
-            [str(server), option],
-            env=env,
-            close_fds=True,
-            start_new_session=True,
-            stdin=subprocess.DEVNULL,
-        )
-        try:
-            status = _wait(process, deadline, interrupted)
-        finally:
-            if process.poll() is None:
-                # A timed-out command is not permission to kill other host PIDs.
-                process.kill()
-                try:
-                    process.wait(timeout=max(0, deadline - time.monotonic()))
-                except subprocess.TimeoutExpired:
-                    _log(f"cleanup command PID {process.pid} has not ended")
-        # Wine returns 1 for both -k and -w when no server exists in some
-        # lifestyles of the pinned runtime (documented success is 0; the
-        # lock probe below still confirms shutdown before counting success).
-        if status not in (0, 1):
-            raise ValueError(f"wineserver {option} failed with status {status}")
+        _wineserver(server, option, env, deadline, interrupted)
 
 
 def _validate_run_args(
@@ -533,7 +515,7 @@ def _preparation(command, audio, retina_command, settings):
     return preparation
 
 
-def _prepare(wine, env, unapplied, startup_deadline, cleanup_timeout, interrupted):
+def _prepare(wine, env, unapplied, startup_deadline, interrupted):
     """Run each registry write in turn, within the startup deadline; raise on any failure."""
     for registry_args in unapplied:
         _check_interrupt(interrupted)
@@ -552,7 +534,7 @@ def _prepare(wine, env, unapplied, startup_deadline, cleanup_timeout, interrupte
             )
         finally:
             if process.poll() is None:
-                if not _terminate(process, time.monotonic() + cleanup_timeout):
+                if not _terminate(process):
                     # A Wine process that refuses to die cannot be
                     # trusted to stop racing the next registry write
                     # into the same prefix; stop preparation instead
@@ -561,12 +543,6 @@ def _prepare(wine, env, unapplied, startup_deadline, cleanup_timeout, interrupte
                     raise RuntimeError("Wine preparation process could not be stopped")
         if status:
             raise ValueError(f"Wine preparation failed with status {status}")
-
-
-class _Cleanup:
-    """The cleanup deadline, once the session has ended; run()'s finally reuses it."""
-
-    deadline: "float | None" = None
 
 
 def _let_helper_end(helper_host, waiter, interrupted, cleanup_timeout):
@@ -594,7 +570,6 @@ def _supervise(
     startup_deadline,
     cleanup_timeout,
     interrupted,
-    cleanup,
     waiter,
 ):
     """Follow the native result until the target exits or is redirected.
@@ -621,7 +596,7 @@ def _supervise(
                     code = result["exit_code"]
                     label = "exception status" if code in EXCEPTION_STATUSES else "target status"
                     _log(f"{label} 0x{code:08x} ({code})")
-                deadline = cleanup.deadline = time.monotonic() + cleanup_timeout
+                deadline = time.monotonic() + cleanup_timeout
                 _let_helper_end(helper_host, waiter, interrupted, cleanup_timeout)
                 _cleanup(server, env, deadline, interrupted)
                 # Prefix shutdown can change the host exit status. The
@@ -722,7 +697,6 @@ def run(
         f"{datetime.now(UTC).isoformat()} prefix={prefix!s} runtime={wine!s} executable={str(command[0])!r}"
     )
     helper_host = None
-    deadline = None
     with _signals() as interrupted:
         directory = Path(
             tempfile.mkdtemp(prefix="." + prefix.name + ".session-", dir=str(result_parent))
@@ -733,7 +707,7 @@ def run(
             retina_command, retina_marker = _retina_plan(prefix, retina)
             preparation = _preparation(command, audio, retina_command, settings)
             unapplied = _unapplied(prefix, preparation)
-            _prepare(wine, env, unapplied, startup_deadline, cleanup_timeout, interrupted)
+            _prepare(wine, env, unapplied, startup_deadline, interrupted)
             retina_written = retina_command is not None and any(
                 args is retina_command for args in unapplied
             )
@@ -744,7 +718,14 @@ def run(
             elif retina_marker == "remove" and (retina_command is None or retina_written):
                 _update_retina_marker(prefix, "remove")
             if retina_written:
-                _wait_for_server(server, env, startup_deadline, interrupted)
+                _wineserver(
+                    server,
+                    "-w",
+                    env,
+                    startup_deadline,
+                    interrupted,
+                    "Wine preparation deadline expired",
+                )
             _check_interrupt(interrupted)
             remaining = startup_deadline - time.monotonic()
             if remaining <= 0:
@@ -776,7 +757,6 @@ def run(
                 stdin=subprocess.DEVNULL,
                 umask=0o077,
             )
-            cleanup = _Cleanup()
             waiter = ChildWait(helper_host.pid, directory)
             try:
                 return _supervise(
@@ -788,19 +768,15 @@ def run(
                     startup_deadline,
                     cleanup_timeout,
                     interrupted,
-                    cleanup,
                     waiter,
                 )
             finally:
                 waiter.close()
-                deadline = cleanup.deadline
         finally:
-            if deadline is None:
-                deadline = time.monotonic() + cleanup_timeout
             ended = helper_host is None
             try:
                 if helper_host is not None:
-                    ended = _terminate(helper_host, deadline)
+                    ended = _terminate(helper_host)
             finally:
                 if ended:
                     shutil.rmtree(directory)

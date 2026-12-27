@@ -46,30 +46,44 @@ static const char full_triangle_batch[] =
     "  return o;\n"
     "}\n";
 
-static void build(compile_fn compile, const char *src, const char *path)
+static int build(compile_fn compile, const char *src, const char *path)
 {
     ID3DBlob *code = NULL, *errors = NULL;
+    SIZE_T size, written;
     FILE *f;
 
+    remove(path);
     if (FAILED(compile(src, strlen(src), path, NULL, NULL, "main", "vs_5_0", 0, 0, &code, &errors)))
     {
         printf("%s failed: %s\n", path, errors ? (char *)errors->lpVtbl->GetBufferPointer(errors) : "?");
-        return;
+        return 0;
     }
-    f = fopen(path, "wb");
-    fwrite(code->lpVtbl->GetBufferPointer(code), 1, code->lpVtbl->GetBufferSize(code), f);
-    fclose(f);
-    printf("%s %lu bytes\n", path, (unsigned long)code->lpVtbl->GetBufferSize(code));
+    size = code->lpVtbl->GetBufferSize(code);
+    if (!(f = fopen(path, "wb")))
+    {
+        printf("%s: cannot open\n", path);
+        return 0;
+    }
+    written = fwrite(code->lpVtbl->GetBufferPointer(code), 1, size, f);
+    if (fclose(f) || written != size)
+    {
+        printf("%s: cannot write\n", path);
+        remove(path);
+        return 0;
+    }
+    printf("%s %lu bytes\n", path, (unsigned long)size);
+    return 1;
 }
 
 int main(int argc, char **argv)
 {
     compile_fn compile = (compile_fn)GetProcAddress(LoadLibraryA(argv[1]), "D3DCompile");
+    int ok;
 
     if (!compile)
         return 1;
-    build(compile, coarse_ao, "vs_coarse_ao.dxbc");
-    build(compile, full_triangle_batch, "vs_full_triangle_batch.dxbc");
+    ok = build(compile, coarse_ao, "vs_coarse_ao.dxbc");
+    ok &= build(compile, full_triangle_batch, "vs_full_triangle_batch.dxbc");
     fflush(stdout);
-    ExitProcess(0);
+    ExitProcess(!ok);
 }

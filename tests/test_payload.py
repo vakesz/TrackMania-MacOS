@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -69,6 +70,23 @@ class BuildRevisionRecord(unittest.TestCase):
         self.assertEqual(self.stage().read_text(), revision + "\nclean\n")
         (self.project / "pyproject.toml").write_text('[project]\nversion = "9.9.9"\n')
         self.assertEqual(self.stage(name="dirty").read_text(), revision + "\ndirty\n")
+
+    def test_the_staged_hub_runs_without_the_checkout(self):
+        # Only some packages ship; a hub import of any other fails here.
+        self.commit()
+        staged = self.stage().parents[1]
+        home = self.root / "home"
+        home.mkdir()
+        result = subprocess.run(
+            [str(staged / "src/shell/cli/trackmania-mac"), "hub", "snapshot"],
+            cwd=staged,
+            env={**ENV, "HOME": str(home)},
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(json.loads(result.stdout)["titles"])
 
     def test_game_settings_are_staged_for_settings_seeding(self):
         # install seeds title settings (game_profile, system_config) from it.

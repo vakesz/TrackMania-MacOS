@@ -38,25 +38,61 @@ class BuildRevisionRecord(unittest.TestCase):
             check=True,
         ).stdout.strip()
 
-    def stage(self, project=None, name="staged"):
+    def stage(self, project=None, name="staged", env=ENV, before=""):
         destination = self.root / name
         result = subprocess.run(
             [
                 "/bin/bash",
                 "-euc",
-                '. "$1"; stage_launcher_payload "$2" "$3"',
+                before + '. "$1"; stage_launcher_payload "$2" "$3"',
                 "fixture",
                 str(ROOT / "src/shell/lib/apps/payload.sh"),
                 str(project or self.project),
                 str(destination),
             ],
-            env=ENV,
+            env=env,
             text=True,
             capture_output=True,
             check=False,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         return destination / "config/build-revision"
+
+    def bundled_python(self):
+        binary = self.project / "python/bin/python3"
+        binary.parent.mkdir(parents=True)
+        binary.write_text("#!/bin/sh\n")
+        binary.chmod(0o755)
+        (binary.parent / "python").symlink_to("python3")
+
+    def assert_python_copied(self, name, mode):
+        binary = self.root / name / "python/bin/python3"
+        self.assertEqual(binary.read_text(), "#!/bin/sh\n")
+        self.assertEqual(binary.stat().st_mode & 0o777, mode)
+        self.assertEqual((binary.parent / "python").readlink(), Path("python3"))
+
+    def test_bundled_python_keeps_the_modes_the_umask_allows(self):
+        self.bundled_python()
+        for umask, mode in (("022", 0o755), ("077", 0o700)):
+            with self.subTest(umask=umask):
+                self.stage(name=umask, before=f"umask {umask}; ")
+                self.assert_python_copied(umask, mode)
+
+    def test_bundled_python_is_copied_where_it_cannot_be_cloned(self):
+        # cp -c before macOS 27 fails across volumes after making the folders.
+        self.bundled_python()
+        cp = self.root / "bin/cp"
+        cp.parent.mkdir()
+        cp.write_text(
+            '#!/bin/sh\nif test "$1" = -cR; then\n'
+            '  mkdir -p "$3/python/bin"; ln -s python3 "$3/python/bin/python"; exit 1\n'
+            'fi\nexec /bin/cp "$@"\n'
+        )
+        cp.chmod(0o755)
+        env = dict(ENV, PATH=f"{cp.parent}:{ENV['PATH']}")
+        self.stage(name="copied", env=env, before="umask 022; ")
+        self.assert_python_copied("copied", 0o755)
+        self.assertFalse((self.root / "copied/python/python").exists())
 
     def commit(self):
         self.git("init", "-q")

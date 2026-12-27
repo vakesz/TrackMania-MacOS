@@ -162,7 +162,9 @@ keep_launcher_python() {
     warn "The launcher's bundled Python is older than 3.12, so it is not kept."
     return 0
   fi
-  cp -R "${live}/python" "${staging}/" || die "Cannot copy the launcher's bundled Python."
+  # A clone where possible, else a copy (see stage_launcher_payload).
+  { test "$(umask)" = 0022 && cp -cR "${live}/python" "${staging}/" 2>/dev/null; } \
+    || cp -R "${live}/python" "${staging}/" || die "Cannot copy the launcher's bundled Python."
   say "Keeping the launcher's bundled Python."
 }
 

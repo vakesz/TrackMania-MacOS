@@ -108,7 +108,13 @@ def _curl(
         "--max-time", str(max_seconds), *_SPEED_LIMIT, *extra,
         "--write-out", "%{url_effective}", "--output", str(output), url,
     ]  # fmt: skip
-    result = subprocess.run(command, stdout=subprocess.PIPE, text=True, check=False)
+    try:
+        # curl starts --max-time again for every retry; this limit covers them all.
+        result = subprocess.run(
+            command, stdout=subprocess.PIPE, text=True, check=False, timeout=max_seconds
+        )
+    except subprocess.TimeoutExpired:
+        raise DownloadError(f"the download took over {max_seconds} seconds: {url}") from None
     if result.returncode != 0:
         raise DownloadError(f"the download failed (curl exit {result.returncode}): {url}")
     # Redirects stay on https (--proto-redir); the final host must be the same one.

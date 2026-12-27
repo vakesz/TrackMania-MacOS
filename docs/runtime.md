@@ -180,6 +180,10 @@ explicitly and Play overrides them to the Wine copies. Other d3dx9 versions stay
 as the installer left them. CoreMod 1.0.12 ships its own `d3dx9_31` and
 `d3dx9_43` copies; the by-name overrides still route both to Wine's builtins.
 
+For titles on the `tmf-classic` engine, whose programs are all 32-bit, DirectX
+setup installs only the 32-bit half of the June 2010 runtimes; `system32` keeps
+Wine's own DLLs. Prefixes set up earlier hold both halves and need no change.
+
 Prefix setup skips optional Mono and Gecko downloads. DirectX setup treats
 .NET as unavailable because the games use the native components. Setup also points
 the Windows profile folders (Desktop, Downloads, Music, Pictures, Videos) into
@@ -245,6 +249,14 @@ wineserver shutdown; `stop` is the explicit user-authorized version of that
 operation. Timeout or interruption before completion terminates only the host
 helper, leaving a possible game alive. Use `make stop` if the window remains.
 Known exception-status exits are reported as such, not inferred from a timeout.
+
+While the game runs, the app launcher, the operation guard and the supervisor
+sleep until the kernel reports a child's exit, a signal or, for the supervisor, a
+new result file (`src/python/trackmania_mac/guard/child_wait.py`). They also check
+every 0.25 seconds in case an event is missed. The supervisor polls every 0.05
+seconds until the game is confirmed running, and during cleanup.
+After the final result it gives the helper up to 0.25 seconds to end by itself,
+because shutting Wine down while the helper is leaving takes longer.
 
 Controlled Wine fixtures exercise these handoffs and cleanup rules. They do not
 replace qualification with the real TMLoader, original launcher and game.
@@ -1047,7 +1059,8 @@ links. The log is `tm-2020-connect.log` in the `logs` folder of
 `HKCU\Software\Wine\Direct3D` `renderer=gl`, `HKCU\Software\Wine\WineDbg`
 `ShowCrashDialog=0`, and a native `d3d11` and `dxgi` override under
 `HKCU\Software\Wine\AppDefaults` for `UplayWebCore.exe` and the game's
-executable.
+executable. Install and Play write only the ones the prefix's `user.reg` does not
+hold, so a value you change stays, and one you delete comes back at the next Play.
 
 ## Troubleshooting
 

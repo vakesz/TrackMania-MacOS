@@ -62,10 +62,19 @@ struct InstallerLog: Equatable, Sendable {
     }
 
     private mutating func trim() {
-        while committedCount + currentCount > Self.limit, let newline = committed.firstIndex(of: "\n") {
-            let removed = committed[...newline]
-            committedCount -= removed.unicodeScalars.count
-            committed.removeSubrange(...newline)
+        var excess = committedCount + currentCount - Self.limit
+        if excess > 0 {
+            // Find the cut once and remove once: each removal moves the whole text that stays.
+            let scalars = committed.unicodeScalars
+            var cut = scalars.startIndex
+            while excess > 0, let newline = scalars[cut...].firstIndex(of: "\n") {
+                let next = scalars.index(after: newline)
+                let dropped = scalars.distance(from: cut, to: next)
+                excess -= dropped
+                committedCount -= dropped
+                cut = next
+            }
+            committed.removeSubrange(..<cut)
         }
         if committedCount + currentCount > Self.limit {
             let excess = committedCount + currentCount - Self.limit

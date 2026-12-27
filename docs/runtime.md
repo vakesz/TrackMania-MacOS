@@ -631,6 +631,11 @@ runs an official updater twice. A retail import with pinned updates (Sunrise
 eXtreme) records them in the same file, and importing the setup again finishes
 a retail install in the same way.
 
+Running the base setup again clears that record, so the updates run again too.
+Earlier releases kept it: if the game's folder or executable went missing and
+was installed again with one of them, the updates may be missing; uninstall the
+game, which keeps the saves folder unless you choose to remove it, and install it again.
+
 ## Executable patches
 
 Applies to: titles whose registry entry sets `game_exe_patch` (Nations ESWC and

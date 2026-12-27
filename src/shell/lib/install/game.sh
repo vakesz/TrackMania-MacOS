@@ -435,6 +435,39 @@ finish_after_overlay() {
   verify_installed_game "$GAME_EXE" "$TRACKMANIA_MAC_TITLE_GAME_EXE_SHA256" "$TRACKMANIA_MAC_TITLE_SHORT_NAME"
 }
 
+# reset_install_records — the base setup starts now, so no update is in any
+# more. Call it when nothing before the setup can fail. The log is emptied
+# first: without a recorded success, a run that stops after this starts over
+# with the setup and never runs an update on files that already have it.
+reset_install_records() {
+  local drive_c="${TRACKMANIA_MAC_PREFIX}/drive_c"
+  { : >"${drive_c}/trackmania-mac-install.log" && rm -f "${drive_c}/trackmania-mac-updates.done"; } \
+    || die "Cannot reset the install records in $drive_c."
+}
+
+# run_base_setup SETUP interactive|silent — run the title's Inno Setup into
+# GAME_DIR and wait for it. Under Rosetta its helper can spin after the last
+# page instead of exiting, so wait_inno_setup stops it once the log records the end.
+run_base_setup() {
+  local installer_log="${TRACKMANIA_MAC_PREFIX}/drive_c/trackmania-mac-install.log"
+  reset_install_records
+  # Pin /DIR so the title installs where GAME_DIR points, whatever the
+  # installer's own default directory is.
+  if test "$2" = interactive; then
+    TRACKMANIA_MAC_INNO_DIR="C:\\Program Files (x86)\\${TRACKMANIA_MAC_TITLE_GAME_DIR_NAME}" \
+      run_interactive_installer "$1" "$TRACKMANIA_MAC_TITLE_NAME"
+    # A person drives this setup, so it gets longer than a silent one.
+    wait_inno_setup "$TRACKMANIA_MAC_INSTALLER_PID" "$installer_log" "$TRACKMANIA_MAC_TITLE_NAME" \
+      "${TRACKMANIA_MAC_SETUP_WIZARD_TIMEOUT:-3600}"
+    # Stops anything started from the setup's last page, should it offer one.
+    stop_prefix_processes
+  else
+    TRACKMANIA_MAC_INNO_DIR="C:\\Program Files (x86)\\${TRACKMANIA_MAC_TITLE_GAME_DIR_NAME}" \
+      run_released_installer "$1" "$TRACKMANIA_MAC_TITLE_NAME"
+    wait_inno_setup "$TRACKMANIA_MAC_INSTALLER_PID" "$installer_log" "$TRACKMANIA_MAC_TITLE_NAME"
+  fi
+}
+
 # apply_title_layers — every step after the base setup: the pinned updates not
 # yet recorded, the overlay, then finish_after_overlay. The downloads must be
 # verified first (download_title_extras).
@@ -490,7 +523,6 @@ install_game() {
 
   download_pinned_installer "$title_id"
   download_title_extras
-  rm -f "$installer_log"
   # The subshell's EXIT trap removes a modified copy of the setup however the
   # subshell ends; the trap does not outlive it.
   (
@@ -502,21 +534,9 @@ install_game() {
       trap "$cleanup" EXIT
       setup_path="$(write_patched_setup "$installer_path" "$staging")" || exit "$?"
     fi
-    # Pin /DIR so the title installs where GAME_DIR points, whatever the
-    # installer's own default directory is.
-    if test "${TRACKMANIA_MAC_TITLE_SOURCE_INTERACTIVE:-}" = true; then
-      TRACKMANIA_MAC_INNO_DIR="C:\\Program Files (x86)\\${TRACKMANIA_MAC_TITLE_GAME_DIR_NAME}" \
-        run_interactive_installer "$setup_path" "$TRACKMANIA_MAC_TITLE_NAME"
-      # A person drives this setup, so it gets longer than a silent one.
-      wait_inno_setup "$TRACKMANIA_MAC_INSTALLER_PID" "$installer_log" "$TRACKMANIA_MAC_TITLE_NAME" \
-        "${TRACKMANIA_MAC_SETUP_WIZARD_TIMEOUT:-3600}"
-      # Stops anything started from the setup's last page, should it offer one.
-      stop_prefix_processes
-    else
-      TRACKMANIA_MAC_INNO_DIR="C:\\Program Files (x86)\\${TRACKMANIA_MAC_TITLE_GAME_DIR_NAME}" \
-        run_released_installer "$setup_path" "$TRACKMANIA_MAC_TITLE_NAME"
-      wait_inno_setup "$TRACKMANIA_MAC_INSTALLER_PID" "$installer_log" "$TRACKMANIA_MAC_TITLE_NAME"
-    fi
+    mode=silent
+    if test "${TRACKMANIA_MAC_TITLE_SOURCE_INTERACTIVE:-}" = true; then mode=interactive; fi
+    run_base_setup "$setup_path" "$mode"
   ) || exit "$?"
   if test "${TRACKMANIA_MAC_TITLE_SOURCE_INTERACTIVE:-}" = true; then
     test -f "$GAME_EXE" \

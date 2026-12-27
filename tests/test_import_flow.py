@@ -72,6 +72,8 @@ class ImportFlowTests(unittest.TestCase):
             env["TRACKMANIA_MAC_TITLES_DIR"] = str(plain_titles(home))
         if track_pack is not None:
             env["TRACKMANIA_MAC_TRACK_PACK"] = track_pack
+        drive_c = home / "Games With Spaces" / title / "prefix/drive_c"
+        drive_c.mkdir(parents=True, exist_ok=True)
         return subprocess.run(
             ["/bin/bash", "-euc", script, "import-test", str(source)],
             cwd=ROOT,
@@ -271,6 +273,35 @@ class ImportFlowTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("update failed", result.stderr)
             self.assertEqual(self.done_log(home).read_text(), self.UPDATE_SHA + "\n")
+
+    def test_a_setup_run_again_repeats_the_updates(self):
+        # The game folder is gone, but the prefix still records both updates, and
+        # the log is the last one's.
+        for label, content in (("inno", self.INNO_MARKER), ("other", b"MZ")):
+            with self.subTest(label), tempfile.TemporaryDirectory() as directory:
+                home = Path(directory)
+                (home / "patch-mode").write_text("ok")
+                source = home / "TmSunriseSetup.exe"
+                source.write_bytes(content)
+                done = self.done_log(home)
+                done.parent.mkdir(parents=True)
+                done.write_text(self.UPDATE_SHA + "\n" + self.PATCH_SHA + "\n")
+                (done.parent / "trackmania-mac-install.log").write_text(
+                    "Original Setup EXE: Z:\\cache\\TmSunriseExtreme_150_to_151.exe\r\n"
+                    "Installation process succeeded.\r\n"
+                )
+                stubs = self.UPDATE_STUBS + self.PATCH_STUBS
+                result = self.run_import("tm-sunrise-extreme", source, home, stubs)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                updates = [step for step in self.steps(home) if "/TmSunriseExtreme_" in step]
+                self.assertEqual(
+                    [step.split(" ", 1)[0] + " " + step.rsplit("/", 1)[1] for step in updates],
+                    [
+                        "silent TmSunriseExtreme_update.exe",
+                        "silent TmSunriseExtreme_150_to_151.exe",
+                    ],
+                )
+                self.assertEqual(done.read_text(), self.UPDATE_SHA + "\n" + self.PATCH_SHA + "\n")
 
     def installed_game(self, home):
         game = (

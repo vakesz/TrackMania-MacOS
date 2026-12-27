@@ -632,7 +632,8 @@ class LayeredInstall(unittest.TestCase):
             "stop_prefix_processes() { step stop; }; "
             'verify_file() { step verify-file "${1##*/}"; }; '
             'trackmania_mac_python() { step overlay "${@:3}"; test "$3" != stage; }; '
-            'verify_installed_game() { step verify "$2"; }; ' + extra_stubs + "install_game"
+            'verify_installed_game() { step verify "$2"; }; '
+            'mkdir -p "$TRACKMANIA_MAC_PREFIX/drive_c"; ' + extra_stubs + "install_game"
         )
         result = subprocess.run(
             ["/bin/bash", "-euc", script],
@@ -804,6 +805,46 @@ class LayeredInstall(unittest.TestCase):
         done = home / "Library/TrackManiaMacOS/games/tmn-eswc/prefix/drive_c" / UPDATES_DONE
         self.assertEqual(done.read_text().split(), ["other", UPDATE_SHA])
 
+    RECORDED = f'echo {UPDATE_SHA} >"$TRACKMANIA_MAC_PREFIX/drive_c/{UPDATES_DONE}"; '
+
+    def done_file(self, home):
+        return home / "Library/TrackManiaMacOS/games/tmn-eswc/prefix/drive_c" / UPDATES_DONE
+
+    def test_a_setup_run_again_repeats_the_updates(self):
+        present = 'mkdir -p "${GAME_EXE%/*}"; : >"$GAME_EXE"; TRACKMANIA_MAC_REINSTALL=1; '
+        for label, extra in (("game folder gone", ""), ("reinstall", present)):
+            with self.subTest(label):
+                result, steps, home = self.run_install(self.RECORDED + extra)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("silent tmnationseswc_175_to_179_setup.exe", steps)
+                self.assertEqual(self.done_file(home).read_text(), UPDATE_SHA + "\n")
+
+    def test_a_failure_before_the_setup_keeps_the_update_record(self):
+        for label, failing in (
+            ("download", "download_verified() { return 1; }; "),
+            ("setup patch", "write_patched_setup() { return 1; }; "),
+        ):
+            with self.subTest(label):
+                result, _, home = self.run_install(self.RECORDED + failing)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(self.done_file(home).read_text(), UPDATE_SHA + "\n")
+
+    def test_a_stopped_setup_runs_again_before_the_updates(self):
+        # The first run stops after the setup wrote the executable, before its
+        # log says it succeeded. The updates of the install before are still recorded.
+        stopped = (
+            'wait_inno_setup() { if test ! -e "$HOME/stopped"; then : >"$HOME/stopped"; exit 1; fi; }; '
+            "(install_game) || echo stopped; "
+        )
+        result, steps, _ = self.run_install(self.RECORDED + stopped)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("stopped", result.stdout)
+        kinds = [step.split(" ", 1)[0] for step in steps]
+        self.assertEqual(
+            [kind for kind in kinds if kind in ("interactive", "silent")],
+            ["interactive", "interactive", "silent"],
+        )
+
     def test_a_failed_update_is_not_recorded(self):
         result, _, home = self.run_install(
             'wait_inno_setup() { step wait "$3"; case "$3" in *update*) return 1 ;; esac; }; '
@@ -819,7 +860,7 @@ class LayeredInstall(unittest.TestCase):
             'printf "Got EAbort exception.\\n" '
             '>"$TRACKMANIA_MAC_PREFIX/drive_c/trackmania-mac-install.log"; '
         )
-        result, steps, _ = self.run_install('mkdir -p "$TRACKMANIA_MAC_PREFIX/drive_c"; ' + prepare)
+        result, steps, _ = self.run_install(prepare)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("download-installer", steps)
         self.assertTrue(any(step.startswith("interactive") for step in steps))

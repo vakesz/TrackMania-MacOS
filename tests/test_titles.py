@@ -452,7 +452,7 @@ class TitleRegistryTests(unittest.TestCase):
                         "-euc",
                         ". src/shell/lib/common.sh; . src/shell/lib/install/game.sh; "
                         + stubs
-                        + "install_game",
+                        + 'mkdir -p "$TRACKMANIA_MAC_PREFIX/drive_c"; install_game',
                     ],
                     cwd=ROOT,
                     text=True,
@@ -490,7 +490,7 @@ class TitleRegistryTests(unittest.TestCase):
                 ". src/shell/lib/common.sh; . src/shell/lib/install/game.sh; "
                 + stubs
                 + write_patched_setup
-                + "install_game",
+                + 'mkdir -p "$TRACKMANIA_MAC_PREFIX/drive_c"; install_game',
             ],
             cwd=ROOT,
             text=True,

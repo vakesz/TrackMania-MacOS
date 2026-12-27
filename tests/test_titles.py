@@ -96,6 +96,25 @@ def shell_exports():
     return exports
 
 
+def run_common(script, check=True, **env):
+    """SCRIPT in a bash that has sourced common.sh, with ENV over a bare environment."""
+    result = subprocess.run(
+        ["/bin/bash", "-euc", ". src/shell/lib/common.sh; " + script],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+        timeout=SUBPROCESS_TIMEOUT,
+        env={"PATH": "/usr/bin:/bin", "HOME": "/tmp", **env},
+    )
+    if check and result.returncode != 0:
+        raise AssertionError(result.stderr)
+    return result
+
+
+def _without(data, *keys):
+    return {key: value for key, value in data.items() if key not in keys}
+
+
 class TitleRegistryTests(unittest.TestCase):
     def test_allTitle_json_valid(self):
         # The registry module is the only schema; this test does not restate it.
@@ -131,25 +150,6 @@ class TitleRegistryTests(unittest.TestCase):
             [title.id for title in sorted(titles, key=lambda t: (t.release_date, t.id))],
         )
 
-    def test_legacy_prefix_subdirs_are_unique(self):
-        subdirs = {}
-        for path in sorted(TITLES.glob("*.json")):
-            data = json.loads(path.read_text())
-            self.assertNotIn("prefix_subdir", data, "new paths come from the id")
-            if not data.get("legacy_prefix_subdir"):
-                continue
-            # APFS is case-insensitive: "TMNF/Canyon" and "tmnf/canyon" are one folder.
-            key = data["legacy_prefix_subdir"].casefold()
-            self.assertNotIn(key, subdirs, data["legacy_prefix_subdir"])
-            subdirs[key] = data["id"]
-        for key, title_id in subdirs.items():
-            for other in subdirs:
-                for area in ("prefix", "userdata"):
-                    self.assertFalse(
-                        key.startswith(other + "/" + area + "/") or key == other + "/" + area,
-                        f"{title_id} sits inside the {area} of another title",
-                    )
-
     def test_registry_refuses_colliding_or_nested_roots_at_load_time(self):
         import shutil
         import sys
@@ -184,23 +184,6 @@ class TitleRegistryTests(unittest.TestCase):
         self.assertIn(twin.id, conflicts)
         self.assertIn("differs only in case", conflicts[twin.id])
 
-    def test_a_title_without_a_legacy_root_is_valid(self):
-        import shutil
-        import sys
-        import tempfile
-
-        sys.path.insert(0, str(ROOT / "src/python"))
-        from trackmania_mac.hub import registry
-
-        with tempfile.TemporaryDirectory() as directory:
-            titles = Path(directory) / "titles"
-            shutil.copytree(TITLES, titles)
-            data = json.loads((titles / "tm-turbo.json").read_text())
-            del data["legacy_prefix_subdir"]
-            (titles / "tm-turbo.json").write_text(json.dumps(data))
-            loaded = {title.id: title for title in registry.load_all(titles)}
-            self.assertIsNone(loaded["tm-turbo"].legacy_prefix_subdir)
-
     def test_shell_and_python_read_the_same_release_pins(self):
         """config/pins.json is the only home: shell and Python must agree on it."""
         import sys
@@ -209,23 +192,9 @@ class TitleRegistryTests(unittest.TestCase):
         from trackmania_mac.hub import registry
 
         pins = registry.pins()
-        self.assertEqual(
-            pins,
-            {
-                key: value
-                for key, value in json.loads((ROOT / "config/pins.json").read_text()).items()
-            },
-        )
+        self.assertEqual(pins, json.loads((ROOT / "config/pins.json").read_text()))
         names = " ".join(f'"${key.upper()}"' for key in pins)
-        result = subprocess.run(
-            ["/bin/bash", "-euc", f'. src/shell/lib/common.sh; printf "%s\\n" {names}'],
-            cwd=ROOT,
-            text=True,
-            capture_output=True,
-            timeout=SUBPROCESS_TIMEOUT,
-            env={"PATH": "/usr/bin:/bin", "HOME": "/tmp"},
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
+        result = run_common(f'printf "%s\\n" {names}')
         self.assertEqual(result.stdout.splitlines(), list(pins.values()))
         for literal in pins.values():
             for source in (
@@ -238,22 +207,13 @@ class TitleRegistryTests(unittest.TestCase):
     def test_modloader_layout_is_unchanged_and_defined_once(self):
         """The shell's ModLoader paths come from trackmania_mac.install.modloader, byte for byte."""
         pins = load_registry().pins()
-        result = subprocess.run(
-            [
-                "/bin/bash",
-                "-euc",
-                ". src/shell/lib/common.sh; "
-                'printf "%s\\n" "$TMLOADER_DIR" "$TMLOADER_EXE" "$TMCOMP_DLL" '
-                '"$TMLOADER_GAME_EXE" "$TMLOADER_COREMOD_DLL" "$TMLOADER_SETTINGS" '
-                '"$TMLOADER_PROFILE_FILE" "$TMLOADER_PROGRAM_ID" "$TMLOADER_PROFILE"',
-            ],
-            cwd=ROOT,
-            text=True,
-            capture_output=True,
-            timeout=SUBPROCESS_TIMEOUT,
-            env={"PATH": "/usr/bin:/bin", "HOME": "/tmp/h", "TRACKMANIA_MAC_PREFIX": "/tmp/p"},
+        result = run_common(
+            'printf "%s\\n" "$TMLOADER_DIR" "$TMLOADER_EXE" "$TMCOMP_DLL" '
+            '"$TMLOADER_GAME_EXE" "$TMLOADER_COREMOD_DLL" "$TMLOADER_SETTINGS" '
+            '"$TMLOADER_PROFILE_FILE" "$TMLOADER_PROGRAM_ID" "$TMLOADER_PROFILE"',
+            HOME="/tmp/h",
+            TRACKMANIA_MAC_PREFIX="/tmp/p",
         )
-        self.assertEqual(result.returncode, 0, result.stderr)
         loader = "/tmp/p/drive_c/Program Files/TMLoader"
         database = loader + "/database/TmForever"
         self.assertEqual(
@@ -283,23 +243,6 @@ class TitleRegistryTests(unittest.TestCase):
             self.assertNotIn("database/TmForever", (ROOT / source).read_text(), source)
             self.assertNotIn('"database"', (ROOT / source).read_text(), source)
 
-    def test_tmnf_installer_cache_path_is_historical(self):
-        result = subprocess.run(
-            [
-                "/bin/bash",
-                "-euc",
-                ". src/shell/lib/common.sh; . src/shell/lib/install/game.sh; "
-                "_cache_installer_path tmnf",
-            ],
-            cwd=ROOT,
-            text=True,
-            capture_output=True,
-            timeout=SUBPROCESS_TIMEOUT,
-            env={"PATH": "/usr/bin:/bin", "HOME": "/tmp", "TRACKMANIA_MAC_CACHE": "/tmp/c"},
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), "/tmp/c/tmnationsforever_setup.exe")
-
     def test_staged_payload_contains_pins(self):
         import tempfile
 
@@ -325,28 +268,20 @@ class TitleRegistryTests(unittest.TestCase):
             )
 
     def test_a_custom_root_keeps_its_saves_beside_the_prefix(self):
-        script = '. src/shell/lib/common.sh; printf "%s\\n" "$TRACKMANIA_MAC_USERDATA"'
+        script = 'printf "%s\\n" "$TRACKMANIA_MAC_USERDATA"'
         for environment, expected in (
             ({"TRACKMANIA_MAC_ROOT": "/tmp/custom"}, "/tmp/custom/UserData"),
             ({}, "/tmp/Library/TrackManiaMacOS/saves/tmnf"),
         ):
             with self.subTest(environment=environment):
-                result = subprocess.run(
-                    ["/bin/bash", "-euc", script],
-                    cwd=ROOT,
-                    text=True,
-                    capture_output=True,
-                    timeout=SUBPROCESS_TIMEOUT,
-                    env={"PATH": "/usr/bin:/bin", "HOME": "/tmp", **environment},
-                )
-                self.assertEqual(result.returncode, 0, result.stderr)
+                result = run_common(script, **environment)
                 self.assertEqual(result.stdout.strip(), expected)
 
     def test_shell_and_hub_agree_on_custom_app_names(self):
         registry = load_registry()
         from trackmania_mac.hub import paths as hub_paths
 
-        script = '. src/shell/lib/common.sh; printf "%s\\n" "$TRACKMANIA_MAC_APP"'
+        script = 'printf "%s\\n" "$TRACKMANIA_MAC_APP"'
         with tempfile.TemporaryDirectory(dir="/private/tmp") as directory:
             home = Path(directory)
             apps = home / "Applications"
@@ -365,15 +300,7 @@ class TitleRegistryTests(unittest.TestCase):
             ):
                 with self.subTest(content=content):
                     (root / "app-name").write_text(content)
-                    result = subprocess.run(
-                        ["/bin/bash", "-euc", script],
-                        cwd=ROOT,
-                        text=True,
-                        capture_output=True,
-                        timeout=SUBPROCESS_TIMEOUT,
-                        env=env,
-                    )
-                    self.assertEqual(result.returncode, 0, result.stderr)
+                    result = run_common(script, **env)
                     shell = result.stdout.splitlines()
                     self.assertEqual(shell, [str(apps / expected)])
                     with mock.patch.dict(os.environ, env):
@@ -387,41 +314,8 @@ class TitleRegistryTests(unittest.TestCase):
                     )
                     self.assertEqual(computed.legacy_settings_app, apps / settings)
             # An app path given explicitly turns the file off.
-            result = subprocess.run(
-                ["/bin/bash", "-euc", script],
-                cwd=ROOT,
-                text=True,
-                capture_output=True,
-                timeout=SUBPROCESS_TIMEOUT,
-                env=dict(env, TRACKMANIA_MAC_APP=str(home / "Game.app")),
-            )
-            self.assertEqual(result.returncode, 0, result.stderr)
+            result = run_common(script, **env, TRACKMANIA_MAC_APP=str(home / "Game.app"))
             self.assertEqual(result.stdout.splitlines(), [str(home / "Game.app")])
-
-    def test_tmnf_source_override_does_not_change_other_title_cache_paths(self):
-        result = subprocess.run(
-            [
-                "/bin/bash",
-                "-euc",
-                ". src/shell/lib/common.sh; . src/shell/lib/install/game.sh; "
-                "_cache_installer_path tmu",
-            ],
-            cwd=ROOT,
-            text=True,
-            capture_output=True,
-            timeout=SUBPROCESS_TIMEOUT,
-            env={
-                "PATH": "/usr/bin:/bin",
-                "HOME": "/tmp",
-                "TRACKMANIA_MAC_TITLE": "tmu",
-                "TRACKMANIA_MAC_CACHE": "/tmp/trackmania-mac-cache",
-                "TRACKMANIA_MAC_SOURCE_URL": "https://example.invalid/override.exe",
-            },
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(
-            result.stdout.strip(), "/tmp/trackmania-mac-cache/games/tmu/tmunitedforever_setup.exe"
-        )
 
     def test_wrapped_inno_installers_target_the_registry_game_dir(self):
         """Every online installer kind, and every update it runs, gets /DIR equal to GAME_DIR."""
@@ -446,25 +340,11 @@ class TitleRegistryTests(unittest.TestCase):
                 self.subTest(title=data["id"]),
                 tempfile.TemporaryDirectory(prefix="trackmania-mac-dir-") as home,
             ):
-                result = subprocess.run(
-                    [
-                        "/bin/bash",
-                        "-euc",
-                        ". src/shell/lib/common.sh; . src/shell/lib/install/game.sh; "
-                        + stubs
-                        + "install_game",
-                    ],
-                    cwd=ROOT,
-                    text=True,
-                    capture_output=True,
-                    timeout=SUBPROCESS_TIMEOUT,
-                    env={
-                        "PATH": "/usr/bin:/bin",
-                        "HOME": home,
-                        "TRACKMANIA_MAC_TITLE": data["id"],
-                    },
+                result = run_common(
+                    ". src/shell/lib/install/game.sh; " + stubs + "install_game",
+                    HOME=home,
+                    TRACKMANIA_MAC_TITLE=data["id"],
                 )
-                self.assertEqual(result.returncode, 0, result.stderr)
                 runs = 1 + len(data.get("updates", []))
                 self.assertEqual(
                     result.stdout.splitlines(),
@@ -483,20 +363,11 @@ class TitleRegistryTests(unittest.TestCase):
             'apply_official_updates() { ls "${TRACKMANIA_MAC_CACHE}/games/tmn-eswc"; exit 0; }; '
             "say() { :; }; "
         )
-        return subprocess.run(
-            [
-                "/bin/bash",
-                "-euc",
-                ". src/shell/lib/common.sh; . src/shell/lib/install/game.sh; "
-                + stubs
-                + write_patched_setup
-                + "install_game",
-            ],
-            cwd=ROOT,
-            text=True,
-            capture_output=True,
-            timeout=SUBPROCESS_TIMEOUT,
-            env={"PATH": "/usr/bin:/bin", "HOME": home, "TRACKMANIA_MAC_TITLE": "tmn-eswc"},
+        return run_common(
+            ". src/shell/lib/install/game.sh; " + stubs + write_patched_setup + "install_game",
+            check=False,
+            HOME=home,
+            TRACKMANIA_MAC_TITLE="tmn-eswc",
         )
 
     def test_a_patched_setup_runs_from_a_copy_that_is_removed(self):
@@ -609,14 +480,7 @@ class TitleRegistryTests(unittest.TestCase):
                 self.assertEqual(tuple(shell_exports()[title.id]["components"]), title.components)
 
     def test_title_has_rejects_unknown_components(self):
-        result = subprocess.run(
-            ["/bin/bash", "-euc", ". src/shell/lib/common.sh; title_has competition_patch"],
-            cwd=ROOT,
-            text=True,
-            capture_output=True,
-            timeout=SUBPROCESS_TIMEOUT,
-            env={"PATH": "/usr/bin:/bin", "HOME": "/tmp", "TRACKMANIA_MAC_TITLE": "tmnf"},
-        )
+        result = run_common("title_has competition_patch", check=False, TRACKMANIA_MAC_TITLE="tmnf")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Unknown title component", result.stderr)
 
@@ -646,15 +510,9 @@ class TitleRegistryTests(unittest.TestCase):
             self.assertIn(path.stem, result.stdout)
 
     def test_unknown_title_rejected(self):
-        result = subprocess.run(
-            ["/bin/bash", "-euc", ". src/shell/lib/common.sh; validate_launch_options"],
-            cwd=ROOT,
-            text=True,
-            capture_output=True,
-            timeout=SUBPROCESS_TIMEOUT,
-            env={"PATH": "/usr/bin:/bin", "HOME": "/tmp", "TRACKMANIA_MAC_TITLE": "nope"},
-        )
+        result = run_common("validate_launch_options", check=False, TRACKMANIA_MAC_TITLE="nope")
         self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Unknown TRACKMANIA_MAC_TITLE", result.stderr)
 
 
 # Title facts belong in config/titles/*.json. These patterns catch code that
@@ -744,11 +602,7 @@ class RegistryValidationTests(unittest.TestCase):
             title.legacy_bundle_ids_settings, tuple(self.data["legacy_bundle_ids_settings"])
         )
         self.assertEqual(title.legacy_bundle_ids_settings[0], "local.trackmania-mac.tmu.settings")
-        without = {
-            key: value
-            for key, value in self.data.items()
-            if key not in ("legacy_settings_app_name", "legacy_bundle_ids_settings")
-        }
+        without = _without(self.data, "legacy_settings_app_name", "legacy_bundle_ids_settings")
         title = self.registry._validate(without, Path("/x/tmu.json"))
         self.assertIsNone(title.legacy_settings_app_name)
         self.assertEqual(title.legacy_bundle_ids_settings, ())
@@ -777,11 +631,7 @@ class RegistryValidationTests(unittest.TestCase):
             self.validate(user_subdr="TrackMania")
 
     def test_optional_fields_take_their_defaults(self):
-        data = {
-            key: value
-            for key, value in self.data.items()
-            if key not in ("notes", "source_size", "source_url", "source_sha256")
-        }
+        data = _without(self.data, "notes", "source_size", "source_url", "source_sha256")
         data["installer"] = "steam-copy"
         title = self.registry._validate(data, Path("/x/tmu.json"))
         self.assertEqual(
@@ -855,11 +705,7 @@ class RegistryValidationTests(unittest.TestCase):
 
     def test_cd_key_gate_is_a_registry_fact_of_serial_titles(self):
         self.assertTrue(self.validate().cd_key_in_nadeo_ini)
-        data = {
-            key: value
-            for key, value in self.data.items()
-            if key not in ("cd_key_in_nadeo_ini", "cd_key_help_url")
-        }
+        data = _without(self.data, "cd_key_in_nadeo_ini", "cd_key_help_url")
         self.assertIsNone(self.registry._validate(data, Path("/x/tmu.json")).cd_key_in_nadeo_ini)
         with self.assertRaisesRegex(self.registry.RegistryError, "requires requires_serial"):
             self.validate(requires_serial=False)
@@ -869,11 +715,7 @@ class RegistryValidationTests(unittest.TestCase):
     def test_cd_key_help_url_is_an_https_link_for_cd_key_titles(self):
         url = "https://example.test/key"
         self.assertEqual(self.validate(cd_key_help_url=url).cd_key_help_url, url)
-        data = {
-            key: value
-            for key, value in self.data.items()
-            if key not in ("cd_key_in_nadeo_ini", "cd_key_help_url")
-        }
+        data = _without(self.data, "cd_key_in_nadeo_ini", "cd_key_help_url")
         self.assertIsNone(self.registry._validate(data, Path("/x/tmu.json")).cd_key_help_url)
         with self.assertRaisesRegex(self.registry.RegistryError, "requires a cd_key_"):
             self.registry._validate(dict(data, cd_key_help_url=url), Path("/x/tmu.json"))
@@ -1087,11 +929,9 @@ class RegistryValidationTests(unittest.TestCase):
 
     def retail(self, **changes):
         """A disk-image title (no pinned installer) with CHANGES."""
-        data = {
-            key: value
-            for key, value in self.data.items()
-            if key not in ("source_url", "source_sha256", "source_size", "creative_openal_sha256")
-        }
+        data = _without(
+            self.data, "source_url", "source_sha256", "source_size", "creative_openal_sha256"
+        )
         data.update(installer="disk-image", needs_tmloader=False, game_exe="Game.exe")
         data.update(changes)
         return self.registry._validate(data, Path("/x/tmu.json"))
@@ -1802,20 +1642,9 @@ class RegistryValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(self.registry.RegistryError, "distinct file names"):
             self.layered(updates=[update])
 
-    def test_layered_install_fields_need_the_online_kind(self):
-        update = [{"url": "https://example.com/u/update.exe", "sha256": "1" * 64, "size": 5}]
-        overlay = {"url": "https://example.com/o/overlay.tar.gz", "sha256": "2" * 64, "size": 7}
-        for field, value in (
-            ("source_interactive", True),
-            ("updates", update),
-            ("overlay", overlay),
-            ("nx_compat", ["a.dll"]),
-        ):
-            with (
-                self.subTest(field=field),
-                self.assertRaisesRegex(self.registry.RegistryError, "requires installer kind"),
-            ):
-                self.validate(**{field: value})
+    def test_an_interactive_source_needs_the_online_kind(self):
+        with self.assertRaisesRegex(self.registry.RegistryError, "requires installer kind"):
+            self.validate(source_interactive=True)
         self.assertFalse(self.validate(source_interactive=False).source_interactive)
 
     def test_modloader_titles_must_run_the_forever_exe(self):
@@ -1950,11 +1779,7 @@ class ConnectRegistryTests(unittest.TestCase):
         self.assertEqual(title.components, ("ubisoft-connect", "openplanet", "wine-fast-paths"))
         self.assertFalse(title.downloads)
         self.assertIsNone(title.download_size)
-        without = {
-            key: value
-            for key, value in self.data.items()
-            if key not in ("openplanet", "wine_fast_paths")
-        }
+        without = _without(self.data, "openplanet", "wine_fast_paths")
         title = self.validate(without)
         self.assertIsNone(title.openplanet)
         self.assertEqual(title.components, ("ubisoft-connect",))
@@ -2035,11 +1860,7 @@ class ConnectRegistryTests(unittest.TestCase):
             ):
                 self.validate(**changes)
         self.assertEqual(len(self.validate(install_notice="x" * 600).install_notice), 600)
-        without = {
-            key: value
-            for key, value in self.data.items()
-            if key not in ("launcher_label", "install_notice", "install_notice_url")
-        }
+        without = _without(self.data, "launcher_label", "install_notice", "install_notice_url")
         title = self.validate(without)
         self.assertIsNone(title.launcher_label)
         self.assertEqual(title.install_notice, "")

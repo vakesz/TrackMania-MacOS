@@ -1,0 +1,269 @@
+Subject: winemac.drv: Use the button of a status item so that macOS 27 delivers its clicks.
+
+Wine drew a program's tray icon in a view of its own, set with -[NSStatusItem setView:], and
+read the clicks from that view's mouse events. macOS 27 draws status items in another
+process, MenuBarAgent. A custom view is still shown there, but gets no mouse events: the
+icon of Ubisoft Connect did nothing on a left or right click, so Connect could not be quit
+from it.
+
+Give the image and the tooltip to the item's own button, which Apple's header prefers to a
+view (macOS 10.10 and newer), and let its action post the clicks. The events of a button
+report buttonNumber 0 for a right click too, so the button comes from the type of the event.
+
+There is no off-switch, because the old behaviour is preserved: the driver gets the same
+STATUS_ITEM_MOUSE_BUTTON and STATUS_ITEM_MOUSE_MOVE events with the same coordinates, and
+only a program that adds a tray icon runs this code.
+
+diff --git a/dlls/winemac.drv/cocoa_status_item.m b/dlls/winemac.drv/cocoa_status_item.m
+index 7fb02df..1b3a4c7 100644
+--- a/dlls/winemac.drv/cocoa_status_item.m
++++ b/dlls/winemac.drv/cocoa_status_item.m
+@@ -28,78 +28,70 @@
+ #pragma GCC diagnostic ignored "-Wdeclaration-after-statement"
+ 
+ 
+-@interface WineStatusItem : NSView
++@interface WineStatusItem : NSResponder
+ {
+     NSStatusItem* item;
+     WineEventQueue* queue;
+     NSTrackingArea* trackingArea;
+-    NSImage* image;
+ }
+ 
+ @property (retain, nonatomic) NSStatusItem* item;
+ @property (assign, nonatomic) WineEventQueue* queue;
+-@property (retain, nonatomic) NSImage* image;
+ 
+ @end
+ 
+ 
+ @implementation WineStatusItem
+ 
+-@synthesize item, queue, image;
++@synthesize item, queue;
+ 
+     - (id) initWithEventQueue:(WineEventQueue*)inQueue
+     {
+-        NSStatusBar* statusBar = [NSStatusBar systemStatusBar];
+-        CGFloat thickness = [statusBar thickness];
+-
+-        self = [super initWithFrame:NSMakeRect(0, 0, thickness, thickness)];
++        self = [super init];
+         if (self)
+         {
+-            item = [[statusBar statusItemWithLength:NSSquareStatusItemLength] retain];
+-            // This is a retain cycle which is broken in -removeFromStatusBar.
+-            [item setView:self];
++            NSStatusBarButton* button;
+ 
++            item = [[[NSStatusBar systemStatusBar] statusItemWithLength:NSSquareStatusItemLength] retain];
+             queue = inQueue;
+ 
+-            trackingArea = [[NSTrackingArea alloc] initWithRect:[self bounds]
++            /* macOS 27 draws status items in another process and delivers no clicks to a custom
++               view, only to the item's own button. */
++            button = [item button];
++            [button setImagePosition:NSImageOnly];
++            [button setTarget:self];
++            [button setAction:@selector(buttonClicked:)];
++            [button sendActionOn:NSEventMaskLeftMouseDown | NSEventMaskLeftMouseUp |
++                                 NSEventMaskRightMouseDown | NSEventMaskRightMouseUp |
++                                 NSEventMaskOtherMouseDown | NSEventMaskOtherMouseUp];
++
++            trackingArea = [[NSTrackingArea alloc] initWithRect:[button bounds]
+                                                         options:NSTrackingMouseMoved | NSTrackingActiveAlways | NSTrackingInVisibleRect
+                                                           owner:self
+                                                        userInfo:nil];
+-            [self addTrackingArea:trackingArea];
++            [button addTrackingArea:trackingArea];
+         }
+         return self;
+     }
+ 
+     - (void) dealloc
+     {
+-        if (item)
+-        {
+-            NSStatusBar* statusBar = [NSStatusBar systemStatusBar];
+-            [statusBar removeStatusItem:item];
+-            [item release];
+-        }
+-        [image release];
++        [self removeFromStatusBar];
+         [trackingArea release];
+         [super dealloc];
+     }
+ 
+-    - (void) setImage:(NSImage*)inImage
+-    {
+-        if (image != inImage)
+-        {
+-            [image release];
+-            image = [inImage retain];
+-            [self setNeedsDisplay:YES];
+-        }
+-    }
+-
+     - (void) removeFromStatusBar
+     {
+         if (item)
+         {
+             NSStatusBar* statusBar = [NSStatusBar systemStatusBar];
++            NSStatusBarButton* button = [item button];
++
++            /* the button does not retain its target or the tracking area's owner */
++            [button setTarget:nil];
++            [button removeTrackingArea:trackingArea];
+             [statusBar removeStatusItem:item];
+-            [item setView:nil];
+ 
+             [queue discardEventsPassingTest:^BOOL (macdrv_event* event){
+                 return ((event->type == STATUS_ITEM_MOUSE_BUTTON && event->status_item_mouse_button.item == self) ||
+@@ -110,20 +102,33 @@ - (void) removeFromStatusBar
+         }
+     }
+ 
+-    - (void) postMouseButtonEvent:(NSEvent*)nsevent;
++    - (void) buttonClicked:(id)sender
+     {
++        NSEvent* nsevent = [NSApp currentEvent];
+         macdrv_event* event;
+-        NSUInteger typeMask = NSEventMaskFromType([nsevent type]);
+-        CGPoint point = CGEventGetLocation([nsevent CGEvent]);
++        int button;
++        BOOL down;
++        CGPoint point;
++
++        /* The event's buttonNumber is 0 for every button here, so go by its type. */
++        switch ([nsevent type])
++        {
++            case NSEventTypeLeftMouseDown:  button = 0; down = TRUE; break;
++            case NSEventTypeLeftMouseUp:    button = 0; down = FALSE; break;
++            case NSEventTypeRightMouseDown: button = 1; down = TRUE; break;
++            case NSEventTypeRightMouseUp:   button = 1; down = FALSE; break;
++            case NSEventTypeOtherMouseDown: button = 2; down = TRUE; break;
++            case NSEventTypeOtherMouseUp:   button = 2; down = FALSE; break;
++            default: return;
++        }
++        point = CGEventGetLocation([nsevent CGEvent]);
+ 
+         point = cgpoint_win_from_mac(point);
+ 
+         event = macdrv_create_event(STATUS_ITEM_MOUSE_BUTTON, nil);
+         event->status_item_mouse_button.item = self;
+-        event->status_item_mouse_button.button = [nsevent buttonNumber];
+-        event->status_item_mouse_button.down = (typeMask & (NSEventMaskLeftMouseDown |
+-                                                            NSEventMaskRightMouseDown |
+-                                                            NSEventMaskOtherMouseDown)) != 0;
++        event->status_item_mouse_button.button = button;
++        event->status_item_mouse_button.down = down;
+         event->status_item_mouse_button.count = [nsevent clickCount];
+         event->status_item_mouse_button.x = floor(point.x);
+         event->status_item_mouse_button.y = floor(point.y);
+@@ -132,46 +137,9 @@ - (void) postMouseButtonEvent:(NSEvent*)nsevent;
+     }
+ 
+ 
+-    /*
+-     * ---------- NSView methods ----------
+-     */
+-    - (void) drawRect:(NSRect)rect
+-    {
+-        [item drawStatusBarBackgroundInRect:[self bounds] withHighlight:NO];
+-
+-        if (image)
+-        {
+-            NSSize imageSize = [image size];
+-            NSRect bounds = [self bounds];
+-            NSPoint imageOrigin = NSMakePoint(NSMidX(bounds) - imageSize.width / 2,
+-                                              NSMidY(bounds) - imageSize.height / 2);
+-
+-            imageOrigin = [self convertPointToBase:imageOrigin];
+-            imageOrigin.x = floor(imageOrigin.x);
+-            imageOrigin.y = floor(imageOrigin.y);
+-            imageOrigin = [self convertPointFromBase:imageOrigin];
+-
+-            [image drawAtPoint:imageOrigin
+-                      fromRect:NSZeroRect
+-                     operation:NSCompositingOperationSourceOver
+-                      fraction:1];
+-        }
+-    }
+-
+-
+     /*
+      * ---------- NSResponder methods ----------
+      */
+-    - (void) mouseDown:(NSEvent*)event
+-    {
+-        [self postMouseButtonEvent:event];
+-    }
+-
+-    - (void) mouseDragged:(NSEvent*)event
+-    {
+-        [self mouseMoved:event];
+-    }
+-
+     - (void) mouseMoved:(NSEvent*)nsevent
+     {
+         macdrv_event* event;
+@@ -187,41 +155,6 @@ - (void) mouseMoved:(NSEvent*)nsevent
+         macdrv_release_event(event);
+     }
+ 
+-    - (void) mouseUp:(NSEvent*)event
+-    {
+-        [self postMouseButtonEvent:event];
+-    }
+-
+-    - (void) otherMouseDown:(NSEvent*)event
+-    {
+-        [self postMouseButtonEvent:event];
+-    }
+-
+-    - (void) otherMouseDragged:(NSEvent*)event
+-    {
+-        [self mouseMoved:event];
+-    }
+-
+-    - (void) otherMouseUp:(NSEvent*)event
+-    {
+-        [self postMouseButtonEvent:event];
+-    }
+-
+-    - (void) rightMouseDown:(NSEvent*)event
+-    {
+-        [self postMouseButtonEvent:event];
+-    }
+-
+-    - (void) rightMouseDragged:(NSEvent*)event
+-    {
+-        [self mouseMoved:event];
+-    }
+-
+-    - (void) rightMouseUp:(NSEvent*)event
+-    {
+-        [self postMouseButtonEvent:event];
+-    }
+-
+ @end
+ 
+ 
+@@ -285,7 +218,7 @@ void macdrv_set_status_item_image(WineStatusItem *statusItem, CGImageRef cgimage
+             if (changed)
+                 [image setSize:size];
+         }
+-        statusItem.image = image;
++        [[statusItem.item button] setImage:image];
+         [image release];
+     });
+ }
+@@ -302,6 +235,6 @@ void macdrv_set_status_item_tooltip(WineStatusItem *statusItem, CFStringRef cfti
+ 
+     if (![tip length]) tip = nil;
+     OnMainThreadAsync(^{
+-        [statusItem setToolTip:tip];
++        [[statusItem.item button] setToolTip:tip];
+     });
+ }

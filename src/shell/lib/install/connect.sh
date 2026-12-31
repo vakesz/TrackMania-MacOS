@@ -22,6 +22,14 @@ connect_python() {
   trackmania_mac_python -m trackmania_mac.install.connect "$@"
 }
 
+# refuse_while_connect_runs — say what to do instead of the lock's "Another
+# operation is using prefix", with the same status (EX_TEMPFAIL).
+refuse_while_connect_runs() {
+  connect_python session-alive "$TRACKMANIA_MAC_ROOT" || return 0
+  warn "Ubisoft Connect is still running. Quit it from its menu bar icon or choose Stop Game, then try again."
+  exit 75
+}
+
 # connect_game_exe — Trackmania.exe where Connect installed it (or will).
 connect_game_exe() {
   local dir
@@ -51,14 +59,24 @@ connect_wineserver() {
 # connect_wine_bounded SECONDS ARGS... — Wine for a one-off installer that must
 # finish in time; afterwards the prefix is idle again. When time runs out every
 # Wine process of the prefix is stopped (only called before Connect starts, under
-# the lock, so nothing else runs there) and the status is 124.
+# the lock, so nothing else runs there) and the status is 124. With
+# connect_shared=1 (a running Connect session shares the prefix) only the
+# installer's own Wine process is stopped, and nothing waits for an idle prefix.
 connect_wine_bounded() {
-  local seconds="$1" pid ticks=0 status=0
+  local seconds="$1" pid ticks=0 status=0 victim
   shift
   connect_wine "$@" &
   pid=$!
   while kill -0 "$pid" 2>/dev/null; do
     if test "$ticks" -ge $((seconds * 10)); then
+      if test "${connect_shared:-0}" = 1; then
+        # connect_wine runs Wine in subshells; stop the whole chain.
+        for victim in $(_installer_descendants "$pid") "$pid"; do
+          kill -KILL "$victim" 2>/dev/null || true
+        done
+        wait "$pid" 2>/dev/null || true
+        return 124
+      fi
       connect_wineserver -k || true
       wait "$pid" 2>/dev/null || true
       connect_wineserver -w
@@ -68,7 +86,7 @@ connect_wine_bounded() {
     ticks=$((ticks + 1))
   done
   wait "$pid" || status=$?
-  connect_wineserver -w
+  test "${connect_shared:-0}" = 1 || connect_wineserver -w
   return "$status"
 }
 

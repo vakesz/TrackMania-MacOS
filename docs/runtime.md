@@ -30,6 +30,7 @@ order to the exact revisions in `config/sources.json`.
 | Wine 0019 | Start a program through an app bundle named for it, so the Dock shows that name instead of "wine" (see [Names in the Dock](#names-in-the-dock)) | 32-bit and 64-bit parent and child started through their bundles, and a bundle for a different loader ignored (`smoke-app-bundles.sh`) |
 | Wine 0020 | Ask Core Text for the order of the macOS fonts once per session instead of in every process (see [Font list](#font-list)); on for every title, because the order is the one the unchanged code produced | `tests/font-faces.c` picks the same faces in the first process, a later one and with `WINE_FONTS_FROM_DESCRIPTORS` set (`smoke-fonts.sh`) |
 | Wine 0021 | Don't start OpenGL at the first window of a session to list EGL devices, which macOS doesn't have; no switch, because the list was always empty (the patch header has the details) | `smoke-display.sh` checks the display devices and that OpenGL still starts when a program uses it |
+| Wine 0022 | Draw a tray icon with the menu bar item's own button, because macOS 27 sends no clicks to the custom view Wine used, so Ubisoft Connect could not be quit from its icon; no switch, because the program gets the same events (the patch header has the details) | `smoke-tray-icon.sh` adds, changes and removes an icon; with `--click` it also waits for a right click and Quit |
 | D9VK 0003 | Correct promoted volume-texture destination slice stride | Manual GPU volume red/green and packed-format readback probe; no automated test |
 | D9VK 0004 | Preserve the eye vector in `texm3x3vspec` | Manual GPU volume/cube reflection check; no automated test |
 | DXVK 0001 (dxvk-x32 and dxvk-x64) | Copy the whole adapter description instead of half of it | `tests/dxgi-adapter.c` checks the full name through the 32-bit DLLs |
@@ -1166,7 +1167,8 @@ your Mac's real graphics. See
 
 `trackmania-mac-connect-idle.exe` (in the runtime's `libexec`) minimises Connect's
 window while `Trackmania.exe` runs and restores it afterwards, without activating
-any window. It ends two minutes after Connect is gone. Connect redraws its window
+any window. It ends ten seconds after Connect is gone, or after two
+minutes in which Connect never started. Connect redraws its window
 behind the game: the upstream project measured it at about 120% of a CPU core with
 the window open and 1% minimised. Play starts the helper, and a named mutex keeps a
 second copy from starting.

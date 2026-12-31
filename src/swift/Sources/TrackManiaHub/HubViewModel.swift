@@ -84,6 +84,8 @@ final class HubViewModel: ObservableObject {
 
     /// Called when a run or the move ends and the UI is idle again (the quit flow waits on it).
     var onIdle: (() -> Void)?
+    /// Runs once when the current action succeeds; dropped when it fails or is cancelled.
+    var afterRun: (() -> Void)?
     /// Asks whether to add a title's community tracks: true or false, or nil to cancel the
     /// import. Replaced in tests.
     var confirmTrackPack: (HubTitle, HubTrackPack) -> Bool? = { HubViewModel.askTrackPack(for: $0, pack: $1) }
@@ -186,6 +188,7 @@ final class HubViewModel: ObservableObject {
              appName: String? = nil, resetAppName: Bool = false, trackPack: Bool? = nil,
              openplanet: Bool? = nil) {
         guard let backend, runningAction == nil else { return }
+        afterRun = nil
         stopWatchingCDKey()
         if action.kind == .install || action.kind == .import { Notifier.requestAuthorizationOnce() }
         runningAction = action.id
@@ -259,6 +262,9 @@ final class HubViewModel: ObservableObject {
         case .cancelled: break
         }
         reload(clearMessage: false)
+        let next = outcome == .succeeded ? afterRun : nil
+        afterRun = nil
+        next?()
         onIdle?()
     }
 

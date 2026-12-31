@@ -569,8 +569,24 @@ def _server_dir_holders(directory):
     return holders
 
 
-def reap(prefix, grace=INTERRUPT_GRACE):
+def attached(prefix):
+    """PIDs of the processes attached to a prefix's Wine server, running or gone."""
+    directory = wine_server_dir(prefix)
+    if directory is None:
+        return set()
+    with _server_chain(directory) as chain:
+        if chain is None:
+            return set()
+        return _server_dir_holders(
+            directory.parents[1].resolve() / directory.parent.name / directory.name
+        )
+
+
+def reap(prefix, grace=INTERRUPT_GRACE, only=None):
     """Stop Wine processes still attached to a prefix whose wineserver is gone.
+
+    With ONLY, a set of PIDs from `attached`, processes of a session started
+    since then are left alone: it uses the same server directory.
 
     Wine reparents services.exe, explorer.exe and friends to launchd, so a
     process-tree walk cannot find them. Each still holds the dead server's
@@ -586,6 +602,8 @@ def reap(prefix, grace=INTERRUPT_GRACE):
         verified = directory.parents[1].resolve() / directory.parent.name / directory.name
         excluded = _ancestors()
         victims = _server_dir_holders(verified) - excluded
+        if only is not None:
+            victims &= only
         # Signal only if the path still names the directory we validated.
         _check_server_chain(chain, directory)
         return _stop(verified, victims, excluded, grace)
@@ -604,13 +622,13 @@ def _stop(directory, victims, excluded, grace):
     remaining = victims
     while remaining and time.monotonic() < deadline:
         time.sleep(0.1)
-        remaining = _server_dir_holders(directory) - excluded
+        remaining = (_server_dir_holders(directory) - excluded) & victims
     for pid in remaining:
         try:
             os.kill(pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
-    print(f"Stopped {stopped} Wine processes left behind by the installer.", flush=True)
+    print(f"Stopped {stopped} Wine processes that were left behind.", flush=True)
     return stopped
 
 

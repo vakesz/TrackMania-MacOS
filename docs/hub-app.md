@@ -548,7 +548,7 @@ yourself, and stops refreshing it.
 Connect without the link. Connect stays running in the menu bar after the game
 exits. Play returns at once; a background process keeps the title's lock until
 Connect and Wine exit, and **Stop Game** ends it. While it holds the lock, `sessionActive` is `true` and the hub shows **Stop
-Game**; every other action returns 75. If Play is pressed while Connect is
+Game**; every other action that needs the prefix returns 75, except **Reinstall Openplanet**. If Play is pressed while Connect is
 already running, the hub does not take the lock again: the command hands the link
 to the running Connect. A small helper that ships with the runtime keeps Connect's
 window from redrawing behind the game, which would cost a CPU core.
@@ -558,7 +558,13 @@ page, and downloads and installs the new version when the game executable change
 or a newer version exists. A network, download or signature failure prints one
 warning and Play goes on with what is installed; it never blocks Play. Connect
 may update the game when Play starts it, so Openplanet then catches up on the
-next Play.
+next Play. A Play that finds Connect running does the same before it hands over
+the link, without stopping Connect, unless the game itself is running. **Reinstall
+Openplanet** also works beside a running Connect, and refuses while the game runs.
+
+**Closing Connect.** While Connect runs (`sessionActive`), the title's page says so
+and offers to close it. **Install or Repair** and **Uninstall** ask first: **Close
+and Continue** runs `stop` and, once that succeeds, goes on with the chosen action.
 
 **Downloads that are not pinned.** The Ubisoft Connect installer and Openplanet
 have no fixed hash, because both vendors publish "latest" files. They are the

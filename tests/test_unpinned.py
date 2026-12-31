@@ -95,6 +95,16 @@ class OpenplanetPlan(unittest.TestCase):
         self.assertIn("could not be read", reason)
         self.assertEqual(self.plan(latest=None, force=True)[0], "skip")
 
+    def test_a_failed_version_check_is_retried_only_when_an_install_is_due(self):
+        self.install("1.29.14")
+        latest = mock.Mock(side_effect=[None, "1.30.0"])
+        plan = unpinned.openplanet_plan(self.prefix, self.game, "Trackmania.exe", latest=latest)
+        self.assertEqual((plan[0], latest.call_count), ("skip", 1))
+        (self.prefix / markers.OPENPLANET).unlink()
+        latest = mock.Mock(side_effect=[None, "1.30.0"])
+        plan = unpinned.openplanet_plan(self.prefix, self.game, "Trackmania.exe", latest=latest)
+        self.assertEqual(plan, ("install", "1.30.0"))
+
     def test_current_newer_and_game_updates(self):
         self.install("1.29.14")
         self.assertEqual(self.plan(), ("current", "1.29.14"))

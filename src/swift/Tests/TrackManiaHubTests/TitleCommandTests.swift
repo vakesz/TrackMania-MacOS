@@ -138,6 +138,45 @@ final class TitleCommandTests: XCTestCase {
         XCTAssertNil(model.lastRun)
     }
 
+    func testInstallAndUninstallOfferToCloseARunningConnect() throws {
+        let model = try hubModel()
+        let title = connectTitle()
+        XCTAssertTrue(HubViewModel.isEnabled(.action(uninstall), for: title, busy: false, pendingOpens: []))
+        for action in [install, uninstall] {
+            model.request(action, for: title)
+            XCTAssertEqual(model.pendingRequest, .closeConnect(title, next: action))
+            XCTAssertNil(model.lastRun)
+            model.dismissRequest()
+        }
+        // Other actions work beside Connect.
+        model.request(verify, for: title)
+        XCTAssertEqual(model.lastRun?.actionID, "verify")
+        XCTAssertNil(connectTitle(sessionActive: false).closeConnectAction)
+        XCTAssertNil(playable(sessionActive: true).closeConnectAction)
+    }
+
+    func testTheActionGoesOnOnlyOnceConnectHasClosed() async throws {
+        for (command, closes) in [("/usr/bin/true", true), ("/usr/bin/false", false)] {
+            let model = HubViewModel(backend: HubBackend(launcherURL: URL(fileURLWithPath: command)),
+                                     defaults: try temporaryDefaults())
+            let idle = expectation(description: command)
+            idle.assertForOverFulfill = false
+            model.onIdle = { idle.fulfill() }
+            model.resolveCloseConnect(title: connectTitle(), next: uninstall)
+            XCTAssertEqual(model.lastRun?.actionID, "stop")
+            XCTAssertEqual(model.lastRun?.actionLabel, HubUIText.closeConnect)
+            XCTAssertNil(model.pendingRequest)
+            await fulfillment(of: [idle], timeout: 30)
+            XCTAssertEqual(model.pendingRequest,
+                           closes ? .uninstall(uninstall, connectTitle(sessionActive: false)) : nil)
+        }
+    }
+
+    private func connectTitle(sessionActive: Bool = true) -> HubTitle {
+        HubTitle(id: "t", name: "T", kind: .ubisoftConnect, sessionActive: sessionActive,
+                 actions: [install, verify, HubAction(id: "stop", label: "Stop Game", kind: .maintenance), uninstall])
+    }
+
     func testOtherActionsRunAtOnce() throws {
         let model = try hubModel()
         let title = playable()

@@ -235,6 +235,9 @@ def openplanet_plan(
         return "skip", "the game is not installed yet"
     state = connect.openplanet_state(prefix, game_dir, game_exe=game_exe)
     version = latest()
+    if version is None and (force or state["status"] != "current"):
+        # Without it the player goes without Openplanet, so one slow answer is not final.
+        version = latest()
     if version is None:
         return "skip", "the latest Openplanet version could not be read"
     recorded = state["version"]

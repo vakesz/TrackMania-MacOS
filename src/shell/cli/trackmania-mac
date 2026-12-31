@@ -94,6 +94,7 @@ case "$command" in
     hold_prefix_operation "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/cli/trackmania-mac" "$@"
     ;;
   openplanet)
+    if test "${TRACKMANIA_MAC_OPERATION_FD+x}" != x; then openplanet_if_connect_running; fi
     require_owned_managed_layout
     hold_prefix_operation "${TRACKMANIA_MAC_PROJECT_DIR}/src/shell/cli/trackmania-mac" "$@"
     ;;

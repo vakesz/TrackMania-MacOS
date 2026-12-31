@@ -121,6 +121,8 @@ class ProbeCompileTests(unittest.TestCase):
             ("x86_64", "tests/font-faces.c", ("-lgdi32",)),
             ("i686", "tests/display-devices.c", ("-lopengl32", "-lgdi32")),
             ("x86_64", "tests/display-devices.c", ("-lopengl32", "-lgdi32")),
+            ("i686", "tests/tray-icon.c", ("-lshell32", "-lgdi32")),
+            ("x86_64", "tests/tray-icon.c", ("-lshell32", "-lgdi32")),
             ("i686", "tests/dxgi-adapter.c", ("-municode", "-ldxgi", "-ldxguid")),
         ):
             with self.subTest(arch=arch, source=source):

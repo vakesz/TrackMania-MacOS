@@ -38,12 +38,34 @@ struct TitleRequestDialogs: ViewModifier {
             } message: { request in
                 Text(HubUIText.uninstall(request.title))
             }
+            .confirmationDialog(
+                "Close Ubisoft Connect?",
+                isPresented: presented { if case .closeConnect = $0 { true } else { false } },
+                titleVisibility: .visible,
+                presenting: model.pendingRequest
+            ) { request in
+                if case let .closeConnect(title, next) = request {
+                    Button(next == nil ? HubUIText.closeConnect : HubUIText.closeConnectAndContinue) {
+                        model.resolveCloseConnect(title: title, next: next)
+                    }
+                }
+                Button("Cancel", role: .cancel) { model.dismissRequest() }
+            } message: { request in
+                if case let .closeConnect(title, next) = request {
+                    Text(HubUIText.closeConnectMessage(title, next: next))
+                }
+            }
     }
 
-    /// Every request but uninstall, which asks in a confirmation dialog.
+    /// The requests that ask in a sheet; the others ask in a confirmation dialog.
     private var sheetRequest: Binding<TitleRequest?> {
         Binding(
-            get: { if case .uninstall = model.pendingRequest { nil } else { model.pendingRequest } },
+            get: {
+                switch model.pendingRequest {
+                case .install, .renameApps: model.pendingRequest
+                case .uninstall, .closeConnect, nil: nil
+                }
+            },
             set: { if $0 == nil { model.dismissRequest() } })
     }
 
@@ -120,6 +142,19 @@ enum HubUIText {
     static let registerKeyButton = String(localized: "Register Player Key")
     static let registerKeyNote = String(localized: "First time? Register your player key, then press Play. Play can't ask for the key itself.")
     static let cdKeyRequired = String(localized: "CD key required")
+    static let connectRunning = String(localized: "Ubisoft Connect is running")
+    static let closeConnect = String(localized: "Close Ubisoft Connect")
+    static let closeConnectAndContinue = String(localized: "Close and Continue")
+
+    /// `next` is the action that needs Connect closed, nil when the player only closes it.
+    static func closeConnectMessage(_ title: HubTitle, next: HubAction?) -> String {
+        let quits = String(localized: "If \(title.name) is running, it quits too.")
+        guard let next else { return quits }
+        let name = next.label.trimmingCharacters(in: CharacterSet(charactersIn: "…"))
+        return String(localized: "Connect stays open in the menu bar after you play. \(name) can only start once it is closed.")
+            + " " + quits
+    }
+
     static let cdKeyHelpLink = String(localized: "How to get your CD key")
 
     /// The dialog message: every path the backend reported, then the saves folder.

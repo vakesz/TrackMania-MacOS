@@ -1167,7 +1167,7 @@ your Mac's real graphics. See
 
 `trackmania-mac-connect-idle.exe` (in the runtime's `libexec`) minimises Connect's
 window while `Trackmania.exe` runs and restores it afterwards, without activating
-any window. It ends two minutes after Connect is gone. Connect redraws its window
+any window. It ends ten seconds after Connect is gone. Connect redraws its window
 behind the game: the upstream project measured it at about 120% of a CPU core with
 the window open and 1% minimised. Play starts the helper, and a named mutex keeps a
 second copy from starting.

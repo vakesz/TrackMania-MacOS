@@ -6,8 +6,10 @@
 #include <wchar.h>
 
 #define POLL_MS 1000
-/* Connect restarts itself after an update, so its going away is not the end. */
-#define POLLS_WITHOUT_CONNECT 120
+/* Connect restarts itself after an update, so its going away is not the end. But this process
+ * keeps Wine running, and the title in use, after the player quits Connect, so the wait is
+ * short. After a slower restart Connect only stays drawn behind the game in that session. */
+#define POLLS_WITHOUT_CONNECT 10
 
 static DWORD find_process(const WCHAR *name)
 {

@@ -108,6 +108,9 @@ main() {
   validate_managed_layout || die "Unsafe installation layout."
   trackmania_mac_python -m trackmania_mac.guard.managed_paths new-prefix "$TRACKMANIA_MAC_PREFIX" \
     || die "Choose an empty prefix or a managed TrackMania Mac installation."
+  if title_has ubisoft-connect && test "${TRACKMANIA_MAC_OPERATION_FD+x}" != x; then
+    refuse_while_connect_runs
+  fi
   guard_prefix_operation "${SCRIPT_DIR}/install.sh" "$@"
   require_macos
   install_rosetta

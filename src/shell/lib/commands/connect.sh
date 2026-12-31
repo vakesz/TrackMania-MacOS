@@ -57,6 +57,9 @@ connect_forward_if_running() {
     sleep 0.1
   done
   wine_bin="$(wine_binary)" || return 0
+  if test "$mode" = launch && openplanet_enabled; then
+    openplanet_play_running
+  fi
   url="$(connect_launch_url "$mode")"
   while IFS= read -r line; do environment+=("$line"); done < <(connect_env)
   say "Ubisoft Connect is running; handing it ${url:-the window request}."
@@ -157,13 +160,61 @@ openplanet_update() {
   say "Openplanet $version is installed. In the game, press F3 (fn-F3 on most Mac keyboards) to open it."
 }
 
-# openplanet_command — the hub's Reinstall Openplanet: install the latest build now.
+# openplanet_update_shared [--force] — openplanet_update beside a running Connect
+# session, which keeps the prefix lock. A pid lock keeps a second one out: status
+# 75 then, else openplanet_update's.
+# --force arrives through openplanet_command.
+# shellcheck disable=SC2120
+openplanet_update_shared() {
+  # Read by connect_wine_bounded: leave Connect alone.
+  # shellcheck disable=SC2034
+  local connect_shared=1 lock status=0
+  lock="${TMPDIR:-/tmp}/trackmania-mac-openplanet-$(id -u).lock"
+  /usr/bin/shlock -f "$lock" -p $$ || return 75
+  openplanet_update "$@" || status=1
+  rm -f -- "$lock"
+  return "$status"
+}
+
+connect_game_running() {
+  connect_python game-running "$TRACKMANIA_MAC_TITLE_GAME_EXE"
+}
+
+# openplanet_play_running — for a Play that finds Connect running, as it is after
+# the player downloaded the game there. Skipped while the game runs, which has
+# Openplanet's files open. When another Play is installing it, this one ends
+# here: that one starts the game.
+openplanet_play_running() {
+  local status=0
+  if connect_game_running; then return 0; fi
+  # shellcheck disable=SC2119
+  openplanet_update_shared || status=$?
+  case "$status" in
+    0) ;;
+    75) say "Openplanet is already being installed; the game starts afterwards."; exit 0 ;;
+    *) warn "Starting the game without the Openplanet update." ;;
+  esac
+}
+
+# openplanet_command [UPDATE] — the hub's Reinstall Openplanet: install the latest
+# build now, with UPDATE (openplanet_update, or its shared form).
 openplanet_command() {
+  local update="${1:-openplanet_update}"
   title_has openplanet || die "$TRACKMANIA_MAC_TITLE_NAME does not use Openplanet."
   openplanet_enabled || die "Openplanet is off. Choose Install or Repair and tick Openplanet to turn it on."
   require_owned_prefix || die "A managed Wine prefix is required."
   test -f "$(connect_game_exe)" || die "Install $TRACKMANIA_MAC_TITLE_NAME in Ubisoft Connect first."
-  openplanet_update --force || die "Openplanet could not be installed."
+  "$update" --force || die "Openplanet could not be installed."
+}
+
+# openplanet_if_connect_running — Reinstall Openplanet beside a running Connect
+# session, then exit; return when there is none.
+openplanet_if_connect_running() {
+  title_has openplanet || return 0
+  connect_python session-alive "$TRACKMANIA_MAC_ROOT" || return 0
+  if connect_game_running; then die "Quit $TRACKMANIA_MAC_TITLE_NAME first, then reinstall Openplanet."; fi
+  openplanet_command openplanet_update_shared
+  exit 0
 }
 
 check_download_command() {

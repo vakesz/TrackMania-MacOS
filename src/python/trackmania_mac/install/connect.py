@@ -14,6 +14,7 @@ Usage: python -m trackmania_mac.install.connect game-dir PREFIX GAME_ID FALLBACK
        python -m trackmania_mac.install.connect record-openplanet PREFIX GAME_DIR VERSION GAME_EXE
        python -m trackmania_mac.install.connect check-download
        python -m trackmania_mac.install.connect session-alive TITLE_ROOT
+       python -m trackmania_mac.install.connect game-running GAME_EXE
 """
 
 from __future__ import annotations
@@ -35,6 +36,7 @@ from trackmania_mac import markers
 from trackmania_mac.guard import managed_paths, operation_guard
 from trackmania_mac.install import pe_flags
 from trackmania_mac.install.hashing import sha256_file
+from trackmania_mac.session import monitor
 
 CONNECT_DIR = "drive_c/Program Files (x86)/Ubisoft/Ubisoft Game Launcher"
 CONNECT_EXE = "UbisoftConnect.exe"
@@ -498,6 +500,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if status == "OPEN" else 1
     if command == "session-alive" and len(rest) == 1:
         return 0 if session_alive(pathlib.Path(rest[0])) else 1
+    if command == "game-running" and len(rest) == 1:
+        return 0 if monitor.game_pid(rest[0]) is not None else 1
     print(__doc__.split("Usage: ", 1)[1].rstrip(), file=sys.stderr)
     return 2
 

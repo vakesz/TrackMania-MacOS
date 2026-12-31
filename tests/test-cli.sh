@@ -115,6 +115,10 @@ else
         game_dir="${WINEPREFIX}/drive_c/${game_dir//\\//}"
         rm -rf -- "${game_dir}/Openplanet.dll" "${game_dir}/dinput8.dll" "${game_dir}/Openplanet"
         ;;
+      *'OpenplanetNext.exe" /S /D=C:\'*)
+        game_dir="${line#*/D=C:\\}"
+        touch "${WINEPREFIX}/drive_c/${game_dir//\\//}/Openplanet.dll"
+        ;;
     esac
   fi
   if test "${1##*/}" = trackmania-mac-session.exe; then
@@ -698,6 +702,17 @@ if test "\${1:-}" = -m && test "\${2:-}" = trackmania_mac.install.unpinned && te
   test "\${TRACKMANIA_MAC_TEST_FETCH:-ok}" = ok || exit 3
   exit 0
 fi
+# The newest Openplanet is 1.2.3 once a test asks for it; and a real game on this
+# Mac is not the test's.
+if test "\${2:-}" = trackmania_mac.install.unpinned && test "\${3:-}" = openplanet-plan \\
+  && test -n "\${TRACKMANIA_MAC_TEST_OPENPLANET:-}"; then
+  echo 'install 1.2.3'
+  exit 0
+fi
+if test "\${2:-}" = trackmania_mac.install.connect && test "\${3:-}" = game-running; then
+  test -n "\${TRACKMANIA_MAC_TEST_GAME_RUNNING:-}"
+  exit
+fi
 exec "$PYTHON" "\$@"
 EOF
 chmod +x "$FETCH_STUB"
@@ -918,6 +933,30 @@ open_output="$(TRACKMANIA_MAC_LOCK_WAIT=0 tm2020 "$cli" configure 2>&1)"
 grep -Fq 'Ubisoft Connect is running; handing it the window request.' <<<"$open_output"
 test "$(grep -c -F 'args=<C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\UbisoftConnect.exe><uplay://launch/5595/0>' "$CALL_LOG")" = 2
 grep -Fxq 'args=<C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\UbisoftConnect.exe>' "$CALL_LOG"
+# The player downloaded the game in that Connect: the next Play installs
+# Openplanet first, without stopping Connect or waiting for it to exit, and not
+# while the game runs.
+touch "${CONNECT_GAME}/Trackmania.exe"
+wait_until 'the session keeper never waited for Connect' grep -Fxq "server=<-w> prefix=${CONNECT_PREFIX}" "$CALL_LOG"
+server_calls="$(grep -c '^server=' "$CALL_LOG")"
+running_output="$(TRACKMANIA_MAC_TEST_OPENPLANET=1 TRACKMANIA_MAC_TEST_GAME_RUNNING=1 tm2020 "$cli" play 2>&1)"
+test ! -e "${CONNECT_GAME}/Openplanet.dll"
+grep -Fq 'handing it uplay://launch/5595/0.' <<<"$running_output"
+running_output="$(TRACKMANIA_MAC_TEST_OPENPLANET=1 tm2020 "$cli" play 2>&1)"
+grep -Fq 'Openplanet 1.2.3 is installed.' <<<"$running_output"
+grep -Fq 'handing it uplay://launch/5595/0.' <<<"$running_output"
+test -f "${CONNECT_GAME}/Openplanet.dll"
+test -f "${CONNECT_PREFIX}/.trackmania-mac-openplanet"
+# Reinstall Openplanet works beside Connect too, but not while the game runs.
+TRACKMANIA_MAC_TEST_GAME_RUNNING=1 expect_refusal 'Quit Trackmania (2020) first, then reinstall Openplanet.' tm2020 "$cli" openplanet
+rm -f "${CONNECT_GAME}/Openplanet.dll"
+grep -Fq 'Openplanet 1.2.3 is installed.' <<<"$(TRACKMANIA_MAC_TEST_OPENPLANET=1 tm2020 "$cli" openplanet 2>&1)"
+test -f "${CONNECT_GAME}/Openplanet.dll"
+test "$(grep -c '^server=' "$CALL_LOG")" = "$server_calls"
+# Install or Repair needs the prefix to itself, and says how to free it.
+expect_refusal 'Ubisoft Connect is still running.' tm2020 "${PROJECT_DIR}/src/shell/cli/install.sh"
+kill -0 "$(cat "${CONNECT_TEST_DIR}/holder.pid")"
+test -z "$(find "$TEST_ROOT" -maxdepth 1 -name 'trackmania-mac-openplanet-*')"
 # clean logs keeps the log the session writes.
 grep -Fq "Kept ${CONNECT_LOG} (a game is writing it)" <<<"$("$cli" clean logs)"
 test -f "$CONNECT_LOG"

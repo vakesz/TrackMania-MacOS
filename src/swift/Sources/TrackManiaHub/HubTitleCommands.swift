@@ -81,23 +81,34 @@ enum TitleRequest: Identifiable, Equatable {
     case install(HubAction, HubTitle)
     case uninstall(HubAction, HubTitle)
     case renameApps(HubTitle, HubAppNames)
+    /// Close Ubisoft Connect, then start the action that needs it closed, if any.
+    case closeConnect(HubTitle, next: HubAction?)
 
     var id: String {
         switch self {
         case let .install(action, title): "install-\(action.id)-\(title.id)"
         case let .uninstall(action, title): "uninstall-\(action.id)-\(title.id)"
         case let .renameApps(_, names): "rename-\(names.name)-\(title.id)"
+        case let .closeConnect(_, next): "close-connect-\(next?.id ?? "")-\(title.id)"
         }
     }
 
     var title: HubTitle {
         switch self {
-        case let .install(_, title), let .uninstall(_, title), let .renameApps(title, _): title
+        case let .install(_, title), let .uninstall(_, title), let .renameApps(title, _),
+             let .closeConnect(title, _): title
         }
     }
 }
 
 extension HubTitle {
+    /// Stops the title's Ubisoft Connect; non-nil only while it runs. Connect stays open after the
+    /// game, and the title's files cannot be changed until it closes.
+    var closeConnectAction: HubAction? {
+        guard kind == .ubisoftConnect, sessionActive else { return nil }
+        return actions.first { $0.id == "stop" }
+    }
+
     /// The button beside Play: Register Player Key while the key is missing, else the game's launcher.
     var launcherCommand: TitleCommand? {
         guard launcher != nil else { return nil }
@@ -155,8 +166,9 @@ extension HubViewModel {
             if case let .action(primary)? = title.primaryControl, primary.id == action.id, title.error != nil {
                 return false
             }
-            // Uninstall waits until the game has stopped; the backend refuses it too.
-            return action.kind != .destructive || !title.sessionActive
+            // Uninstall waits until the game has stopped; the backend refuses it too. For
+            // Ubisoft Connect the hub offers to close it first.
+            return action.kind != .destructive || !title.sessionActive || title.closeConnectAction != nil
         }
     }
 
@@ -197,7 +209,9 @@ extension HubViewModel {
     /// install without a runtime asks how to get it, and anything else runs at once.
     func request(_ action: HubAction, for title: HubTitle) {
         guard runningAction == nil, pendingRequest == nil else { return }
-        if action.kind == .import {
+        if title.closeConnectAction != nil, action.kind == .install || action.kind == .destructive {
+            pendingRequest = .closeConnect(title, next: action)
+        } else if action.kind == .import {
             chooseImportSource(for: title, action: action)
         } else if action.kind == .destructive {
             pendingRequest = .uninstall(action, title)
@@ -226,6 +240,21 @@ extension HubViewModel {
     func resolveUninstall(_ choice: UninstallChoice, action: HubAction, title: HubTitle) {
         pendingRequest = nil
         run(action, for: title, includeSaves: choice.includesSaves, label: choice.label)
+    }
+
+    func requestCloseConnect(for title: HubTitle) {
+        guard !isBusy, pendingRequest == nil, title.closeConnectAction != nil else { return }
+        pendingRequest = .closeConnect(title, next: nil)
+    }
+
+    /// Closes Connect; once it has closed, `next` starts as if it had been chosen then.
+    func resolveCloseConnect(title: HubTitle, next: HubAction?) {
+        pendingRequest = nil
+        guard let stop = title.closeConnectAction else { return }
+        var closed = title
+        closed.sessionActive = false
+        run(stop, for: title, label: HubUIText.closeConnect)
+        if let next { afterRun = { [weak self] in self?.request(next, for: closed) } }
     }
 
     /// `name` nil restores the default name.

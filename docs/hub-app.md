@@ -562,6 +562,10 @@ next Play. A Play that finds Connect running does the same before it hands over
 the link, without stopping Connect, unless the game itself is running. **Reinstall
 Openplanet** also works beside a running Connect, and refuses while the game runs.
 
+**Closing Connect.** While Connect runs (`sessionActive`), the title's page says so
+and offers to close it. **Install or Repair** and **Uninstall** ask first: **Close
+and Continue** runs `stop` and, once that succeeds, goes on with the chosen action.
+
 **Downloads that are not pinned.** The Ubisoft Connect installer and Openplanet
 have no fixed hash, because both vendors publish "latest" files. They are the
 exception to the pinned-hash rule, and are checked as

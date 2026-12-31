@@ -11,6 +11,8 @@ struct ActionBar: View {
                 cdKeyNotice
             } else if title.showsRegisterKey {
                 Text(HubUIText.registerKeyNote).font(.callout).foregroundStyle(.secondary)
+            } else if title.closeConnectAction != nil {
+                connectNotice
             }
         }
     }
@@ -53,6 +55,18 @@ struct ActionBar: View {
             moreMenu
             Spacer(minLength: 0)
         }
+    }
+
+    private var connectNotice: some View {
+        HStack(spacing: HubSpacing.xSmall) {
+            Label(HubUIText.connectRunning, systemImage: "bag.fill")
+                .foregroundStyle(.secondary)
+            Button("Close…") { model.requestCloseConnect(for: title) }
+                .buttonStyle(.link)
+                .disabled(model.isBusy)
+                .accessibilityLabel(HubUIText.closeConnect)
+        }
+        .font(.callout)
     }
 
     private var cdKeyNotice: some View {

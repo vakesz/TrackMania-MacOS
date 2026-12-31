@@ -694,6 +694,10 @@ def stop(prefix, wine, cleanup_timeout=15):
         _check_interrupt(interrupted)
         if time.monotonic() >= deadline:
             raise TimeoutError("Cleanup deadline expired")
+        # wineserver can exit before its clients do. Ubisoft Connect then kept its
+        # Dock and menu bar icons, with nothing left that could close it.
+        operation_guard.reap(prefix)
+        _check_interrupt(interrupted)
     return 0
 
 

@@ -610,7 +610,7 @@ def _stop(directory, victims, excluded, grace):
             os.kill(pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
-    print(f"Stopped {stopped} Wine processes left behind by the installer.", flush=True)
+    print(f"Stopped {stopped} Wine processes that were left behind.", flush=True)
     return stopped
 
 

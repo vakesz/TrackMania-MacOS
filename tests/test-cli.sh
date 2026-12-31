@@ -706,12 +706,18 @@ fi
 # Mac is not the test's.
 if test "\${2:-}" = trackmania_mac.install.unpinned && test "\${3:-}" = openplanet-plan \\
   && test -n "\${TRACKMANIA_MAC_TEST_OPENPLANET:-}"; then
+  # "game-started" and "connect-quit" happen between the first check and the install.
+  touch "${TEST_ROOT}/during-\${TRACKMANIA_MAC_TEST_OPENPLANET}"
   echo 'install 1.2.3'
   exit 0
 fi
 if test "\${2:-}" = trackmania_mac.install.connect && test "\${3:-}" = game-running; then
-  test -n "\${TRACKMANIA_MAC_TEST_GAME_RUNNING:-}"
+  test -n "\${TRACKMANIA_MAC_TEST_GAME_RUNNING:-}" || test -e "${TEST_ROOT}/during-game-started"
   exit
+fi
+if test "\${2:-}" = trackmania_mac.install.connect && test "\${3:-}" = session-alive \\
+  && test -e "${TEST_ROOT}/during-connect-quit"; then
+  exit 1
 fi
 exec "$PYTHON" "\$@"
 EOF
@@ -953,6 +959,26 @@ rm -f "${CONNECT_GAME}/Openplanet.dll"
 grep -Fq 'Openplanet 1.2.3 is installed.' <<<"$(TRACKMANIA_MAC_TEST_OPENPLANET=1 tm2020 "$cli" openplanet 2>&1)"
 test -f "${CONNECT_GAME}/Openplanet.dll"
 test "$(grep -c '^server=' "$CALL_LOG")" = "$server_calls"
+# The game or the end of Connect during the download stops the install. Without
+# Connect the command starts over under the lock, which the test's keeper holds.
+rm -f "${CONNECT_GAME}/Openplanet.dll"
+TRACKMANIA_MAC_TEST_OPENPLANET=game-started expect_refusal 'was started during the download.' tm2020 "$cli" openplanet
+rm -f "${TEST_ROOT}/during-game-started"
+TRACKMANIA_MAC_LOCK_WAIT=0 TRACKMANIA_MAC_TEST_OPENPLANET=connect-quit \
+  expect_refusal 'Another operation is using prefix' tm2020 "$cli" openplanet
+rm -f "${TEST_ROOT}/during-connect-quit"
+TRACKMANIA_MAC_LOCK_WAIT=0 TRACKMANIA_MAC_TEST_OPENPLANET=connect-quit \
+  expect_refusal 'Another operation is using prefix' tm2020 "$cli" play
+rm -f "${TEST_ROOT}/during-connect-quit"
+test ! -e "${CONNECT_GAME}/Openplanet.dll"
+# While one install runs, a second Play or Reinstall says so and starts nothing.
+openplanet_lock="${TEST_ROOT}/trackmania-mac-openplanet-$(id -u).lock"
+printf '%s\n' "$$" >"$openplanet_lock"
+connect_starts="$(grep -c -F 'UbisoftConnect.exe>' "$CALL_LOG")"
+expect_refusal 'Openplanet is already being installed. Try Play again when it is done.' tm2020 "$cli" play
+expect_refusal 'Openplanet is already being installed.' tm2020 "$cli" openplanet
+test "$(grep -c -F 'UbisoftConnect.exe>' "$CALL_LOG")" = "$connect_starts"
+rm -f "$openplanet_lock"
 # Install or Repair needs the prefix to itself, and says how to free it.
 expect_refusal 'Ubisoft Connect is still running.' tm2020 "${PROJECT_DIR}/src/shell/cli/install.sh"
 kill -0 "$(cat "${CONNECT_TEST_DIR}/holder.pid")"

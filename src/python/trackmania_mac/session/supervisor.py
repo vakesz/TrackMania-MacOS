@@ -688,6 +688,11 @@ def stop(prefix, wine, cleanup_timeout=15):
     wine, server, env = _runtime(wine, prefix)
     _log(f"{datetime.now(UTC).isoformat()} explicit stop prefix={prefix!s} runtime={wine!s}")
     with _signals() as interrupted:
+        try:
+            attached = operation_guard.attached(prefix)
+        except (OSError, ValueError, RuntimeError) as error:
+            _log(f"cannot list the prefix's processes: {error}")
+            attached = set()
         deadline = time.monotonic() + cleanup_timeout
         _cleanup(server, env, deadline, interrupted)
         operation_guard.check_inactive(prefix)
@@ -696,7 +701,9 @@ def stop(prefix, wine, cleanup_timeout=15):
             raise TimeoutError("Cleanup deadline expired")
         # wineserver can exit before its clients do. Ubisoft Connect then kept its
         # Dock and menu bar icons, with nothing left that could close it.
-        operation_guard.reap(prefix)
+        # A session started since then is not ours to end.
+        if attached:
+            operation_guard.reap(prefix, only=attached)
         _check_interrupt(interrupted)
     return 0
 

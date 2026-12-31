@@ -1213,16 +1213,25 @@ class Reap(unittest.TestCase):
         # Ubisoft Connect stayed in the Dock and the menu bar after Stop.
         (self.prefix / ".trackmania-mac-prefix").parent.mkdir(parents=True, exist_ok=True)
         (self.prefix / ".trackmania-mac-prefix").write_text("tmnf:1\n")
-        survivor = self.holder(self.server_dir())
+        directory = self.server_dir()
+        survivor = self.holder(directory)
+        started = []
+
+        def cleanup_then_new_session(*_args):
+            started.append(self.holder(directory))
+
         with (
             mock.patch.object(supervisor, "_runtime", return_value=("wine", "wineserver", {})),
-            mock.patch.object(supervisor, "_cleanup") as cleanup,
+            mock.patch.object(
+                supervisor, "_cleanup", side_effect=cleanup_then_new_session
+            ) as cleanup,
             contextlib.redirect_stdout(io.StringIO()),
             contextlib.redirect_stderr(io.StringIO()),
         ):
             self.assertEqual(supervisor.stop(self.prefix, "wine"), 0)
         cleanup.assert_called_once()
         self.assertEqual(survivor.wait(timeout=SUBPROCESS_TIMEOUT), -signal.SIGTERM)
+        self.assertIsNone(started[0].poll(), "a session started meanwhile must be left alone")
 
     def test_nothing_to_do_or_no_server_dir_prints_nothing(self):
         self.server_dir()

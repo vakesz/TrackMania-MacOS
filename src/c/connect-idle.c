@@ -6,10 +6,12 @@
 #include <wchar.h>
 
 #define POLL_MS 1000
+/* This starts before Connect does, which can update itself first. */
+#define POLLS_BEFORE_CONNECT 120
 /* Connect restarts itself after an update, so its going away is not the end. But this process
  * keeps Wine running, and the title in use, after the player quits Connect, so the wait is
  * short. After a slower restart Connect only stays drawn behind the game in that session. */
-#define POLLS_WITHOUT_CONNECT 10
+#define POLLS_AFTER_CONNECT 10
 
 static DWORD find_process(const WCHAR *name)
 {
@@ -75,13 +77,13 @@ static void rest_during_game(DWORD game, HANDLE connect_process, DWORD connect)
 
 int main(void)
 {
-    int polls = 0;
+    int polls = 0, limit = POLLS_BEFORE_CONNECT;
 
     /* Starting Connect again while it runs starts this again too. One is enough. */
     CreateMutexW(NULL, FALSE, L"Local\\trackmania-mac-connect-idle");
     if (GetLastError() == ERROR_ALREADY_EXISTS)
         return 0;
-    while (polls < POLLS_WITHOUT_CONNECT)
+    while (polls < limit)
     {
         DWORD connect = find_process(L"upc.exe"), game;
         HANDLE process = connect ? OpenProcess(SYNCHRONIZE, FALSE, connect) : NULL;
@@ -93,6 +95,7 @@ int main(void)
             continue;
         }
         polls = 0;
+        limit = POLLS_AFTER_CONNECT;
         while (WaitForSingleObject(process, POLL_MS) == WAIT_TIMEOUT)
         {
             if ((game = find_process(L"Trackmania.exe")))
